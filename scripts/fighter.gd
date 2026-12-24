@@ -73,10 +73,13 @@ const MIN_GAP := 70.0             ## Fighters cannot stand closer than this.
 # one step forward (or back), then a tiny pause in the stance, then the next
 # step while the button is still held. The length of each step comes from
 # move_speed, so a faster gladiator still covers more ground than a slower one.
-const STEP_FORWARD_TIME := 0.10    ## How long one forward step lasts.
-const STEP_FORWARD_PAUSE := 0.05   ## Pause in the stance after a forward step.
-const STEP_BACK_TIME := 0.09       ## A backward step is a little quicker ...
-const STEP_BACK_PAUSE := 0.035     ## ... and the pause after it is shorter.
+const STEP_FORWARD_TIME := 0.125   ## How long one forward step lasts.
+const STEP_FORWARD_PAUSE := 0.0625 ## Pause in the stance after a forward step.
+const STEP_BACK_TIME := 0.1125     ## A backward step is a little quicker ...
+const STEP_BACK_PAUSE := 0.058     ## ... and the pause after it is shorter.
+const STEP_STAMINA_COST := 2.0     ## Stamina spent on each completed step.
+const STEP_FORWARD_LENGTH := 0.15  ## Seconds of walking that one forward step covers.
+const STEP_BACK_LENGTH := 0.125    ## Seconds of walking that one backward step covers.
 const STEP_BACK_SPEEDUP := 1.22    ## Stepping back is about 15 % faster than stepping in
                                    ## (chosen so it comes out that way at 60 frames per second).
 const FLASH_TIME := 0.12          ## Length of the white "hit flash".
@@ -124,6 +127,7 @@ var _step_distance := 0.0
 var _step_done := 0.0         # part of this step's distance already moved (0 to 1)
 var _step_pause := 0.0       # time left in the pause after a step
 var _step_released := false  # button let go during a step: finish it, then stop
+var _step_start_x := 0.0      # position when the step began
 
 
 ## Puts the fighter back to full health at a starting spot.
@@ -276,6 +280,14 @@ func _advance_step(delta: float) -> void:
 	if t >= 1.0:
 		_stepping = false
 		_step_pause = STEP_BACK_PAUSE if _step_back else STEP_FORWARD_PAUSE
+		# A finished step costs stamina and delays the refill, like other actions.
+		# At 0 stamina the fighter can still step, but 40 % slower (see _start_step).
+		# Only a step that really moved costs stamina. Pushing against the arena
+		# wall or against the opponent goes nowhere, so it is free and does not
+		# hold back the refill. Otherwise a tired fighter stuck at the wall
+		# could never recover. At 0 stamina stepping still works, 40 % slower.
+		if absf(position.x - _step_start_x) > 0.5:
+			_spend_stamina(STEP_STAMINA_COST)
 
 
 ## Begins one combat step in the given direction (-1 left, 1 right).
@@ -286,15 +298,18 @@ func _start_step(direction: float) -> void:
 	_step_time = 0.0
 	_step_done = 0.0
 	_step_released = false
+	_step_start_x = position.x
 	var speed := move_speed
 	if is_exhausted():
 		speed *= 0.6  # tired fighters move slowly
+	# Step length uses the original step rhythm, so the slower timings below
+	# make each step take longer without making it longer: about 20 % slower.
 	if _step_back:
 		_step_duration = STEP_BACK_TIME
-		_step_distance = speed * STEP_BACK_SPEEDUP * (STEP_BACK_TIME + STEP_BACK_PAUSE)
+		_step_distance = speed * STEP_BACK_SPEEDUP * STEP_BACK_LENGTH
 	else:
 		_step_duration = STEP_FORWARD_TIME
-		_step_distance = speed * (STEP_FORWARD_TIME + STEP_FORWARD_PAUSE)
+		_step_distance = speed * STEP_FORWARD_LENGTH
 
 
 func _update_attack(delta: float) -> void:

@@ -2,7 +2,7 @@ extends Node
 ## A simple computer opponent.
 ##
 ## A few times per second it looks at the situation and picks one thing:
-## defend (block or dodge) when the enemy swings, back off when tired,
+## defend (block or dodge) when the enemy swings, stand and recover when tired,
 ## attack when close enough, otherwise walk closer.
 ## The numbers below make it easier or harder.
 
@@ -70,9 +70,10 @@ func _decide() -> void:
 		if roll < block_chance + dodge_chance and fighter.try_dodge(0.0):
 			return
 
-	# 2. Tired: step back and let stamina refill.
+	# 2. Tired: stand in the stance and let stamina refill.
+	# (Stepping now costs stamina, so stepping back would not help recovery.)
 	if fighter.stamina < tired_stamina:
-		fighter.move_input = -toward
+		fighter.move_input = 0.0
 		return
 
 	# 3. Close enough: maybe attack, otherwise wait or step back a little.
