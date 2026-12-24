@@ -1057,11 +1057,111 @@ func _draw_pixel_murmillo() -> void:
 		draw_texture_rect_region(_murmillo_flash_texture(), dest, src, Color(1.0, 1.0, 1.0, flash_alpha))
 
 
+## Pixel-art sheets for the other five types (tools/make_type_sheets.py).
+## Each sheet has 14 frames of 96x80: the same 13 poses as the murmillo,
+## then that type's own signature pose in frame 13. The body sits 16 px
+## further right and 16 px lower than in the murmillo frames (headroom for
+## raised tridents and spears), so the anchor is (46, 76).
+const TYPE_SHEETS := {
+	GladiatorClass.RETIARIUS: preload("res://assets/art/retiarius_sheet.png"),
+	GladiatorClass.SECUTOR: preload("res://assets/art/secutor_sheet.png"),
+	GladiatorClass.THRAEX: preload("res://assets/art/thraex_sheet.png"),
+	GladiatorClass.HOPLOMACHUS: preload("res://assets/art/hoplomachus_sheet.png"),
+	GladiatorClass.PROVOCATOR: preload("res://assets/art/provocator_sheet.png"),
+}
+const TYPE_FRAME_W := 96
+const TYPE_FRAME_H := 80
+const TYPE_ANCHOR := Vector2(46.0, 76.0)
+const TYPE_SIGNATURE_FRAME := 13
+
+## Recoloured sheets, keyed by gladiator type and body colour.
+static var _type_tex_cache: Dictionary = {}
+## White silhouette sheets for the hit flash, keyed by gladiator type.
+static var _type_flash_cache: Dictionary = {}
+
+
+## Same team-colour swap as the murmillo: the four key tones of the sheet
+## become shades of this fighter's body colour.
+func _type_texture_for(kind: int, color: Color) -> Texture2D:
+	var key := "%d:%d" % [kind, color.to_rgba32()]
+	if _type_tex_cache.has(key):
+		return _type_tex_cache[key]
+	var sheet: Texture2D = TYPE_SHEETS[kind]
+	var img := sheet.get_image()
+	if img == null:
+		return sheet
+	var copy := img.duplicate() as Image
+	var is_default_red := color.r > 0.65 and color.g < 0.30 and color.b < 0.30
+	if not is_default_red:
+		var hi := color.lightened(0.28)
+		var mid := color
+		var shd := color.darkened(0.28)
+		var drk := color.darkened(0.52)
+		for y in copy.get_height():
+			for x in copy.get_width():
+				var p := copy.get_pixel(x, y)
+				if p.a < 0.5:
+					continue
+				var r := int(round(p.r * 255.0))
+				var g := int(round(p.g * 255.0))
+				var b := int(round(p.b * 255.0))
+				if r == 228 and g == 72 and b == 62:
+					copy.set_pixel(x, y, Color(hi.r, hi.g, hi.b, p.a))
+				elif r == 194 and g == 42 and b == 36:
+					copy.set_pixel(x, y, Color(mid.r, mid.g, mid.b, p.a))
+				elif r == 142 and g == 26 and b == 24:
+					copy.set_pixel(x, y, Color(shd.r, shd.g, shd.b, p.a))
+				elif r == 92 and g == 16 and b == 18:
+					copy.set_pixel(x, y, Color(drk.r, drk.g, drk.b, p.a))
+	var tex := ImageTexture.create_from_image(copy)
+	_type_tex_cache[key] = tex
+	return tex
+
+
+func _type_flash_texture(kind: int) -> Texture2D:
+	if _type_flash_cache.has(kind):
+		return _type_flash_cache[kind]
+	var sheet: Texture2D = TYPE_SHEETS[kind]
+	var img := sheet.get_image()
+	if img == null:
+		return sheet
+	var copy := img.duplicate() as Image
+	for y in copy.get_height():
+		for x in copy.get_width():
+			var p := copy.get_pixel(x, y)
+			if p.a > 0.0:
+				copy.set_pixel(x, y, Color(1.0, 1.0, 1.0, p.a))
+	var tex := ImageTexture.create_from_image(copy)
+	_type_flash_cache[kind] = tex
+	return tex
+
+
+func _draw_pixel_type() -> void:
+	var pose_idx := _murmillo_pose_index()
+	if state == State.SPECIAL:
+		pose_idx = TYPE_SIGNATURE_FRAME
+	var src := Rect2(pose_idx * TYPE_FRAME_W, 0, TYPE_FRAME_W, TYPE_FRAME_H)
+	var dest := Rect2(
+		-TYPE_ANCHOR.x * MURMILLO_SCALE,
+		-TYPE_ANCHOR.y * MURMILLO_SCALE,
+		TYPE_FRAME_W * MURMILLO_SCALE,
+		TYPE_FRAME_H * MURMILLO_SCALE
+	)
+	var mod := Color(1.0, 1.0, 1.0, 0.72) if state == State.DODGE else Color.WHITE
+	draw_texture_rect_region(_type_texture_for(gladiator_class, body_color), dest, src, mod)
+	if _flash > 0.0:
+		var flash_alpha := clampf(_flash / FLASH_TIME, 0.0, 1.0)
+		draw_texture_rect_region(_type_flash_texture(gladiator_class), dest, src, Color(1.0, 1.0, 1.0, flash_alpha))
+
+
 func _draw() -> void:
 	_draw_shadow()
-	if gladiator_class == GladiatorClass.MURMILLO:
+	if gladiator_class == GladiatorClass.MURMILLO or TYPE_SHEETS.has(gladiator_class):
 		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-		_draw_pixel_murmillo()
+		if gladiator_class == GladiatorClass.MURMILLO:
+			_draw_pixel_murmillo()
+		else:
+			_draw_pixel_type()
 		_draw_spark()
 		_draw_flying_net()
 		if is_tangled() and state != State.DEAD:
