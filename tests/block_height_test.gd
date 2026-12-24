@@ -50,7 +50,7 @@ func _hit_player(attack: int, block: bool, height: int) -> Dictionary:
 	o.try_attack(attack)
 	_main.sfx.played.clear()
 	var stamina_before := p.stamina
-	await _wait(40)
+	await _wait(90)
 	return {"damage": p.max_health - p.health, "blocking": blocking_before,
 		"clang": _main.sfx.played.has("clang"), "hit": _main.sfx.played.has("hit"),
 		"stamina_used": stamina_before - p.stamina}
@@ -114,7 +114,7 @@ func _run() -> void:
 	Input.action_release("attack_low")
 	await _wait(2)
 	_check(p.state == Fighter.State.ATTACK and p.current_attack() == L, "LOW alone still attacks low")
-	await _wait(40)
+	await _wait(80)
 
 	# LOW pressed a split second before BLOCK
 	await _setup()
@@ -134,7 +134,7 @@ func _run() -> void:
 	await _wait(4)
 	var attacked := p.state == Fighter.State.ATTACK
 	Input.action_press("block")
-	await _wait(45)
+	await _wait(80)
 	_check(attacked and p.is_blocking() and p.block_height == L,
 		"LOW held first (low attack), then BLOCK while LOW still held = low block")
 	_release_all()
@@ -145,7 +145,7 @@ func _run() -> void:
 	Input.action_release("attack_high")
 	await _wait(4)
 	Input.action_press("block")
-	await _wait(50)
+	await _wait(80)
 	_check(p.is_blocking() and p.block_height == H, "HIGH attack, then BLOCK during it = high block")
 	Input.action_release("block")
 	_release_all()

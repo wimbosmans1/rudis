@@ -46,6 +46,12 @@ enum AttackKind { HIGH, LOW }
 @export var damage_multiplier := 1.0
 ## Part of the damage a block stops: 0.8 means 80 % is stopped.
 @export_range(0.0, 1.0) var block_strength := 0.75
+## Weapon mass in kilograms. A heavier weapon is slower to swing.
+## Murmillo gladius: middle of 1.2-1.6 kg (Wikipedia, Gladius).
+@export var weapon_mass_kg := 1.4
+## Weapon length in metres, from the hand to the tip.
+## Murmillo gladius: middle of 64-81 cm (research note, from Wikipedia Murmillo).
+@export var weapon_length_m := 0.725
 
 # ---------------------------------------------------------------------------
 # Game rules (the same for every fighter)
@@ -55,10 +61,30 @@ enum AttackKind { HIGH, LOW }
 ## windup   = the fighter pulls the weapon back (the opponent can react)
 ## active   = the moment the hit can land
 ## recovery = the fighter is open while bringing the weapon back
+## Damage, stamina and the short moment the hit can land stay as before.
+## windup and recovery are no longer fixed: they come from the weapon's weight
+## and length, see attack_timing().
 const ATTACKS := {
-	AttackKind.HIGH: {"damage": 14.0, "stamina": 24.0, "windup": 0.30, "active": 0.10, "recovery": 0.30},
-	AttackKind.LOW: {"damage": 9.0, "stamina": 16.0, "windup": 0.20, "active": 0.10, "recovery": 0.22},
+	AttackKind.HIGH: {"damage": 14.0, "stamina": 24.0, "active": 0.10},
+	AttackKind.LOW: {"damage": 9.0, "stamina": 16.0, "active": 0.10},
 }
+
+# Swing physics. A swing turns the arm and the weapon together.
+# Time to turn through an angle, starting from rest, with a steady turning force:
+#   time = sqrt(2 * angle * inertia / torque)
+# Inertia of a uniform rod swung about one end is mass * length^2 / 3.
+# The arm's own inertia is included, so a heavier weapon slows the swing,
+# but not in direct proportion to its mass.
+const ARM_MASS_KG := 3.62       ## Upper arm, forearm and hand together. Average 3.62 kg.
+const ARM_LENGTH_M := 0.76      ## Same source, average upper-limb length 76 cm.
+const SWING_TORQUE_NM := 48.0   ## Men's shoulder turning force, about 48 N m (Reid et al., 1989).
+## Angles come from the drawn weapon poses, in radians.
+const HIGH_PULLBACK := 0.845    ## Guard to high wind-up, 48.4 degrees.
+const HIGH_STRIKE := 1.871      ## High wind-up to high strike, 107.2 degrees.
+const HIGH_RETURN := 1.028      ## High strike back to guard, 58.9 degrees.
+const LOW_PULLBACK := 2.327     ## Guard to low wind-up, 133.3 degrees.
+const LOW_STRIKE := 2.513       ## Low wind-up to low strike, 144.0 degrees.
+const LOW_RETURN := 1.443       ## Low strike back to guard, 82.7 degrees.
 const DODGE_COST := 28.0          ## Stamina spent on a dodge roll.
 const DODGE_TIME := 0.40          ## How long the roll lasts (you cannot be hit).
 const DODGE_SPEED := 430.0        ## Roll speed in pixels per second.
@@ -157,12 +183,33 @@ func reset(start_x: float, start_facing: int) -> void:
 # Actions a controller can ask for
 # ---------------------------------------------------------------------------
 
+
+## Seconds needed to swing the arm and weapon through angle_rad, from rest.
+func _swing_time(angle_rad: float) -> float:
+	var inertia := ARM_MASS_KG * ARM_LENGTH_M * ARM_LENGTH_M / 3.0
+	inertia += weapon_mass_kg * weapon_length_m * weapon_length_m / 3.0
+	return sqrt(2.0 * angle_rad * inertia / SWING_TORQUE_NM)
+
+
+## Attack data for this fighter. The wind-up is the pull-back plus the swing
+## forward, so the opponent can see the start. Recovery is the return to guard.
+func attack_timing(kind: AttackKind) -> Dictionary:
+	var data: Dictionary = ATTACKS[kind].duplicate()
+	if kind == AttackKind.HIGH:
+		data["windup"] = _swing_time(HIGH_PULLBACK) + _swing_time(HIGH_STRIKE)
+		data["recovery"] = _swing_time(HIGH_RETURN)
+	else:
+		data["windup"] = _swing_time(LOW_PULLBACK) + _swing_time(LOW_STRIKE)
+		data["recovery"] = _swing_time(LOW_RETURN)
+	return data
+
+
 ## Starts an attack if the fighter is free and has enough stamina.
 ## Returns true if the attack started.
 func try_attack(kind: AttackKind) -> bool:
 	if not _can_act():
 		return false
-	var cost: float = ATTACKS[kind]["stamina"]
+	var cost: float = attack_timing(kind)["stamina"]
 	if stamina < cost:
 		return false
 	_spend_stamina(cost)
@@ -329,7 +376,7 @@ func _start_step(direction: float) -> void:
 
 
 func _update_attack(delta: float) -> void:
-	var data: Dictionary = ATTACKS[_current_attack]
+	var data: Dictionary = attack_timing(_current_attack)
 	var active_start: float = data["windup"]
 	var active_end: float = active_start + data["active"]
 	var total: float = active_end + data["recovery"]
@@ -578,7 +625,7 @@ func _weapon_pose() -> Dictionary:
 	var direction := Vector2(0.45, -0.9)
 	match state:
 		State.ATTACK:
-			var winding_up: bool = _state_time < ATTACKS[_current_attack]["windup"]
+			var winding_up: bool = _state_time < attack_timing(_current_attack)["windup"]
 			if _current_attack == AttackKind.HIGH:
 				hand = Vector2(-6, -142) if winding_up else Vector2(34, -128)
 				direction = Vector2(-0.4, -1.0) if winding_up else Vector2(1.0, -0.08)
