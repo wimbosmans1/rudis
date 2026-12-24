@@ -196,11 +196,14 @@ func _swing_time(angle_rad: float) -> float:
 func attack_timing(kind: AttackKind) -> Dictionary:
 	var data: Dictionary = ATTACKS[kind].duplicate()
 	if kind == AttackKind.HIGH:
-		data["windup"] = _swing_time(HIGH_PULLBACK) + _swing_time(HIGH_STRIKE)
+		data["pullback"] = _swing_time(HIGH_PULLBACK)
+		data["strike"] = _swing_time(HIGH_STRIKE)
 		data["recovery"] = _swing_time(HIGH_RETURN)
 	else:
-		data["windup"] = _swing_time(LOW_PULLBACK) + _swing_time(LOW_STRIKE)
+		data["pullback"] = _swing_time(LOW_PULLBACK)
+		data["strike"] = _swing_time(LOW_STRIKE)
 		data["recovery"] = _swing_time(LOW_RETURN)
+	data["windup"] = data["pullback"] + data["strike"]
 	return data
 
 
@@ -619,19 +622,53 @@ func _draw_limb(a: Vector2, b: Vector2, width: float, color: Color) -> void:
 	draw_circle(b, width * 0.5, color)
 
 
+## Blend two weapon poses. The weapon turns along the shorter arc, so it
+## rotates instead of jumping or shrinking through the middle.
+func _blend_pose(from_pose: Dictionary, to_pose: Dictionary, t: float) -> Dictionary:
+	t = clampf(t, 0.0, 1.0)
+	t = t * t * (3.0 - 2.0 * t)  # slow at the start and at the end
+	var from_dir: Vector2 = from_pose["direction"]
+	var to_dir: Vector2 = to_pose["direction"]
+	var angle := lerp_angle(from_dir.angle(), to_dir.angle(), t)
+	return {
+		"hand": (from_pose["hand"] as Vector2).lerp(to_pose["hand"], t),
+		"direction": Vector2.from_angle(angle),
+	}
+
+
 ## Where the weapon hand is and which way the weapon points, for each pose.
+## An attack moves smoothly: guard to the pull-back, pull-back to the strike,
+## then back to guard while recovering.
 func _weapon_pose() -> Dictionary:
+	var guard := {"hand": Vector2(24, -110), "direction": Vector2(0.45, -0.9).normalized()}
 	var hand := Vector2(24, -110)          # guard up, ready
 	var direction := Vector2(0.45, -0.9)
 	match state:
 		State.ATTACK:
-			var winding_up: bool = _state_time < attack_timing(_current_attack)["windup"]
+			var data: Dictionary = attack_timing(_current_attack)
+			var pulled: Dictionary
+			var struck: Dictionary
 			if _current_attack == AttackKind.HIGH:
-				hand = Vector2(-6, -142) if winding_up else Vector2(34, -128)
-				direction = Vector2(-0.4, -1.0) if winding_up else Vector2(1.0, -0.08)
+				pulled = {"hand": Vector2(-6, -142), "direction": Vector2(-0.4, -1.0)}
+				struck = {"hand": Vector2(34, -128), "direction": Vector2(1.0, -0.08)}
 			else:
-				hand = Vector2(-8, -90) if winding_up else Vector2(34, -70)
-				direction = Vector2(-1.0, 0.3) if winding_up else Vector2(1.0, 0.35)
+				pulled = {"hand": Vector2(-8, -90), "direction": Vector2(-1.0, 0.3)}
+				struck = {"hand": Vector2(34, -70), "direction": Vector2(1.0, 0.35)}
+			var pullback: float = data["pullback"]
+			var windup: float = data["windup"]
+			var active_end: float = windup + data["active"]
+			var total: float = active_end + data["recovery"]
+			var pose: Dictionary
+			if _state_time < pullback:
+				pose = _blend_pose(guard, pulled, _state_time / maxf(pullback, 0.001))
+			elif _state_time < windup:
+				pose = _blend_pose(pulled, struck, (_state_time - pullback) / maxf(windup - pullback, 0.001))
+			elif _state_time < active_end:
+				pose = struck
+			else:
+				pose = _blend_pose(struck, guard, (_state_time - active_end) / maxf(total - active_end, 0.001))
+			hand = pose["hand"]
+			direction = pose["direction"]
 		State.BLOCK:
 			if block_height == AttackKind.LOW:
 				hand = Vector2(16, -66)          # weapon held low
