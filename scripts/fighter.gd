@@ -78,6 +78,11 @@ const ATTACKS := {
 const ARM_MASS_KG := 3.62       ## Upper arm, forearm and hand together. Average 3.62 kg.
 const ARM_LENGTH_M := 0.76      ## Same source, average upper-limb length 76 cm.
 const SWING_TORQUE_NM := 48.0   ## Men's shoulder turning force, about 48 N m (Reid et al., 1989).
+## Shared pace for every swing. 1.0 is the raw physics time. 0.85 makes every
+## swing 15% quicker, because the physics pace felt a little slow (Wim, 24 Dec).
+## The same factor applies to both fighters and both heights, so a heavier or
+## longer weapon is still slower in the same proportion.
+const SWING_PACE := 0.85
 ## Angles come from the drawn weapon poses, in radians.
 const HIGH_PULLBACK := 0.845    ## Guard to high wind-up, 48.4 degrees.
 const HIGH_STRIKE := 1.871      ## High wind-up to high strike, 107.2 degrees.
@@ -188,7 +193,7 @@ func reset(start_x: float, start_facing: int) -> void:
 func _swing_time(angle_rad: float) -> float:
 	var inertia := ARM_MASS_KG * ARM_LENGTH_M * ARM_LENGTH_M / 3.0
 	inertia += weapon_mass_kg * weapon_length_m * weapon_length_m / 3.0
-	return sqrt(2.0 * angle_rad * inertia / SWING_TORQUE_NM)
+	return SWING_PACE * sqrt(2.0 * angle_rad * inertia / SWING_TORQUE_NM)
 
 
 ## Attack data for this fighter. The wind-up is the pull-back plus the swing
@@ -701,7 +706,7 @@ func _draw_murmillo(cloth: Color, dark: Color) -> void:
 	var pose := _weapon_pose()
 	var hand: Vector2 = pose["hand"]
 	var blade_tip: Vector2 = hand + pose["direction"] * 48.0
-	var shield := Rect2(16, -134 + d, 16, 78)  # shield held up in guard
+	var shield := Rect2(16, -150 + d, 16, 78)  # shield held up in guard, raised 16 px (was -134)
 	if state == State.BLOCK:
 		if block_height == AttackKind.LOW:
 			shield = Rect2(30, -92 + d, 18, 92)   # shield lowered to cover the legs
