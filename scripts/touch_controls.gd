@@ -5,23 +5,36 @@ extends CanvasLayer
 ## OUTSIDE the arena, so your thumbs never cover the fight. There are two
 ## layouts, and the game picks the one that leaves the bigger arena:
 ##
-## Phone sideways (landscape): the buttons go in the dark edges left and
-## right of the arena, and the arena uses (almost) the full screen height:
+## The right thumb gets four separate buttons in a square, plus ROLL under
+## it across both columns:
 ##
-##   +-----+--------------------------+--------+
-##   | [<] |                          | [HIGH] |
-##   |     |      the arena (fight)   | [LOW]  |
-##   | [>] |                          | [BLOCK]|
-##   |     |                          | [ROLL] |
-##   +-----+--------------------------+--------+
+##   [BLOCK HIGH] [HIGH]
+##   [BLOCK LOW]  [LOW]
+##   [    ROLL     ]
+##
+## BLOCK HIGH holds a high block, BLOCK LOW holds a low block; HIGH and LOW
+## attack. (These block buttons press their own actions, block_high and
+## block_low, which have no key.)
+##
+## Phone sideways (landscape): the buttons go in the dark edges left and
+## right of the arena, and the arena uses (almost) the full screen height.
+## The right edge is two buttons wide, so the arena is moved to the left and
+## the left edge (with < and >) is narrower than the right one:
+##
+##   +----+--------------------------+-------------+
+##   |[<] |                          |[BLK HI][HI] |
+##   |    |      the arena (fight)   |[BLK LO][LO] |
+##   |[>] |                          |[   ROLL   ] |
+##   +----+--------------------------+-------------+
 ##
 ## Phone upright (portrait) and iPad: the buttons get a strip under the arena:
 ##
 ##   +--------------------------------------+
 ##   |            the arena (fight)         |
 ##   +--------------------------------------+
-##   | [<] [>]                [HIGH] [LOW]  |
-##   |                        [BLOCK][ROLL] |
+##   | [<] [>]          [BLOCK HIGH] [HIGH] |
+##   |                  [BLOCK LOW]  [LOW]  |
+##   |                  [      ROLL       ] |
 ##
 ## Each button "presses" the same input action as the keyboard (see the Input
 ## Map), so the player controller does not need to know whether you use keys
@@ -58,12 +71,21 @@ const MIN_BUTTON_PT := 60.0
 const ARENA_SIZE := Vector2(1280, 720)
 
 const MOVE_ACTIONS := ["move_left", "move_right"]
+## The square, in reading order, then ROLL under it.
 const ACTION_BUTTONS := [
+	{"action": "block_high", "text": "BLOCK\nHIGH"},
 	{"action": "attack_high", "text": "HIGH"},
+	{"action": "block_low", "text": "BLOCK\nLOW"},
 	{"action": "attack_low", "text": "LOW"},
-	{"action": "block", "text": "BLOCK"},
 	{"action": "dodge", "text": "ROLL"},
 ]
+## Where each action button sits in the square: [column, row].
+const SQUARE_SPOTS := {
+	"block_high": Vector2i(0, 0),
+	"attack_high": Vector2i(1, 0),
+	"block_low": Vector2i(0, 1),
+	"attack_low": Vector2i(1, 1),
+}
 
 const IDLE_COLOR := Color(1, 1, 1, 0.16)
 const PRESSED_COLOR := Color(1.0, 0.85, 0.4, 0.55)
@@ -121,30 +143,56 @@ static func compute_layout(view: Vector2, px_per_pt: float) -> Dictionary:
 	return strip
 
 
-## Phone sideways: < and > on the left, HIGH LOW BLOCK ROLL in a column on
-## the right, the arena in between at (almost) full height.
+## Phone sideways: < and > on the left, the square of BLOCK HIGH / HIGH /
+## BLOCK LOW / LOW with ROLL under it on the right, the arena in between at
+## (almost) full height. The arena is moved left so the left edge only needs
+## room for one button and the right edge can hold two columns.
 ## Returns {} if the buttons would get too small on this screen.
 static func _side_layout(view: Vector2, px_per_pt: float) -> Dictionary:
+	var normal := _side_layout_with(view, px_per_pt, SIDE_EDGE_PT, SIDE_INNER_PT, false)
+	if normal.is_empty() or normal["arena"].size.y >= 0.9 * view.y:
+		return normal
+	# Narrow screens (for example an iPhone SE sideways): with the normal
+	# spacing the arena would drop below 90% of the screen height. Try again
+	# with smaller spaces around the buttons, so the buttons stay 60 pt.
+	var compact := _side_layout_with(view, px_per_pt, SIDE_COMPACT_EDGE_PT, SIDE_COMPACT_INNER_PT, true)
+	if not compact.is_empty() and compact["arena"].get_area() > normal["arena"].get_area():
+		return compact
+	return normal
+
+
+## Smaller spaces used only on narrow screens (see _side_layout).
+const SIDE_COMPACT_EDGE_PT := 6.0
+const SIDE_COMPACT_INNER_PT := 4.0
+
+
+static func _side_layout_with(view: Vector2, px_per_pt: float, edge_pt: float, inner_pt: float,
+		compact: bool) -> Dictionary:
 	var u := px_per_pt
 	var view_pt := view / u
-	# Height of the four right-hand buttons, with smaller gaps if needed.
+	# Height of the three rows on the right, with smaller gaps if needed.
 	var free_pt := view_pt.y - SIDE_TOP_PT - SIDE_BOTTOM_PT
 	var gap_pt := SIDE_GAP_PT
-	if (free_pt - 3.0 * gap_pt) / 4.0 < MIN_BUTTON_PT:
-		gap_pt = maxf(SIDE_MIN_GAP_PT, (free_pt - 4.0 * MIN_BUTTON_PT) / 3.0)
-	var action_h_pt := minf(SIDE_MAX_HEIGHT_PT, (free_pt - 3.0 * gap_pt) / 4.0)
+	if compact or (free_pt - 2.0 * gap_pt) / 3.0 < MIN_BUTTON_PT:
+		gap_pt = maxf(SIDE_MIN_GAP_PT, (free_pt - 3.0 * MIN_BUTTON_PT) / 2.0) if not compact else SIDE_MIN_GAP_PT
+	var action_h_pt := minf(SIDE_MAX_HEIGHT_PT, (free_pt - 2.0 * gap_pt) / 3.0)
 	if action_h_pt < MIN_BUTTON_PT:
 		return {}
-	# The arena: as tall as the screen, unless the edges would then be too
-	# narrow for the buttons.
-	var min_gutter := (SIDE_EDGE_PT + SIDE_MIN_WIDTH_PT + SIDE_INNER_PT) * u
-	var scale := minf(view.y / ARENA_SIZE.y, (view.x - 2.0 * min_gutter) / ARENA_SIZE.x)
+	var col_gap_pt := SIDE_MIN_GAP_PT if compact else minf(SIDE_GAP_PT, maxf(SIDE_MIN_GAP_PT, gap_pt))
+	# Narrowest edges that still fit 60 pt buttons.
+	var left_min_pt := edge_pt + MIN_BUTTON_PT + inner_pt
+	var right_min_pt := edge_pt + 2.0 * MIN_BUTTON_PT + col_gap_pt + inner_pt
+	# The arena: as tall as the screen, unless both edges together would then
+	# be too narrow for the buttons.
+	var scale := minf(view.y / ARENA_SIZE.y, (view_pt.x - left_min_pt - right_min_pt) * u / ARENA_SIZE.x)
 	if scale <= 0.0:
 		return {}
 	var arena_size := ARENA_SIZE * scale
-	var arena := Rect2((view - arena_size) / 2.0, arena_size)
-	var gutter := arena.position.x
-	var width := minf(SIDE_MAX_WIDTH_PT * u, gutter - (SIDE_EDGE_PT + SIDE_INNER_PT) * u)
+	# Move the arena left: the left edge gets just what < and > need (plus a
+	# share of spare room on wide screens), the right edge the rest.
+	var spare_pt := view_pt.x - arena_size.x / u - left_min_pt - right_min_pt
+	var left_pt := left_min_pt + maxf(0.0, spare_pt) * left_min_pt / (left_min_pt + right_min_pt)
+	var arena := Rect2(Vector2(left_pt * u, (view.y - arena_size.y) / 2.0), arena_size)
 
 	var rects := {}
 	var gap := gap_pt * u
@@ -152,31 +200,35 @@ static func _side_layout(view: Vector2, px_per_pt: float) -> Dictionary:
 	var bottom := view.y - SIDE_BOTTOM_PT * u
 	# Left edge: < on top, > below it, each half of the height. The buttons
 	# hug the screen edge, where the thumb is.
-	var left_x := SIDE_EDGE_PT * u
+	var left_x := edge_pt * u
+	var left_w := minf(SIDE_MAX_WIDTH_PT * u, arena.position.x - (edge_pt + inner_pt) * u)
 	var move_h := (bottom - top - gap) / 2.0
-	rects["move_left"] = Rect2(left_x, top, width, move_h)
-	rects["move_right"] = Rect2(left_x, top + move_h + gap, width, move_h)
-	# Right edge: HIGH, LOW, BLOCK, ROLL from top to bottom, centred in height.
-	var right_x := view.x - SIDE_EDGE_PT * u - width
+	rects["move_left"] = Rect2(left_x, top, left_w, move_h)
+	rects["move_right"] = Rect2(left_x, top + move_h + gap, left_w, move_h)
+
+	# Right edge: the square, then ROLL across both columns.
+	var right_space := view.x - arena.end.x - (edge_pt + inner_pt) * u
+	var col_gap := col_gap_pt * u
+	var w := minf(SIDE_MAX_WIDTH_PT * u, (right_space - col_gap) / 2.0)
+	var square_w := 2.0 * w + col_gap
+	var right_x := view.x - edge_pt * u - square_w
 	var h := action_h_pt * u
-	var column_h := 4.0 * h + 3.0 * gap
-	var y := top + (bottom - top - column_h) / 2.0
-	for info in ACTION_BUTTONS:
-		rects[info["action"]] = Rect2(right_x, y, width, h)
-		y += h + gap
-	return {"arena": arena, "buttons": rects, "columns": 1, "mode": "side"}
+	var block_h := 3.0 * h + 2.0 * gap
+	var y := top + (bottom - top - block_h) / 2.0
+	for action in SQUARE_SPOTS:
+		var spot: Vector2i = SQUARE_SPOTS[action]
+		rects[action] = Rect2(right_x + spot.x * (w + col_gap), y + spot.y * (h + gap), w, h)
+	rects["dodge"] = Rect2(right_x, y + 2.0 * (h + gap), square_w, h)
+	return {"arena": arena, "buttons": rects, "columns": 2, "mode": "side"}
 
 
 ## Phone upright / iPad: a strip with all buttons under the arena.
+## Right thumb: the square with ROLL under it (3 rows, 2 columns).
 static func _strip_layout(view: Vector2, px_per_pt: float) -> Dictionary:
 	var available_pt := view.x / px_per_pt
-	# Try all four action buttons in one row (made at most 15% smaller to
-	# fit); if that is still too wide, use 2 x 2.
-	var columns := 4
-	if _row_width_pt(4) * 0.85 > available_pt:
-		columns = 2
-	var rows := 4 / columns
-	# Shrink everything a little if it still does not fit the screen.
+	var columns := 2
+	var rows := 3
+	# Shrink everything a little if it does not fit the screen width.
 	var shrink := minf(1.0, available_pt / _row_width_pt(columns))
 	var strip_pt := EDGE_PT + rows * BUTTON_HEIGHT_PT + (rows - 1) * GAP_PT + BOTTOM_PT
 	shrink = minf(shrink, MAX_STRIP_SHARE * view.y / px_per_pt / strip_pt)
@@ -200,14 +252,14 @@ static func _strip_layout(view: Vector2, px_per_pt: float) -> Dictionary:
 	for action in MOVE_ACTIONS:
 		rects[action] = Rect2(x, block_top, move_w, bottom - block_top)
 		x += move_w + gap
-	# Right thumb: HIGH LOW BLOCK ROLL, in one row or in 2 x 2.
+	# Right thumb: [BLOCK HIGH][HIGH] / [BLOCK LOW][LOW] / [ROLL].
 	var action_w := ACTION_WIDTH_PT * u
 	var right_start := view.x - EDGE_PT * u - columns * action_w - (columns - 1) * gap
-	for i in ACTION_BUTTONS.size():
-		var column := i % columns
-		var row := i / columns
-		rects[ACTION_BUTTONS[i]["action"]] = Rect2(
-			right_start + column * (action_w + gap), block_top + row * (h + gap), action_w, h)
+	for action in SQUARE_SPOTS:
+		var spot: Vector2i = SQUARE_SPOTS[action]
+		rects[action] = Rect2(right_start + spot.x * (action_w + gap),
+			block_top + spot.y * (h + gap), action_w, h)
+	rects["dodge"] = Rect2(right_start, block_top + 2.0 * (h + gap), 2.0 * action_w + gap, h)
 	return {"arena": arena, "buttons": rects, "columns": columns, "mode": "strip"}
 
 
@@ -283,11 +335,17 @@ class ButtonFace extends Node2D:
 				Vector2(arrow * r, 0), Vector2(-arrow * r * 0.7, -r), Vector2(-arrow * r * 0.7, r)]), ink)
 			return
 		var font := ThemeDB.fallback_font
-		var font_size := int(button_size.y * 0.27)
-		var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
-		if width > button_size.x * 0.86:  # make long words fit
-			font_size = int(font_size * button_size.x * 0.86 / width)
-			width = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
-		var baseline := (font.get_ascent(font_size) - font.get_descent(font_size)) / 2.0
-		draw_string(font, Vector2(-width / 2.0, baseline), text,
-			HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, ink)
+		var lines := text.split("\n")
+		var font_size := int(button_size.y * (0.27 if lines.size() == 1 else 0.22))
+		for line in lines:
+			var lw := font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+			if lw > button_size.x * 0.86:  # make long words fit
+				font_size = int(font_size * button_size.x * 0.86 / lw)
+		var line_h := font.get_height(font_size)
+		var total_h := line_h * lines.size()
+		for i in lines.size():
+			var line: String = lines[i]
+			var width := font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+			var baseline := -total_h / 2.0 + line_h * i + font.get_ascent(font_size)
+			draw_string(font, Vector2(-width / 2.0, baseline), line,
+				HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, ink)

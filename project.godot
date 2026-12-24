@@ -43,6 +43,14 @@ block={
 "deadzone": 0.2,
 "events": [Object(InputEventKey,"physical_keycode":76), Object(InputEventKey,"physical_keycode":4194325)]
 }
+block_high={
+"deadzone": 0.2,
+"events": []
+}
+block_low={
+"deadzone": 0.2,
+"events": []
+}
 dodge={
 "deadzone": 0.2,
 "events": [Object(InputEventKey,"physical_keycode":32)]

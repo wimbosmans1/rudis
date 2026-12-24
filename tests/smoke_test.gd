@@ -67,7 +67,7 @@ func _check_touch_layouts() -> void:
 		var arena: Rect2 = layout["arena"]
 		var rects: Array = layout["buttons"].values()
 		var ok := arena.size.x > 0.0 and Rect2(Vector2.ZERO, view).encloses(arena)
-		ok = ok and rects.size() == 6 and layout["mode"] == expected_mode
+		ok = ok and rects.size() == 7 and layout["mode"] == expected_mode
 		var smallest := INF
 		for i in rects.size():
 			var r: Rect2 = rects[i]
@@ -75,7 +75,7 @@ func _check_touch_layouts() -> void:
 			ok = ok and not r.intersects(arena) and Rect2(Vector2.ZERO, view).encloses(r)
 			for j in range(i + 1, rects.size()):
 				ok = ok and not r.intersects(rects[j])
-		ok = ok and smallest >= 60.0
+		ok = ok and smallest >= 59.9  # 60 pt, allowing for rounding
 		# Sideways, the arena should use (almost) the whole screen height.
 		if expected_mode == "side":
 			ok = ok and arena.size.y >= 0.9 * view.y
@@ -88,13 +88,40 @@ func _check_touch_layouts() -> void:
 	var arena_pt: Vector2 = iphone["arena"].size / (1787.0 / 844.0)
 	_check(arena_pt.x >= 560.0 and arena_pt.y >= 315.0,
 		"iPhone 14 landscape arena is bigger than before (%.0f x %.0f pt, was 402 x 226)" % [arena_pt.x, arena_pt.y])
-	# Left thumb gets < and > (left edge), right thumb the four actions.
+	# Left thumb gets < and > (left edge), right thumb the square + ROLL.
 	var b: Dictionary = iphone["buttons"]
 	var mid := 1787.0 / 2.0
 	_check(b["move_left"].end.x < mid and b["move_right"].end.x < mid
 		and b["move_left"].end.y <= b["move_right"].position.y
-		and b["attack_high"].position.x > mid and b["dodge"].position.x > mid,
-		"iPhone 14 landscape: < > stacked on the left, HIGH LOW BLOCK ROLL on the right")
+		and b["block_high"].position.x > mid and b["dodge"].position.x > mid,
+		"iPhone 14 landscape: < > stacked on the left, the button square on the right")
+	_check(not b.has("block"), "no single BLOCK button on touch any more (BLOCK HIGH and BLOCK LOW instead)")
+	_check_square_order(script)
+
+
+## The square: [BLOCK HIGH][HIGH] on top, [BLOCK LOW][LOW] below, ROLL under
+## both columns. Checked on every test screen, sideways and upright.
+func _check_square_order(script: Script) -> void:
+	var screens := {
+		"iPhone 14 landscape": [Vector2(1787, 720), 1787.0 / 844.0],
+		"iPhone SE landscape": [Vector2(1720, 720), 1720.0 / 667.0],
+		"iPhone 14 portrait": [Vector2(1280, 2400), 1280.0 / 390.0],
+		"iPad landscape": [Vector2(1280, 960), 1280.0 / 1024.0],
+	}
+	for screen_name in screens:
+		var b: Dictionary = script.compute_layout(screens[screen_name][0], screens[screen_name][1])["buttons"]
+		var bh: Rect2 = b["block_high"]
+		var hi: Rect2 = b["attack_high"]
+		var bl: Rect2 = b["block_low"]
+		var lo: Rect2 = b["attack_low"]
+		var roll: Rect2 = b["dodge"]
+		var ok: bool = bh.end.x <= hi.position.x and bl.end.x <= lo.position.x
+		ok = ok and bh.end.y <= bl.position.y and hi.end.y <= lo.position.y
+		ok = ok and is_equal_approx(bh.position.y, hi.position.y) and is_equal_approx(bl.position.y, lo.position.y)
+		ok = ok and is_equal_approx(bh.position.x, bl.position.x) and is_equal_approx(hi.position.x, lo.position.x)
+		ok = ok and bl.end.y <= roll.position.y and lo.end.y <= roll.position.y
+		ok = ok and roll.position.x <= bh.position.x + 0.5 and roll.end.x >= hi.end.x - 0.5
+		_check(ok, "%s: square [BLOCK HIGH][HIGH] / [BLOCK LOW][LOW], ROLL under both columns" % screen_name)
 
 
 func _run() -> void:

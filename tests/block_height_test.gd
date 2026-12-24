@@ -33,7 +33,7 @@ func _setup() -> void:
 	await _wait(3)
 
 func _release_all() -> void:
-	for a in ["block", "attack_high", "attack_low", "dodge", "move_left", "move_right"]:
+	for a in ["block", "block_high", "block_low", "attack_high", "attack_low", "dodge", "move_left", "move_right"]:
 		Input.action_release(a)
 
 ## Opponent attacks the player, who holds the given block. Returns damage taken.
@@ -183,24 +183,52 @@ func _run() -> void:
 	Input.parse_input_event(key)
 	await _wait(3)
 
-	# Touch: BLOCK + LOW with two fingers
+	# Touch: separate BLOCK HIGH and BLOCK LOW buttons, one finger each
 	var touch: CanvasLayer = _main.touch_controls
 	touch.force_touch = true
 	_main.apply_layout()
 	touch.visible = true
 	await _setup()
 	touch.visible = true
-	var bb: TouchScreenButton = touch.buttons["block"]
+	var bh: TouchScreenButton = touch.buttons["block_high"]
+	var bl: TouchScreenButton = touch.buttons["block_low"]
 	var lb: TouchScreenButton = touch.buttons["attack_low"]
-	_touch(0, bb.position, true)
+	_touch(0, bh.position, true)
 	await _wait(3)
-	_check(p.is_blocking() and p.block_height == H, "touch BLOCK alone = high block")
+	_check(p.is_blocking() and p.block_height == H, "touch BLOCK HIGH (one finger) = high block")
+	_touch(0, bh.position, false)
+	await _wait(3)
+	_check(not p.is_blocking(), "touch BLOCK HIGH let go = block ends")
+	_touch(0, bl.position, true)
+	await _wait(3)
+	_check(p.is_blocking() and p.block_height == L, "touch BLOCK LOW (one finger) = low block")
+	# Sliding from BLOCK LOW onto BLOCK HIGH changes the height.
+	_touch(0, bl.position, false)
+	_touch(0, bh.position, true)
+	await _wait(3)
+	_check(p.is_blocking() and p.block_height == H, "touch BLOCK HIGH after BLOCK LOW = high block")
+	_touch(0, bh.position, false)
+	await _wait(3)
+	# LOW while holding BLOCK LOW does not attack.
+	await _setup()
+	touch.visible = true
+	_touch(0, bl.position, true)
+	await _wait(2)
 	_touch(1, lb.position, true)
 	await _wait(3)
-	_check(p.is_blocking() and p.block_height == L, "touch BLOCK + LOW (two fingers) = low block")
+	_check(p.is_blocking() and p.block_height == L and p.state != Fighter.State.ATTACK,
+		"touch LOW while holding BLOCK LOW does not attack")
 	_touch(1, lb.position, false)
-	_touch(0, bb.position, false)
+	_touch(0, bl.position, false)
 	await _wait(3)
+	_check(not p.is_blocking() and p.state != Fighter.State.ATTACK, "after letting go, no stored LOW attack comes out")
+	# LOW on its own still attacks low.
+	_touch(0, lb.position, true)
+	await _wait(2)
+	_touch(0, lb.position, false)
+	await _wait(3)
+	_check(p.state == Fighter.State.ATTACK and p.current_attack() == L, "touch LOW alone = low attack")
+	await _wait(60)
 	touch.force_touch = false
 	touch.visible = false
 	_main.apply_layout()

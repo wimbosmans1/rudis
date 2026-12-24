@@ -32,13 +32,21 @@ purpose; pixel art comes later.
   They always sit **outside** the arena, so your thumbs never cover the fight,
   and they light up while pressed. You can use two fingers at once (walk and
   attack).
+  - The right thumb gets four separate buttons in a square, with ROLL under
+    it across both columns: BLOCK HIGH and HIGH on the top row, BLOCK LOW and
+    LOW on the bottom row, then ROLL under both columns.
+
+    BLOCK HIGH (hold) is a high block, BLOCK LOW (hold) is a low block, and
+    HIGH and LOW attack. You no longer need two fingers to block low.
   - Phone sideways: ◀ and ▶ are stacked in the dark edge on the **left**, and
-    HIGH, LOW, BLOCK and ROLL form a column in the edge on the **right**. The
-    arena uses the full height of the screen (on an iPhone 14 in Safari about
-    605 x 340 points, before it was 402 x 226). Buttons are at least 60
-    points (Apple's minimum is 44); on an iPhone 14 about 100 x 71.
+    the square with ROLL is in the edge on the **right**. The right edge is
+    two buttons wide, so the arena is moved to the left and the left edge is
+    narrower than the right one. The buttons stay outside the arena. On an
+    iPhone 14 in Safari the arena stays about 605 x 340 points (full height);
+    on an iPhone SE it is about 461 x 259 points. Buttons are at least 60
+    points (Apple's minimum is 44).
   - Phone upright and iPad: the buttons sit in a strip **below** the arena;
-    the attack buttons form a 2 x 2 block on a phone.
+    the same square with ROLL under it is on the right of the strip.
   - On a PC without a touch screen nothing changes.
 - Sound effects: a *whoosh* on every swing, a *thud* when a blow lands and a
   metallic *clang* when it is blocked. On iPhone, sound starts after your
@@ -52,8 +60,8 @@ purpose; pixel art comes later.
 | Walk left / right   | A / D or Left / Right | ◀ and ▶ (left thumb) |
 | High attack         | J or Up               | HIGH           |
 | Low attack          | K or Down             | LOW            |
-| Block high (hold)   | L or Shift            | BLOCK (hold)   |
-| Block low (hold)    | L or Shift + K or Down | BLOCK + LOW    |
+| Block high (hold)   | L or Shift            | BLOCK HIGH (hold) |
+| Block low (hold)    | L or Shift + K or Down | BLOCK LOW (hold) |
 | Dodge roll          | Space                 | ROLL           |
 
 Tip: a high attack hits harder but is slower to start; a low attack is quick.

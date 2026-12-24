@@ -17,6 +17,7 @@ var enabled := false
 
 var _buffered_action := ""
 var _block_was_held := false
+var _touch_block_was_held := false
 var _buffer_timer := 0.0
 
 
@@ -27,18 +28,41 @@ func _physics_process(delta: float) -> void:
 		fighter.move_input = 0.0
 		fighter.wants_block = false
 		_block_was_held = false
+		_touch_block_was_held = false
 		_buffered_action = ""
 		return
 
 	fighter.move_input = Input.get_axis("move_left", "move_right")
 	var block_held := Input.is_action_pressed("block")
-	fighter.wants_block = block_held
+	# Touch only: the separate BLOCK HIGH and BLOCK LOW buttons. They have no
+	# key, so the keyboard keeps working exactly as before (BLOCK, or
+	# BLOCK + LOW for a low block).
+	var block_high_held := Input.is_action_pressed("block_high")
+	var block_low_held := Input.is_action_pressed("block_low")
+	var touch_block := block_high_held or block_low_held
+	fighter.wants_block = block_held or touch_block
+	if touch_block:
+		if block_low_held and not block_high_held:
+			fighter.block_height = Fighter.AttackKind.LOW
+		elif block_high_held and not block_low_held:
+			fighter.block_height = Fighter.AttackKind.HIGH
+		elif Input.is_action_just_pressed("block_low"):
+			fighter.block_height = Fighter.AttackKind.LOW
+		elif Input.is_action_just_pressed("block_high"):
+			fighter.block_height = Fighter.AttackKind.HIGH
+		_block_was_held = block_held
+		_touch_block_was_held = true
+	elif _touch_block_was_held:
+		# A touch block just ended: forget any HIGH / LOW press from that time.
+		_touch_block_was_held = false
+		if _buffered_action != "dodge":
+			_buffered_action = ""
 
 	# Block height. While BLOCK is held, HIGH and LOW choose the height of the
 	# block instead of attacking: BLOCK + HIGH = high block, BLOCK + LOW = low
 	# block. BLOCK held alone is a high block. The chosen height stays until
 	# the other one is pressed or BLOCK is let go.
-	if block_held:
+	if block_held and not touch_block:
 		if not _block_was_held:
 			fighter.block_height = Fighter.AttackKind.HIGH
 			# LOW already held down when BLOCK starts: low block straight away.
@@ -61,7 +85,7 @@ func _physics_process(delta: float) -> void:
 	# While blocking, HIGH and LOW only change the block height (see above).
 	for action in ["attack_high", "attack_low", "dodge"]:
 		if Input.is_action_just_pressed(action):
-			if block_held and action != "dodge":
+			if (block_held or touch_block) and action != "dodge":
 				continue
 			_buffered_action = action
 			_buffer_timer = BUFFER_TIME
