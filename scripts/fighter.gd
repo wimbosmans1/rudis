@@ -72,6 +72,20 @@ enum AttackKind { HIGH, LOW }
 ## Weapon length in metres, from the hand to the tip.
 ## Murmillo gladius: middle of 64-81 cm (research note, from Wikipedia Murmillo).
 @export var weapon_length_m := 0.725
+## Body weight of the fighter in kilograms, without gear.
+## 80 kg is ASSUMED: the same for every type for now, so gear makes the
+## difference. No body weight of real gladiators is recorded.
+@export var body_mass_kg := 80.0
+## Armour, helmet, shield, greaves, arm guard and (retiarius) net, in kg,
+## without the weapon in hand (weapon_mass_kg is separate).
+@export var gear_mass_kg := 12.1
+## Strength as a multiplier of the average shoulder turning force (1.0 = average).
+@export var strength := 1.0
+## Top movement pace in pixels per second, reached after the step build-up.
+@export var speed := 200.0
+## How quickly this fighter speeds up, as a multiplier (1.0 = average).
+## Higher = reaches top pace in fewer steps. ASSUMED per type.
+@export var acceleration := 1.0
 
 # ---------------------------------------------------------------------------
 # Game rules (the same for every fighter)
@@ -133,6 +147,27 @@ const STEP_FORWARD_LENGTH := 0.15  ## Seconds of walking that one forward step c
 const STEP_BACK_LENGTH := 0.125    ## Seconds of walking that one backward step covers.
 const STEP_BACK_SPEEDUP := 1.22    ## Stepping back is about 15 % faster than stepping in
                                    ## (chosen so it comes out that way at 60 frames per second).
+
+# Body stats and step build-up (job 15). One shared model for every type.
+# Total mass = body_mass_kg + gear_mass_kg + weapon_mass_kg.
+#
+# Gear weights: middle of the ranges from the reenactment supplier Ancient
+# Empires Reproductions (estimates; see /workspace/rudis-research/gladiator-types.md):
+# murmillo, secutor, provocator 12-15 kg; retiarius 5-7 kg; thraex 15-18 kg;
+# hoplomachus 17-20 kg. The supplier's total is taken to include the weapon
+# (ASSUMED), so gear_mass_kg = middle of the range - weapon_mass_kg.
+# Strength and acceleration per type are ASSUMED, following the 1-5 proposal
+# ratings in that research (murmillo strength 5, retiarius 2, ...).
+const REFERENCE_TOTAL_MASS_KG := 93.5  ## Murmillo: 80 + 12.1 + 1.4. The reference fighter.
+const REFERENCE_STRENGTH := 1.20      ## Murmillo strength, the reference fighter.
+## First step from a standstill covers this part of a full-pace step (ASSUMED).
+const STEP_START_PACE := 0.6
+## Share of the remaining pace gap closed by each following step, for the
+## reference fighter. 0.5 gives about 4 steps to reach (nearly) top pace (ASSUMED).
+const STEP_BUILD_RATE := 0.5
+## Leg drive compared with the reference fighter, bounded so no type is absurd.
+const MIN_DRIVE := 0.5
+const MAX_DRIVE := 2.0
 const FLASH_TIME := 0.12          ## Length of the white "hit flash".
 
 # Signature moves (job 5). HIGH and LOW pressed together starts the fighter's
@@ -245,6 +280,7 @@ var _step_done := 0.0         # part of this step's distance already moved (0 to
 var _step_pause := 0.0       # time left in the pause after a step
 var _step_released := false  # button let go during a step: finish it, then stop
 var _step_start_x := 0.0      # position when the step began
+var _chain_dir := 0.0         # direction of the current run of steps
 
 # Signature moves (see the signature move settings above).
 var _signature_cooldown := 0.0   # seconds until the next signature move may start
@@ -287,6 +323,8 @@ const CLASS_STATS := {
 		"high_taken_scale": 1.0, "low_taken_scale": 1.0,
 		"forward_step": 1.0, "back_step": 1.0, "dodge_scale": 1.0,
 		"around_shield": 0.0, "close_gap": 0.0, "close_scale": 1.0,
+		"body_mass_kg": 80.0, "gear_mass_kg": 12.1, "strength": 1.20,
+		"speed": 200.0, "acceleration": 1.00,
 	},
 	# Retiarius: speed and agility, keeps his distance, trident "not a strong
 	# weapon", no helmet or shield. Fast, long roll, quick back-steps, weak
@@ -299,6 +337,8 @@ const CLASS_STATS := {
 		"high_taken_scale": 1.0, "low_taken_scale": 1.0,
 		"forward_step": 1.0, "back_step": 1.3, "dodge_scale": 1.35,
 		"around_shield": 0.0, "close_gap": 0.0, "close_scale": 1.0,
+		"body_mass_kg": 80.0, "gear_mass_kg": 4.1, "strength": 0.85,
+		"speed": 280.0, "acceleration": 1.30,
 	},
 	# Secutor: the pursuer, armed like the murmillo, tires in his closed helmet.
 	# Long forward steps, and less stamina that refills slower.
@@ -310,6 +350,8 @@ const CLASS_STATS := {
 		"high_taken_scale": 1.0, "low_taken_scale": 1.0,
 		"forward_step": 1.35, "back_step": 1.0, "dodge_scale": 1.0,
 		"around_shield": 0.0, "close_gap": 0.0, "close_scale": 1.0,
+		"body_mass_kg": 80.0, "gear_mass_kg": 12.1, "strength": 1.10,
+		"speed": 205.0, "acceleration": 0.90,
 	},
 	# Thraex: the curved sica reaches round a shield; small shield, so a weak
 	# high block; two tall greaves, so armoured legs (low hits hurt less).
@@ -321,6 +363,8 @@ const CLASS_STATS := {
 		"high_taken_scale": 1.0, "low_taken_scale": 0.6,
 		"forward_step": 1.0, "back_step": 1.0, "dodge_scale": 1.0,
 		"around_shield": AROUND_SHIELD_PART, "close_gap": 0.0, "close_scale": 1.0,
+		"body_mass_kg": 80.0, "gear_mass_kg": 15.6, "strength": 1.10,
+		"speed": 235.0, "acceleration": 1.00,
 	},
 	# Hoplomachus: long spear, heaviest gear, two tall greaves. Longest reach,
 	# but up close the spear is clumsy. Armoured legs like the thraex.
@@ -332,6 +376,8 @@ const CLASS_STATS := {
 		"high_taken_scale": 1.0, "low_taken_scale": 0.6,
 		"forward_step": 1.0, "back_step": 1.0, "dodge_scale": 1.0,
 		"around_shield": 0.0, "close_gap": SPEAR_CLOSE_GAP, "close_scale": SPEAR_CLOSE_SCALE,
+		"body_mass_kg": 80.0, "gear_mass_kg": 16.9, "strength": 1.10,
+		"speed": 185.0, "acceleration": 0.80,
 	},
 	# Provocator: the only type with a breastplate, which covers the chest.
 	# High blows that land hurt him less. Balanced otherwise.
@@ -343,6 +389,8 @@ const CLASS_STATS := {
 		"high_taken_scale": 0.6, "low_taken_scale": 1.0,
 		"forward_step": 1.0, "back_step": 1.0, "dodge_scale": 1.0,
 		"around_shield": 0.0, "close_gap": 0.0, "close_scale": 1.0,
+		"body_mass_kg": 80.0, "gear_mass_kg": 12.1, "strength": 1.00,
+		"speed": 230.0, "acceleration": 1.00,
 	},
 }
 
@@ -360,6 +408,11 @@ var dodge_scale := 1.0
 var around_shield := 0.0
 var close_gap := 0.0
 var close_scale := 1.0
+
+## Step build-up (job 15): 0 = standstill pace, 1 = top pace.
+var _pace := 0.0
+## Part of the full-pace step distance this step covers (set in _start_step).
+var _step_pace := 1.0
 
 
 ## Switches this fighter to a gladiator type that is already in the game.
@@ -386,6 +439,12 @@ func apply_class(kind: GladiatorClass) -> void:
 	around_shield = stats["around_shield"]
 	close_gap = stats["close_gap"]
 	close_scale = stats["close_scale"]
+	body_mass_kg = stats["body_mass_kg"]
+	gear_mass_kg = stats["gear_mass_kg"]
+	strength = stats["strength"]
+	speed = stats["speed"]
+	acceleration = stats["acceleration"]
+	move_speed = speed  # top step pace comes from the speed stat
 	stamina = minf(stamina, max_stamina)
 	queue_redraw()
 
@@ -411,6 +470,7 @@ func reset(start_x: float, start_facing: int) -> void:
 	_stepping = false
 	_step_pause = 0.0
 	_step_released = false
+	_pace = 0.0
 	_signature_cooldown = 0.0
 	_tangle = 0.0
 	_net_flying = false
@@ -426,7 +486,8 @@ func reset(start_x: float, start_facing: int) -> void:
 func _swing_time(angle_rad: float) -> float:
 	var inertia := ARM_MASS_KG * ARM_LENGTH_M * ARM_LENGTH_M / 3.0
 	inertia += weapon_mass_kg * weapon_length_m * weapon_length_m / 3.0
-	return SWING_PACE * sqrt(2.0 * angle_rad * inertia / SWING_TORQUE_NM)
+	# A stronger fighter turns the same arm and weapon with more force.
+	return SWING_PACE * sqrt(2.0 * angle_rad * inertia / (SWING_TORQUE_NM * strength))
 
 
 ## Attack data for this fighter. The wind-up is the pull-back plus the swing
@@ -611,6 +672,7 @@ func _update_walking(delta: float) -> void:
 	if wants_block:
 		_stepping = false
 		_step_pause = 0.0
+		_pace = 0.0
 		_enter_state(State.BLOCK)
 		return
 	var wanted := signf(move_input) if absf(move_input) > 0.1 else 0.0
@@ -620,6 +682,7 @@ func _update_walking(delta: float) -> void:
 
 	if _stepping:
 		if wanted != 0.0 and wanted != _step_dir:
+			_pace = 0.0
 			_start_step(wanted)  # changed direction: turn the step around at once
 		elif wanted == 0.0:
 			_step_released = true
@@ -634,14 +697,17 @@ func _update_walking(delta: float) -> void:
 			_enter_state(State.WALK)
 	elif state != State.IDLE:
 		_enter_state(State.IDLE)
+	if wanted == 0.0 and not _stepping:
+		_pace = 0.0  # stopped: the next step starts from standstill pace again
 
 
 ## Moves the current combat step forward by one frame.
 func _advance_step(delta: float) -> void:
 	_step_time += delta
 	var t := clampf(_step_time / _step_duration, 0.0, 1.0)
-	# Quick start, soft landing: the step looks snappy but not jerky.
-	var eased := 1.0 - pow(1.0 - t, 2.0)
+	# Starts from standstill, fastest in the middle, stops at the end
+	# (smoothstep). Before job 15 the step started at its fastest.
+	var eased := t * t * (3.0 - 2.0 * t)
 	position.x += _step_dir * _step_distance * (eased - _step_done)
 	_step_done = eased
 	if t >= 1.0:
@@ -655,6 +721,8 @@ func _advance_step(delta: float) -> void:
 		# could never recover. At 0 stamina stepping still works, 40 % slower.
 		if absf(position.x - _step_start_x) > 0.5:
 			_spend_stamina(STEP_STAMINA_COST)
+		# A finished step in the same direction builds up pace for the next one.
+		_pace += _build_rate() * (1.0 - _pace)
 
 
 ## Begins one combat step in the given direction (-1 left, 1 right).
@@ -666,6 +734,10 @@ func _start_step(direction: float) -> void:
 	_step_done = 0.0
 	_step_released = false
 	_step_start_x = position.x
+	if direction != _chain_dir:
+		_pace = 0.0  # new direction: start again from standstill pace
+	_chain_dir = direction
+	_step_pace = lerpf(STEP_START_PACE, 1.0, _pace)
 	var speed := move_speed
 	if is_exhausted():
 		speed *= 0.6  # tired fighters move slowly
@@ -673,10 +745,10 @@ func _start_step(direction: float) -> void:
 	# make each step take longer without making it longer: about 20 % slower.
 	if _step_back:
 		_step_duration = STEP_BACK_TIME
-		_step_distance = speed * STEP_BACK_SPEEDUP * STEP_BACK_LENGTH * back_step_scale
+		_step_distance = speed * STEP_BACK_SPEEDUP * STEP_BACK_LENGTH * back_step_scale * _step_pace
 	else:
 		_step_duration = STEP_FORWARD_TIME
-		_step_distance = speed * STEP_FORWARD_LENGTH * forward_step_scale
+		_step_distance = speed * STEP_FORWARD_LENGTH * forward_step_scale * _step_pace
 	if is_tangled():
 		_step_duration *= TANGLE_STEP_SLOW  # same step length, but slower
 
@@ -752,7 +824,7 @@ func receive_signature_strike(attacker: Fighter, damage: float, around_shield: b
 		_take_damage(taken)
 		_spend_stamina(BLOCK_STAMINA_COST)
 		_spark_was_blocked = true
-		_knockback = push_direction * 160.0
+		_knockback = push_direction * 160.0 * _knockback_taken(attacker)
 		if is_exhausted() and not is_dead():
 			_hurt_duration = GUARD_BREAK_TIME
 			_enter_state(State.HURT)
@@ -760,7 +832,7 @@ func receive_signature_strike(attacker: Fighter, damage: float, around_shield: b
 		return "blocked"
 	_spark_was_blocked = false
 	_flash = FLASH_TIME
-	_knockback = push_direction * 280.0
+	_knockback = push_direction * 280.0 * _knockback_taken(attacker)
 	got_hit.emit("hit")
 	_take_damage(damage * _armour_scale(AttackKind.HIGH))
 	if not is_dead():
@@ -793,7 +865,7 @@ func receive_bash(attacker: Fighter, damage: float) -> String:
 		_take_damage(damage * (1.0 - strength) * taken_scale)
 		_spend_stamina(BLOCK_STAMINA_COST)
 		_spark_was_blocked = true
-		_knockback = push_direction * 120.0
+		_knockback = push_direction * 120.0 * _knockback_taken(attacker)
 		if is_exhausted() and not is_dead():
 			_hurt_duration = GUARD_BREAK_TIME
 			_enter_state(State.HURT)
@@ -801,7 +873,7 @@ func receive_bash(attacker: Fighter, damage: float) -> String:
 		return "blocked"
 	_spark_was_blocked = false
 	_flash = FLASH_TIME
-	_knockback = push_direction * BASH_KNOCKBACK
+	_knockback = push_direction * BASH_KNOCKBACK * _knockback_taken(attacker)
 	got_hit.emit("hit")
 	_take_damage(damage * _armour_scale(AttackKind.HIGH))
 	if not is_dead():
@@ -835,7 +907,7 @@ func receive_charge(attacker: Fighter, damage: float) -> String:
 		_take_damage(damage * (1.0 - strength) * taken_scale)
 		_spend_stamina(BLOCK_STAMINA_COST)
 		_spark_was_blocked = true
-		_knockback = push_direction * 160.0
+		_knockback = push_direction * 160.0 * _knockback_taken(attacker)
 		if is_exhausted() and not is_dead():
 			_hurt_duration = GUARD_BREAK_TIME
 			_enter_state(State.HURT)
@@ -844,7 +916,7 @@ func receive_charge(attacker: Fighter, damage: float) -> String:
 	_spark_was_blocked = false
 	_flash = FLASH_TIME
 	var push := PURSUIT_KNOCKBACK if attacker.gladiator_class == GladiatorClass.SECUTOR else CHARGE_KNOCKBACK
-	_knockback = push_direction * push
+	_knockback = push_direction * push * _knockback_taken(attacker)
 	got_hit.emit("hit")
 	_take_damage(damage * _armour_scale(AttackKind.HIGH))
 	if not is_dead():
@@ -945,7 +1017,7 @@ func receive_hit(attacker: Fighter, damage: float, kind: AttackKind) -> String:
 		_take_damage(taken)
 		_spend_stamina(BLOCK_STAMINA_COST)
 		_spark_was_blocked = true
-		_knockback = push_direction * 160.0
+		_knockback = push_direction * 160.0 * _knockback_taken(attacker)
 		if is_exhausted() and not is_dead():
 			_hurt_duration = GUARD_BREAK_TIME  # guard broken!
 			_enter_state(State.HURT)
@@ -954,7 +1026,7 @@ func receive_hit(attacker: Fighter, damage: float, kind: AttackKind) -> String:
 
 	_spark_was_blocked = false
 	_flash = FLASH_TIME
-	_knockback = push_direction * 280.0
+	_knockback = push_direction * 280.0 * _knockback_taken(attacker)
 	got_hit.emit("hit")
 	_take_damage(damage * _armour_scale(kind))
 	if not is_dead():
@@ -966,6 +1038,39 @@ func receive_hit(attacker: Fighter, damage: float, kind: AttackKind) -> String:
 # ---------------------------------------------------------------------------
 # Small helpers
 # ---------------------------------------------------------------------------
+
+## Total mass moved when stepping or pushed: body, gear and weapon.
+func total_mass_kg() -> float:
+	return body_mass_kg + gear_mass_kg + weapon_mass_kg
+
+
+## Leg drive compared with the reference fighter (murmillo).
+## Drive grows with the acceleration stat and strength (a = F / m: the same
+## drive moves a heavier fighter less).
+func _drive() -> float:
+	# Strength counts with a square root, so the retiarius (quick legs, less
+	# strong arms) still speeds up faster than the murmillo.
+	return clampf(acceleration * sqrt(strength / REFERENCE_STRENGTH), MIN_DRIVE, MAX_DRIVE)
+
+
+## Share of the remaining pace gap closed after each finished step.
+func _build_rate() -> float:
+	return clampf(STEP_BUILD_RATE * _drive() * REFERENCE_TOTAL_MASS_KG / total_mass_kg(), 0.15, 0.9)
+
+
+## Current step build-up, 0 = standstill pace, 1 = top pace (for tests).
+func step_pace() -> float:
+	return _pace
+
+
+## Knockback taken compared with a murmillo hit by a murmillo:
+## a stronger attacker pushes harder, a heavier fighter is pushed less.
+func _knockback_taken(attacker: Fighter) -> float:
+	var push := 1.0
+	if attacker != null:
+		push = attacker.strength / REFERENCE_STRENGTH
+	return push * REFERENCE_TOTAL_MASS_KG / total_mass_kg()
+
 
 ## Block strength at a given height (block_strength is the high block).
 func block_strength_for(kind: AttackKind) -> float:
@@ -986,6 +1091,7 @@ func _enter_state(new_state: State) -> void:
 	_state_time = 0.0
 	if new_state != State.IDLE and new_state != State.WALK:
 		_stepping = false  # an attack, roll or hit stops a step where it is
+		_pace = 0.0        # ... and loses the step build-up
 
 
 func _take_damage(amount: float) -> void:
