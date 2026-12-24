@@ -26,6 +26,8 @@ var played: Array[String] = []
 
 var _players: Array[AudioStreamPlayer] = []
 var _next := 0
+## Separate silent player, so waking the sound never cuts off a swing, hit or block.
+var _unlock_player: AudioStreamPlayer
 
 
 func _ready() -> void:
@@ -33,6 +35,9 @@ func _ready() -> void:
 		var player := AudioStreamPlayer.new()
 		add_child(player)
 		_players.append(player)
+	_unlock_player = AudioStreamPlayer.new()
+	add_child(_unlock_player)
+	_listen_for_return()
 
 
 ## Lets this script listen to a fighter. Called once per fighter by main.gd.
@@ -57,7 +62,61 @@ func play(sound_name: String) -> void:
 ## Plays a silent moment of sound from inside a tap / click, which is what
 ## iPhone Safari needs before it lets a web page make sound.
 func unlock() -> void:
-	var player := _players[_next]
-	player.stream = SOUNDS["swing"]
-	player.volume_db = -80.0
-	player.play()
+	_unlock_player.stream = SOUNDS["swing"]
+	_unlock_player.volume_db = -80.0
+	_unlock_player.play()
+	_resume_web_audio()
+
+
+## iPhone can pause a web page's sound when the game leaves the screen, and
+## Godot does not always start it again. Wake it on every tap or key, and
+## when the page comes back.
+func _input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch and event.pressed:
+		unlock()
+	elif event is InputEventMouseButton and event.pressed:
+		unlock()
+	elif event is InputEventKey and event.pressed and not event.echo:
+		unlock()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_IN or what == NOTIFICATION_WM_WINDOW_FOCUS_IN:
+		_resume_web_audio()
+
+
+func _listen_for_return() -> void:
+	if not OS.has_feature("web"):
+		return
+	JavaScriptBridge.eval("""
+		(function () {
+			if (window.__rudisSoundWake) return;
+			window.__rudisSoundWake = true;
+			function wake() {
+				try {
+					if (window.GodotAudio && GodotAudio.ctx && GodotAudio.ctx.state !== 'running') {
+						GodotAudio.ctx.resume();
+					}
+				} catch (e) {}
+			}
+			document.addEventListener('visibilitychange', function () {
+				if (!document.hidden) wake();
+			});
+			window.addEventListener('pageshow', wake);
+			window.addEventListener('focus', wake);
+		})();
+	""", true)
+
+
+func _resume_web_audio() -> void:
+	if not OS.has_feature("web"):
+		return
+	JavaScriptBridge.eval("""
+		(function () {
+			try {
+				if (window.GodotAudio && GodotAudio.ctx && GodotAudio.ctx.state !== 'running') {
+					GodotAudio.ctx.resume();
+				}
+			} catch (e) {}
+		})();
+	""", true)
