@@ -65,8 +65,8 @@ enum AttackKind { HIGH, LOW }
 ## windup and recovery are no longer fixed: they come from the weapon's weight
 ## and length, see attack_timing().
 const ATTACKS := {
-	AttackKind.HIGH: {"damage": 14.0, "stamina": 24.0, "active": 0.10},
-	AttackKind.LOW: {"damage": 9.0, "stamina": 16.0, "active": 0.10},
+	AttackKind.HIGH: {"damage": 14.0, "stamina": 12.0, "active": 0.10},
+	AttackKind.LOW: {"damage": 9.0, "stamina": 8.0, "active": 0.10},
 }
 
 # Swing physics. A swing turns the arm and the weapon together.
@@ -90,10 +90,10 @@ const HIGH_RETURN := 1.028      ## High strike back to guard, 58.9 degrees.
 const LOW_PULLBACK := 2.327     ## Guard to low wind-up, 133.3 degrees.
 const LOW_STRIKE := 2.513       ## Low wind-up to low strike, 144.0 degrees.
 const LOW_RETURN := 1.443       ## Low strike back to guard, 82.7 degrees.
-const DODGE_COST := 28.0          ## Stamina spent on a dodge roll.
+const DODGE_COST := 14.0          ## Stamina spent on a dodge roll.
 const DODGE_TIME := 0.40          ## How long the roll lasts (you cannot be hit).
 const DODGE_SPEED := 430.0        ## Roll speed in pixels per second.
-const BLOCK_STAMINA_COST := 12.0  ## Stamina lost when you block a hit.
+const BLOCK_STAMINA_COST := 6.0   ## Stamina lost when you block a hit.
 const STAMINA_REGEN := 24.0       ## Stamina regained per second when resting.
 const STAMINA_REGEN_DELAY := 0.6  ## Pause after an action before stamina refills.
 const HURT_TIME := 0.32           ## How long a fighter staggers after being hit.
@@ -108,7 +108,7 @@ const STEP_FORWARD_TIME := 0.125   ## How long one forward step lasts.
 const STEP_FORWARD_PAUSE := 0.0625 ## Pause in the stance after a forward step.
 const STEP_BACK_TIME := 0.1125     ## A backward step is a little quicker ...
 const STEP_BACK_PAUSE := 0.058     ## ... and the pause after it is shorter.
-const STEP_STAMINA_COST := 2.0     ## Stamina spent on each completed step.
+const STEP_STAMINA_COST := 1.0     ## Stamina spent on each completed step.
 const STEP_FORWARD_LENGTH := 0.15  ## Seconds of walking that one forward step covers.
 const STEP_BACK_LENGTH := 0.125    ## Seconds of walking that one backward step covers.
 const STEP_BACK_SPEEDUP := 1.22    ## Stepping back is about 15 % faster than stepping in
