@@ -16,6 +16,7 @@ var fighter: Fighter
 var enabled := false
 
 var _buffered_action := ""
+var _block_was_held := false
 var _buffer_timer := 0.0
 
 
@@ -25,14 +26,43 @@ func _physics_process(delta: float) -> void:
 	if not enabled:
 		fighter.move_input = 0.0
 		fighter.wants_block = false
+		_block_was_held = false
+		_buffered_action = ""
 		return
 
 	fighter.move_input = Input.get_axis("move_left", "move_right")
-	fighter.wants_block = Input.is_action_pressed("block")
+	var block_held := Input.is_action_pressed("block")
+	fighter.wants_block = block_held
+
+	# Block height. While BLOCK is held, HIGH and LOW choose the height of the
+	# block instead of attacking: BLOCK + HIGH = high block, BLOCK + LOW = low
+	# block. BLOCK held alone is a high block. The chosen height stays until
+	# the other one is pressed or BLOCK is let go.
+	if block_held:
+		if not _block_was_held:
+			fighter.block_height = Fighter.AttackKind.HIGH
+			# LOW already held down when BLOCK starts: low block straight away.
+			if Input.is_action_pressed("attack_low") and not Input.is_action_pressed("attack_high"):
+				fighter.block_height = Fighter.AttackKind.LOW
+			# An attack pressed a split second before BLOCK becomes the block height.
+			if _buffered_action == "attack_low":
+				fighter.block_height = Fighter.AttackKind.LOW
+			elif _buffered_action == "attack_high":
+				fighter.block_height = Fighter.AttackKind.HIGH
+			if _buffered_action != "dodge":
+				_buffered_action = ""
+		if Input.is_action_just_pressed("attack_high"):
+			fighter.block_height = Fighter.AttackKind.HIGH
+		if Input.is_action_just_pressed("attack_low"):
+			fighter.block_height = Fighter.AttackKind.LOW
+	_block_was_held = block_held
 
 	# Remember the newest button press for a short moment.
+	# While blocking, HIGH and LOW only change the block height (see above).
 	for action in ["attack_high", "attack_low", "dodge"]:
 		if Input.is_action_just_pressed(action):
+			if block_held and action != "dodge":
+				continue
 			_buffered_action = action
 			_buffer_timer = BUFFER_TIME
 

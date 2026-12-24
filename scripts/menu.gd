@@ -69,7 +69,7 @@ func _build_title_screen() -> Control:
 	column.add_child(_start_button)
 	column.add_child(_make_label(
 		"Move: A / D or arrows    High attack: J or Up    Low attack: K or Down\n" +
-		"Block (hold): L or Shift    Dodge roll: Space", 20, Color(0.9, 0.9, 0.9)))
+		"Block high (hold): L or Shift    Block low: hold L or Shift + K or Down    Dodge roll: Space", 20, Color(0.9, 0.9, 0.9)))
 	return screen
 
 

@@ -104,6 +104,9 @@ var arena_right := 1220.0
 var move_input := 0.0
 ## True while the controller wants to hold the block.
 var wants_block := false
+## Height of the block while wants_block is true: HIGH or LOW.
+## A block only stops an attack of the same height.
+var block_height: AttackKind = AttackKind.HIGH
 
 var _state_time := 0.0              # seconds spent in the current state
 var _current_attack: AttackKind = AttackKind.HIGH
@@ -139,6 +142,7 @@ func reset(start_x: float, start_facing: int) -> void:
 	scale.x = facing
 	move_input = 0.0
 	wants_block = false
+	block_height = AttackKind.HIGH
 	_knockback = 0.0
 	_flash = 0.0
 	_spark_time = 0.0
@@ -193,6 +197,16 @@ func is_attacking() -> bool:
 	return state == State.ATTACK
 
 
+## Which height the current attack aims at (HIGH or LOW). Used by the AI.
+func current_attack() -> AttackKind:
+	return _current_attack
+
+
+## True while the fighter holds up a block.
+func is_blocking() -> bool:
+	return state == State.BLOCK
+
+
 func is_exhausted() -> bool:
 	return stamina <= 0.0
 
@@ -218,6 +232,8 @@ func _physics_process(delta: float) -> void:
 			State.BLOCK:
 				if not wants_block:
 					_enter_state(State.IDLE)
+				# While held, the block height can still change
+				# (BLOCK + HIGH or BLOCK + LOW), see block_height.
 			State.ATTACK:
 				_update_attack(delta)
 			State.DODGE:
@@ -349,7 +365,10 @@ func receive_hit(attacker: Fighter, damage: float, kind: AttackKind) -> String:
 	_spark_position = Vector2(22.0, spark_height)
 	_spark_time = 0.15
 
-	if state == State.BLOCK and hit_from_front:
+	# A block only works at the same height as the attack. Blocking at the
+	# wrong height fails and the blow lands as a normal hit.
+	var right_height := block_height == kind
+	if state == State.BLOCK and hit_from_front and right_height:
 		# A tired fighter blocks less well.
 		var strength := block_strength * (0.5 if is_exhausted() else 1.0)
 		_take_damage(damage * (1.0 - strength))
@@ -567,8 +586,12 @@ func _weapon_pose() -> Dictionary:
 				hand = Vector2(-8, -90) if winding_up else Vector2(34, -70)
 				direction = Vector2(-1.0, 0.3) if winding_up else Vector2(1.0, 0.35)
 		State.BLOCK:
-			hand = Vector2(14, -108)
-			direction = Vector2(0.15, -1.0)
+			if block_height == AttackKind.LOW:
+				hand = Vector2(16, -66)          # weapon held low
+				direction = Vector2(1.0, 0.25)
+			else:
+				hand = Vector2(14, -108)
+				direction = Vector2(0.15, -1.0)
 		State.HURT:
 			hand = Vector2(2, -104)
 			direction = Vector2(-0.6, -0.8)
@@ -596,7 +619,10 @@ func _draw_murmillo(cloth: Color, dark: Color) -> void:
 	var blade_tip: Vector2 = hand + pose["direction"] * 48.0
 	var shield := Rect2(16, -134 + d, 16, 78)  # shield held up in guard
 	if state == State.BLOCK:
-		shield = Rect2(30, -146 + d, 18, 92)  # shield pushed forward and up
+		if block_height == AttackKind.LOW:
+			shield = Rect2(30, -92 + d, 18, 92)   # shield lowered to cover the legs
+		else:
+			shield = Rect2(30, -158 + d, 18, 92)  # shield pushed forward and up
 
 	var draw_sword := func() -> void:
 		_draw_arm_to(hand)

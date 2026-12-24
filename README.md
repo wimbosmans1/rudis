@@ -52,7 +52,8 @@ purpose; pixel art comes later.
 | Walk left / right   | A / D or Left / Right | ◀ and ▶ (left thumb) |
 | High attack         | J or Up               | HIGH           |
 | Low attack          | K or Down             | LOW            |
-| Block (hold)        | L or Shift            | BLOCK (hold)   |
+| Block high (hold)   | L or Shift            | BLOCK (hold)   |
+| Block low (hold)    | L or Shift + K or Down | BLOCK + LOW    |
 | Dodge roll          | Space                 | ROLL           |
 
 Tip: a high attack hits harder but is slower to start; a low attack is quick.

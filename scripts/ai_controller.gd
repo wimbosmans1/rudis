@@ -14,6 +14,9 @@ extends Node
 @export_range(0.0, 1.0) var dodge_chance := 0.12
 ## Chance (0 to 1) to attack when in range.
 @export_range(0.0, 1.0) var aggression := 0.6
+## Chance (0 to 1) that a block is held at the same height as the attack.
+## The rest of the time the AI blocks at the wrong height and gets hit.
+@export_range(0.0, 1.0) var correct_block_chance := 0.8
 ## Below this stamina the AI steps back to recover.
 @export var tired_stamina := 30.0
 
@@ -65,6 +68,7 @@ func _decide() -> void:
 		if roll < block_chance:
 			_block_timer = _rng.randf_range(0.35, 0.6)
 			fighter.wants_block = true
+			fighter.block_height = _pick_block_height()
 			fighter.move_input = 0.0
 			return
 		if roll < block_chance + dodge_chance and fighter.try_dodge(0.0):
@@ -88,3 +92,12 @@ func _decide() -> void:
 
 	# 4. Too far away: walk closer.
 	fighter.move_input = toward
+
+
+## Chooses the height of a block: usually the height of the enemy's attack,
+## but sometimes the wrong one, so the player can punish a wrong block.
+func _pick_block_height() -> Fighter.AttackKind:
+	var height := target.current_attack()
+	if _rng.randf() >= correct_block_chance:
+		height = Fighter.AttackKind.LOW if height == Fighter.AttackKind.HIGH else Fighter.AttackKind.HIGH
+	return height
