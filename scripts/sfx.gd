@@ -94,9 +94,7 @@ func _listen_for_return() -> void:
 			window.__rudisSoundWake = true;
 			function wake() {
 				try {
-					if (window.GodotAudio && GodotAudio.ctx && GodotAudio.ctx.state !== 'running') {
-						GodotAudio.ctx.resume();
-					}
+					if (window.__rudisWakeSound) window.__rudisWakeSound();
 				} catch (e) {}
 			}
 			document.addEventListener('visibilitychange', function () {
