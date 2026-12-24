@@ -109,9 +109,57 @@ body {
 			<div id="status-notice"></div>
 		</div>
 
+		<script>
+		// Keep a reference to the game's audio context. Godot keeps GodotAudio
+		// inside its own script, so the page cannot reach it by name.
+		// iPhone can leave that context paused after the game leaves the screen.
+		(function () {
+			var contexts = [];
+			function remember(ctx) {
+				if (ctx && contexts.indexOf(ctx) === -1) contexts.push(ctx);
+				return ctx;
+			}
+			function wrap(name) {
+				var Orig = window[name];
+				if (!Orig || Orig.__rudisWrapped) return;
+				function Wrapped(opts) {
+					var ctx = arguments.length ? new Orig(opts) : new Orig();
+					return remember(ctx);
+				}
+				Wrapped.prototype = Orig.prototype;
+				Object.setPrototypeOf(Wrapped, Orig);
+				Wrapped.__rudisWrapped = true;
+				window[name] = Wrapped;
+			}
+			wrap('AudioContext');
+			wrap('webkitAudioContext');
+			function wake() {
+				try {
+					if (navigator.audioSession && navigator.audioSession.type !== 'playback') {
+						navigator.audioSession.type = 'playback';
+					}
+				} catch (e) {}
+				for (var i = 0; i < contexts.length; i++) {
+					var ctx = contexts[i];
+					if (ctx.state !== 'running' && ctx.state !== 'closed') {
+						try { ctx.resume(); } catch (e) {}
+					}
+				}
+			}
+			window.__rudisWakeSound = wake;
+			['touchstart', 'touchend', 'pointerdown', 'mousedown', 'keydown'].forEach(function (ev) {
+				window.addEventListener(ev, wake, true);
+			});
+			document.addEventListener('visibilitychange', function () {
+				if (!document.hidden) wake();
+			});
+			window.addEventListener('pageshow', wake);
+			window.addEventListener('focus', wake);
+		})();
+		</script>
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":64116,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":64100,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
