@@ -4,12 +4,17 @@ extends CanvasLayer
 
 signal start_pressed
 signal restart_pressed
+## who is "player" or "opponent". kind is Fighter.GladiatorClass.
+signal type_chosen(who: String, kind: int)
 
 var _title_screen: Control
 var _result_screen: Control
 var _result_label: Label
 var _start_button: Button
 var _restart_button: Button
+var _player_kind := Fighter.GladiatorClass.MURMILLO
+var _opponent_kind := Fighter.GladiatorClass.RETIARIUS
+var _type_buttons: Array[Button] = []
 
 
 func _ready() -> void:
@@ -52,6 +57,55 @@ func get_result_text() -> String:
 	return _result_label.text
 
 
+
+func get_player_kind() -> int:
+	return _player_kind
+
+
+func get_opponent_kind() -> int:
+	return _opponent_kind
+
+
+## One row: a label and the two types already in the game.
+func _make_type_row(caption: String, who: String) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 12)
+	var label := _make_label(caption, 26, Color.WHITE)
+	label.custom_minimum_size = Vector2(170, 0)
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(label)
+	for kind in [Fighter.GladiatorClass.MURMILLO, Fighter.GladiatorClass.RETIARIUS]:
+		var name := "Murmillo" if kind == Fighter.GladiatorClass.MURMILLO else "Retiarius"
+		var button := _make_button(name)
+		button.custom_minimum_size = Vector2(220, 64)
+		button.add_theme_font_size_override("font_size", 28)
+		button.set_meta("who", who)
+		button.set_meta("kind", kind)
+		button.pressed.connect(_on_type_button.bind(who, kind))
+		_type_buttons.append(button)
+		row.add_child(button)
+	_refresh_type_buttons()
+	return row
+
+
+func _on_type_button(who: String, kind: int) -> void:
+	if who == "player":
+		_player_kind = kind
+	else:
+		_opponent_kind = kind
+	_refresh_type_buttons()
+	type_chosen.emit(who, kind)
+
+
+func _refresh_type_buttons() -> void:
+	for button in _type_buttons:
+		var who: String = button.get_meta("who")
+		var kind: int = button.get_meta("kind")
+		var selected := kind == (_player_kind if who == "player" else _opponent_kind)
+		button.modulate = Color(1.0, 0.86, 0.4) if selected else Color(0.75, 0.75, 0.78)
+
+
 # ---------------------------------------------------------------------------
 # Building the screens
 # ---------------------------------------------------------------------------
@@ -64,6 +118,8 @@ func _build_title_screen() -> Control:
 	logo.custom_minimum_size = Vector2(360, 40)
 	column.add_child(logo)
 	column.add_child(_make_label("From Slave to Legend", 30, Color.WHITE))
+	column.add_child(_make_type_row("You", "player"))
+	column.add_child(_make_type_row("Opponent", "opponent"))
 	_start_button = _make_button("Start")
 	_start_button.pressed.connect(func() -> void: start_pressed.emit())
 	column.add_child(_start_button)
@@ -78,6 +134,8 @@ func _build_result_screen() -> Control:
 	var column := _make_column(screen)
 	_result_label = _make_label("Victory", 110, Color.WHITE)
 	column.add_child(_result_label)
+	column.add_child(_make_type_row("You", "player"))
+	column.add_child(_make_type_row("Opponent", "opponent"))
 	_restart_button = _make_button("Restart")
 	_restart_button.pressed.connect(func() -> void: restart_pressed.emit())
 	column.add_child(_restart_button)

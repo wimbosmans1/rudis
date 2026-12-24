@@ -42,6 +42,8 @@ func _ready() -> void:
 
 	menu.start_pressed.connect(_on_start_button)
 	menu.restart_pressed.connect(_on_start_button)
+	menu.type_chosen.connect(_on_type_chosen)
+	_apply_chosen_types()
 
 	# On phones the screen is used edge to edge: the arena plus big buttons
 	# beside it (phone sideways) or below it (phone upright). On a PC the picture stays exactly as it was.
@@ -57,6 +59,7 @@ func _ready() -> void:
 
 ## Starts a new duel from full health.
 func start_round() -> void:
+	_apply_chosen_types()
 	_reset_fighters()
 	menu.hide_all()
 	round_active = true
@@ -84,6 +87,27 @@ func apply_layout() -> void:
 func _on_start_button() -> void:
 	sfx.unlock()  # iPhone: sound may only start from inside a tap
 	start_round()
+
+
+## Puts the chosen types on the two fighters. Only murmillo and retiarius
+## exist yet, and either side may be either type, including a mirror match.
+func _apply_chosen_types() -> void:
+	var player_kind: int = menu.get_player_kind()
+	var opponent_kind: int = menu.get_opponent_kind()
+	player.apply_class(player_kind)
+	opponent.apply_class(opponent_kind)
+	player.display_name = "You - " + _class_name(player_kind)
+	opponent.display_name = _class_name(opponent_kind)
+	hud.refresh_names()
+
+
+func _class_name(kind: int) -> String:
+	return "Murmillo" if kind == Fighter.GladiatorClass.MURMILLO else "Retiarius"
+
+
+func _on_type_chosen(_who: String, _kind: int) -> void:
+	_apply_chosen_types()
+	_reset_fighters()
 
 
 func _reset_fighters() -> void:

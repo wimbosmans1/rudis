@@ -60,7 +60,7 @@ func _make_panel(title: String, at: Vector2, right_side: bool) -> Dictionary:
 	var stamina := _make_bar(STAMINA_COLOR, 12.0, right_side)
 	box.add_child(health)
 	box.add_child(stamina)
-	return {"health": health, "stamina": stamina}
+	return {"health": health, "stamina": stamina, "name": label}
 
 
 func _make_bar(fill_color: Color, height: float, right_side: bool) -> ProgressBar:
@@ -78,3 +78,11 @@ func _make_bar(fill_color: Color, height: float, right_side: bool) -> ProgressBa
 	bar.add_theme_stylebox_override("background", background)
 	bar.add_theme_stylebox_override("fill", fill)
 	return bar
+
+
+## Updates the names above the bars after a gladiator type is chosen.
+func refresh_names() -> void:
+	if _player == null:
+		return
+	(_player_bars["name"] as Label).text = _player.display_name
+	(_opponent_bars["name"] as Label).text = _opponent.display_name

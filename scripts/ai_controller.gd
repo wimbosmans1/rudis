@@ -96,6 +96,17 @@ func _decide() -> void:
 		if fighter.try_signature():
 			return
 
+	# 2c. Murmillo: sometimes charge with the shield when close enough to reach.
+	if fighter.gladiator_class == Fighter.GladiatorClass.MURMILLO \
+			and fighter.signature_cooldown_left() <= 0.0 \
+			and fighter.stamina >= Fighter.SIGNATURE_COST \
+			and distance <= 180.0 \
+			and target.state != Fighter.State.DODGE \
+			and _rng.randf() < net_chance:
+		fighter.move_input = 0.0
+		if fighter.try_signature():
+			return
+
 	# 3. Close enough: maybe attack, otherwise wait or step back a little.
 	if distance <= fighter.reach * 0.95:
 		fighter.move_input = 0.0

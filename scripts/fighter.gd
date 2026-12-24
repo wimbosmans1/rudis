@@ -196,6 +196,35 @@ var _net_missed := false         # the opponent rolled past this net: it cannot 
 
 
 ## Puts the fighter back to full health at a starting spot.
+## Stats that belong to each gladiator type already in the game.
+## These are the same numbers the scene used for the murmillo player and the
+## retiarius opponent, so choosing a type keeps that type's fight.
+const CLASS_STATS := {
+	GladiatorClass.MURMILLO: {
+		"weapon_mass_kg": 1.4, "weapon_length_m": 0.725,
+		"max_health": 100.0, "move_speed": 210.0, "reach": 115.0, "block_strength": 0.85,
+	},
+	GladiatorClass.RETIARIUS: {
+		"weapon_mass_kg": 1.9, "weapon_length_m": 1.31,
+		"max_health": 85.0, "move_speed": 260.0, "reach": 150.0, "block_strength": 0.6,
+	},
+}
+
+
+## Switches this fighter to a gladiator type that is already in the game.
+## Colour stays with the side (red for you, blue for the opponent).
+func apply_class(kind: GladiatorClass) -> void:
+	gladiator_class = kind
+	var stats: Dictionary = CLASS_STATS[kind]
+	weapon_mass_kg = stats["weapon_mass_kg"]
+	weapon_length_m = stats["weapon_length_m"]
+	max_health = stats["max_health"]
+	move_speed = stats["move_speed"]
+	reach = stats["reach"]
+	block_strength = stats["block_strength"]
+	queue_redraw()
+
+
 func reset(start_x: float, start_facing: int) -> void:
 	health = max_health
 	stamina = max_stamina
