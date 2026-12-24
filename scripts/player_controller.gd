@@ -10,6 +10,10 @@ extends Node
 ## and it still happens when the previous move ends.
 const BUFFER_TIME := 0.2
 
+## HIGH and LOW pressed together (the second within this time after the first,
+## while the first is still held) start the signature move.
+const CHORD_TIME := 0.12
+
 ## The fighter this controller steers. Set by main.gd.
 var fighter: Fighter
 ## main.gd turns this off on the title screen and after the round.
@@ -19,6 +23,11 @@ var _buffered_action := ""
 var _block_was_held := false
 var _touch_block_was_held := false
 var _buffer_timer := 0.0
+## The attack button pressed on its own, which may still become a signature move.
+var _chord_action := ""
+var _chord_timer := 0.0
+## True if that single attack already started (then it is changed into the move).
+var _chord_started := false
 
 
 func _physics_process(delta: float) -> void:
@@ -30,6 +39,7 @@ func _physics_process(delta: float) -> void:
 		_block_was_held = false
 		_touch_block_was_held = false
 		_buffered_action = ""
+		_chord_action = ""
 		return
 
 	fighter.move_input = Input.get_axis("move_left", "move_right")
@@ -83,12 +93,55 @@ func _physics_process(delta: float) -> void:
 
 	# Remember the newest button press for a short moment.
 	# While blocking, HIGH and LOW only change the block height (see above).
-	for action in ["attack_high", "attack_low", "dodge"]:
-		if Input.is_action_just_pressed(action):
-			if (block_held or touch_block) and action != "dodge":
-				continue
-			_buffered_action = action
+	if Input.is_action_just_pressed("dodge"):
+		_buffered_action = "dodge"
+		_buffer_timer = BUFFER_TIME
+		_chord_action = ""
+
+	# HIGH and LOW. While blocking, they only change the block height.
+	# A single HIGH or LOW is buffered at once, exactly as before. If the other
+	# one is pressed within CHORD_TIME while the first is still held, the two
+	# together become the signature move: either instead of the buffered attack,
+	# or by changing the attack that just started into the signature move.
+	var blocking := block_held or touch_block
+	var high_just := Input.is_action_just_pressed("attack_high")
+	var low_just := Input.is_action_just_pressed("attack_low")
+	var high_held := Input.is_action_pressed("attack_high")
+	var low_held := Input.is_action_pressed("attack_low")
+	if blocking:
+		_chord_action = ""
+	else:
+		if _chord_action != "" and _buffered_action != _chord_action \
+				and fighter.state == Fighter.State.ATTACK:
+			_chord_started = true
+		var chord := false
+		if (high_just and low_held) or (low_just and high_held):
+			if _chord_action != "" or (high_just and low_just):
+				chord = true
+		elif _chord_action != "":
+			var first_held := high_held if _chord_action == "attack_high" else low_held
+			var other_just := low_just if _chord_action == "attack_high" else high_just
+			if other_just and first_held:
+				chord = true
+		if chord:
+			_chord_action = ""
+			if _chord_started and fighter.state == Fighter.State.ATTACK:
+				fighter.change_attack_to_signature()
+				if _buffered_action != "dodge":
+					_buffered_action = ""
+			else:
+				_buffered_action = "signature"
+				_buffer_timer = BUFFER_TIME
+		elif high_just or low_just:
+			_chord_action = "attack_high" if high_just else "attack_low"
+			_chord_timer = CHORD_TIME
+			_chord_started = false
+			_buffered_action = _chord_action
 			_buffer_timer = BUFFER_TIME
+		if _chord_action != "" and not chord:
+			_chord_timer -= delta
+			if _chord_timer <= 0.0:
+				_chord_action = ""
 
 	if _buffered_action != "":
 		if _perform(_buffered_action):
@@ -108,4 +161,6 @@ func _perform(action: String) -> bool:
 			return fighter.try_attack(Fighter.AttackKind.LOW)
 		"dodge":
 			return fighter.try_dodge(fighter.move_input)
+		"signature":
+			return fighter.try_signature()
 	return false

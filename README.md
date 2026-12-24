@@ -63,10 +63,20 @@ purpose; pixel art comes later.
 | Block high (hold)   | L or Shift            | BLOCK HIGH (hold) |
 | Block low (hold)    | L or Shift + K or Down | BLOCK LOW (hold) |
 | Dodge roll          | Space                 | ROLL           |
+| Signature move      | HIGH and LOW together | HIGH and LOW together (two fingers) |
 
 Tip: a high attack hits harder but is slower to start; a low attack is quick.
 Watch the opponent pull back the trident, then block or roll away.
 Holding a direction while rolling rolls that way; otherwise you roll backwards.
+
+Signature moves: press HIGH and LOW together (the second within about 0.12 s,
+while the first is still held). The murmillo charges forward with his shield:
+if it connects it does damage and knocks the opponent back; a high block stops
+it. The retiarius throws his net: if it hits and the opponent did not roll
+away, the opponent is tangled for about 1 second, cannot attack, and steps
+slower. Small damage. A signature move costs 16 stamina, and there are 4
+seconds between two signature moves. The computer retiarius sometimes throws
+his net.
 
 ## Play it in a browser
 

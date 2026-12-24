@@ -22,7 +22,7 @@ signal got_hit(result: String)
 enum GladiatorClass { MURMILLO, RETIARIUS }
 
 ## What the fighter is doing right now. Only one state at a time.
-enum State { IDLE, WALK, ATTACK, BLOCK, DODGE, HURT, DEAD }
+enum State { IDLE, WALK, ATTACK, BLOCK, DODGE, HURT, DEAD, SPECIAL }
 
 ## Which height an attack aims at.
 enum AttackKind { HIGH, LOW }
@@ -115,6 +115,27 @@ const STEP_BACK_SPEEDUP := 1.22    ## Stepping back is about 15 % faster than st
                                    ## (chosen so it comes out that way at 60 frames per second).
 const FLASH_TIME := 0.12          ## Length of the white "hit flash".
 
+# Signature moves (job 5). HIGH and LOW pressed together starts the fighter's
+# own signature move: the murmillo charges with his shield, the retiarius
+# throws his net. All numbers here are ASSUMED (chosen for feel, not sourced).
+const SIGNATURE_COST := 16.0        ## Stamina, more than a high attack (12).
+const SIGNATURE_COOLDOWN := 4.0     ## Seconds from the start of one signature move
+                                    ## until the next one may start.
+const CHARGE_WINDUP := 0.20         ## Shield charge: crouch behind the shield.
+const CHARGE_RUSH := 0.26           ## Shield charge: the forward rush.
+const CHARGE_RECOVERY := 0.32       ## Shield charge: open afterwards.
+const CHARGE_SPEED := 620.0         ## Rush speed in pixels per second (about 160 px).
+const CHARGE_DAMAGE := 10.0         ## Damage when the shield connects.
+const CHARGE_KNOCKBACK := 560.0     ## Push back of the opponent (a normal hit is 280).
+const CHARGE_REACH := 24.0          ## Extra reach of the shield in front of the body.
+const NET_WINDUP := 0.30            ## Net throw: swing the net back.
+const NET_RECOVERY := 0.35          ## Net throw: open afterwards.
+const NET_SPEED := 620.0            ## Flight speed of the net, pixels per second.
+const NET_RANGE := 340.0            ## How far the net flies before it drops.
+const NET_DAMAGE := 2.0             ## Small damage when the net lands.
+const TANGLE_TIME := 1.0            ## How long a fighter stays tangled in the net.
+const TANGLE_STEP_SLOW := 1.6       ## A tangled fighter's steps take 1.6 times as long.
+
 # ---------------------------------------------------------------------------
 # Values that change while playing
 # ---------------------------------------------------------------------------
@@ -163,6 +184,16 @@ var _step_pause := 0.0       # time left in the pause after a step
 var _step_released := false  # button let go during a step: finish it, then stop
 var _step_start_x := 0.0      # position when the step began
 
+# Signature moves (see the signature move settings above).
+var _signature_cooldown := 0.0   # seconds until the next signature move may start
+var _special_connected := false  # so one charge only hits once / net thrown once
+var _tangle := 0.0               # >0 while tangled in the opponent's net
+var _net_flying := false         # true while this retiarius' net is in the air
+var _net_x := 0.0                # world x of the flying net
+var _net_dir := 1.0              # direction the net flies (-1 or 1)
+var _net_travelled := 0.0        # distance the net has flown
+var _net_missed := false         # the opponent rolled past this net: it cannot tangle them
+
 
 ## Puts the fighter back to full health at a starting spot.
 func reset(start_x: float, start_facing: int) -> void:
@@ -181,6 +212,9 @@ func reset(start_x: float, start_facing: int) -> void:
 	_stepping = false
 	_step_pause = 0.0
 	_step_released = false
+	_signature_cooldown = 0.0
+	_tangle = 0.0
+	_net_flying = false
 	_enter_state(State.IDLE)
 
 
@@ -215,8 +249,8 @@ func attack_timing(kind: AttackKind) -> Dictionary:
 ## Starts an attack if the fighter is free and has enough stamina.
 ## Returns true if the attack started.
 func try_attack(kind: AttackKind) -> bool:
-	if not _can_act():
-		return false
+	if not _can_act() or is_tangled():
+		return false  # tangled in the net: cannot attack
 	var cost: float = attack_timing(kind)["stamina"]
 	if stamina < cost:
 		return false
@@ -225,6 +259,41 @@ func try_attack(kind: AttackKind) -> bool:
 	_attack_has_hit = false
 	_enter_state(State.ATTACK)
 	attack_started.emit(kind)
+	return true
+
+
+## Starts this fighter's signature move: the murmillo's shield charge or the
+## retiarius' net throw. Returns true if it started.
+func try_signature() -> bool:
+	if not _can_act() or is_tangled():
+		return false
+	if _signature_cooldown > 0.0 or stamina < SIGNATURE_COST:
+		return false
+	_spend_stamina(SIGNATURE_COST)
+	_signature_cooldown = SIGNATURE_COOLDOWN
+	_special_connected = false
+	_enter_state(State.SPECIAL)
+	attack_started.emit(_current_attack)
+	return true
+
+
+## HIGH and LOW were pressed together just after a normal attack started:
+## turn that attack into the signature move, paying only the difference in
+## stamina. If the move is not possible (cooldown, too little stamina), the
+## normal attack goes on. Returns true if the signature move started.
+func change_attack_to_signature() -> bool:
+	if state != State.ATTACK or is_tangled():
+		return false
+	if _signature_cooldown > 0.0:
+		return false
+	var paid: float = ATTACKS[_current_attack]["stamina"]
+	var extra := SIGNATURE_COST - paid
+	if stamina < extra:
+		return false
+	_spend_stamina(extra)
+	_signature_cooldown = SIGNATURE_COOLDOWN
+	_special_connected = false
+	_enter_state(State.SPECIAL)
 	return true
 
 
@@ -262,6 +331,26 @@ func is_blocking() -> bool:
 	return state == State.BLOCK
 
 
+## True while tangled in the retiarius' net: cannot attack, steps are slower.
+func is_tangled() -> bool:
+	return _tangle > 0.0
+
+
+## True while this fighter is doing its signature move.
+func is_using_signature() -> bool:
+	return state == State.SPECIAL
+
+
+## Seconds until this fighter may start its signature move again (0 = ready).
+func signature_cooldown_left() -> float:
+	return _signature_cooldown
+
+
+## True while this retiarius' net is flying.
+func net_is_flying() -> bool:
+	return _net_flying
+
+
 func is_exhausted() -> bool:
 	return stamina <= 0.0
 
@@ -279,6 +368,11 @@ func _physics_process(delta: float) -> void:
 	_flash = maxf(_flash - delta, 0.0)
 	_spark_time = maxf(_spark_time - delta, 0.0)
 
+	_signature_cooldown = maxf(_signature_cooldown - delta, 0.0)
+	_tangle = maxf(_tangle - delta, 0.0)
+	if _net_flying:
+		_update_net(delta)
+
 	if state != State.DEAD:
 		_update_stamina(delta)
 		match state:
@@ -291,6 +385,8 @@ func _physics_process(delta: float) -> void:
 				# (BLOCK + HIGH or BLOCK + LOW), see block_height.
 			State.ATTACK:
 				_update_attack(delta)
+			State.SPECIAL:
+				_update_signature(delta)
 			State.DODGE:
 				position.x += _dodge_direction * DODGE_SPEED * delta
 				if _state_time >= DODGE_TIME:
@@ -381,6 +477,107 @@ func _start_step(direction: float) -> void:
 	else:
 		_step_duration = STEP_FORWARD_TIME
 		_step_distance = speed * STEP_FORWARD_LENGTH
+	if is_tangled():
+		_step_duration *= TANGLE_STEP_SLOW  # same step length, but slower
+
+
+## Runs the signature move: shield charge (murmillo) or net throw (retiarius).
+func _update_signature(delta: float) -> void:
+	if gladiator_class == GladiatorClass.MURMILLO:
+		var rush_end := CHARGE_WINDUP + CHARGE_RUSH
+		if _state_time >= CHARGE_WINDUP and _state_time < rush_end:
+			position.x += facing * CHARGE_SPEED * delta
+			if not _special_connected:
+				_try_charge_hit()
+		if _state_time >= rush_end + CHARGE_RECOVERY:
+			_enter_state(State.IDLE)
+	else:
+		if _state_time >= NET_WINDUP and not _special_connected:
+			_special_connected = true
+			_throw_net()
+		if _state_time >= NET_WINDUP + NET_RECOVERY:
+			_enter_state(State.IDLE)
+
+
+## Shield charge: the opponent is in front and close enough for the shield.
+func _try_charge_hit() -> void:
+	if opponent == null or opponent.is_dead():
+		return
+	var in_front := signf(opponent.position.x - position.x) == float(facing)
+	if in_front and distance_to_fighter(opponent) <= MIN_GAP + CHARGE_REACH + 6.0:
+		_special_connected = true
+		opponent.receive_charge(self, CHARGE_DAMAGE * damage_multiplier)
+
+
+## Called by a murmillo whose shield charge reaches us.
+## Returns "dodged", "blocked" or "hit".
+func receive_charge(attacker: Fighter, damage: float) -> String:
+	if state == State.DODGE or state == State.DEAD:
+		return "dodged"
+	var push_direction := signf(position.x - attacker.position.x)
+	var hit_from_front := signf(attacker.position.x - position.x) == float(facing)
+	_spark_position = Vector2(30.0, -105.0)
+	_spark_time = 0.15
+	# Only a high block stops the shield charge.
+	if state == State.BLOCK and hit_from_front and block_height == AttackKind.HIGH:
+		var strength := block_strength * (0.5 if is_exhausted() else 1.0)
+		_take_damage(damage * (1.0 - strength))
+		_spend_stamina(BLOCK_STAMINA_COST)
+		_spark_was_blocked = true
+		_knockback = push_direction * 160.0
+		if is_exhausted() and not is_dead():
+			_hurt_duration = GUARD_BREAK_TIME
+			_enter_state(State.HURT)
+		got_hit.emit("blocked")
+		return "blocked"
+	_spark_was_blocked = false
+	_flash = FLASH_TIME
+	_knockback = push_direction * CHARGE_KNOCKBACK
+	got_hit.emit("hit")
+	_take_damage(damage)
+	if not is_dead():
+		_hurt_duration = HURT_TIME
+		_enter_state(State.HURT)
+	return "hit"
+
+
+func _throw_net() -> void:
+	_net_flying = true
+	_net_dir = float(facing)
+	_net_x = position.x + _net_dir * 30.0
+	_net_travelled = 0.0
+	_net_missed = false
+
+
+## Moves the flying net and checks whether it reaches the opponent.
+func _update_net(delta: float) -> void:
+	var step := NET_SPEED * delta
+	_net_x += _net_dir * step
+	_net_travelled += step
+	if opponent != null and not opponent.is_dead() and not _net_missed:
+		var gap := absf(_net_x - opponent.position.x)
+		var passed := (_net_x - opponent.position.x) * _net_dir > 0.0
+		# Within about a body's width (plus this frame's flight) counts as reaching.
+		if gap <= 44.0 or (passed and gap <= 44.0 + step):
+			if opponent.receive_net(self, NET_DAMAGE * damage_multiplier) != "dodged":
+				_net_flying = false
+				return
+			_net_missed = true  # rolled away: the net flies on and cannot catch them
+	if _net_travelled >= NET_RANGE or _net_x < arena_left - 20.0 or _net_x > arena_right + 20.0:
+		_net_flying = false
+
+
+## Called when a flying net reaches us. Only a roll avoids the net.
+## Returns "dodged" or "tangled".
+func receive_net(_attacker: Fighter, damage: float) -> String:
+	if state == State.DODGE or state == State.DEAD:
+		return "dodged"
+	_tangle = TANGLE_TIME
+	_flash = FLASH_TIME
+	_take_damage(damage)
+	if state == State.ATTACK or state == State.SPECIAL:
+		_enter_state(State.IDLE)  # the net interrupts a swing
+	return "tangled"
 
 
 func _update_attack(delta: float) -> void:
@@ -476,7 +673,7 @@ func _spend_stamina(amount: float) -> void:
 
 func _update_stamina(delta: float) -> void:
 	# Stamina only comes back when you are not attacking or rolling.
-	if state == State.ATTACK or state == State.DODGE:
+	if state == State.ATTACK or state == State.DODGE or state == State.SPECIAL:
 		return
 	if _regen_delay > 0.0:
 		_regen_delay -= delta
@@ -525,6 +722,9 @@ func _draw() -> void:
 	_draw_body()
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	_draw_spark()
+	_draw_flying_net()
+	if is_tangled() and state != State.DEAD:
+		_draw_tangle_net()
 
 
 ## Colours turn white during the hit flash and see-through while rolling.
@@ -707,6 +907,8 @@ func _draw_murmillo(cloth: Color, dark: Color) -> void:
 	var hand: Vector2 = pose["hand"]
 	var blade_tip: Vector2 = hand + pose["direction"] * 48.0
 	var shield := Rect2(16, -150 + d, 16, 78)  # shield held up in guard, raised 16 px (was -134)
+	if state == State.SPECIAL:
+		shield = Rect2(34, -154 + d, 18, 92)   # shield charge: shield pushed forward
 	if state == State.BLOCK:
 		if block_height == AttackKind.LOW:
 			shield = Rect2(30, -92 + d, 18, 92)   # shield lowered to cover the legs
@@ -741,12 +943,16 @@ func _draw_retiarius(cloth: Color, dark: Color) -> void:
 	draw_colored_polygon(PackedVector2Array([                     # galerus (shoulder guard)
 		Vector2(-2, -132 + d), Vector2(20, -130 + d), Vector2(22, -112 + d), Vector2(0, -118 + d)]), metal)
 
-	# Net bundle hanging at the back hip.
+	# Net bundle hanging at the back hip (not while it is in the air).
 	var net_centre := Vector2(-24, -70 + d)
-	draw_circle(net_centre, 12, _tint(Color(0.85, 0.8, 0.65)))
-	for offset in [-6.0, 0.0, 6.0]:
-		draw_line(net_centre + Vector2(offset, -11), net_centre + Vector2(offset, 11), dark, 1.5)
-		draw_line(net_centre + Vector2(-11, offset), net_centre + Vector2(11, offset), dark, 1.5)
+	if state == State.SPECIAL:
+		# Swinging the net back over the shoulder before the throw.
+		net_centre = Vector2(-26, -150 + d)
+	if not _net_flying:
+		draw_circle(net_centre, 12, _tint(Color(0.85, 0.8, 0.65)))
+		for offset in [-6.0, 0.0, 6.0]:
+			draw_line(net_centre + Vector2(offset, -11), net_centre + Vector2(offset, 11), dark, 1.5)
+			draw_line(net_centre + Vector2(-11, offset), net_centre + Vector2(11, offset), dark, 1.5)
 
 	# Trident (fuscina): long shaft and three prongs.
 	var pose := _weapon_pose()
@@ -774,3 +980,32 @@ func _draw_spark() -> void:
 		var direction := Vector2(cos(angle), sin(angle))
 		draw_line(_spark_position + direction * size * 0.4,
 			_spark_position + direction * size, color, 3.0)
+
+
+## Simple net shape: an outline with a few crossing lines.
+func _draw_net_shape(centre: Vector2, half: Vector2, color: Color) -> void:
+	var corners := PackedVector2Array([
+		centre + Vector2(-half.x, -half.y), centre + Vector2(half.x, -half.y),
+		centre + Vector2(half.x, half.y), centre + Vector2(-half.x, half.y)])
+	draw_polyline(PackedVector2Array([corners[0], corners[1], corners[2], corners[3], corners[0]]), color, 2.0)
+	for i in 3:
+		var f := (i + 1) / 4.0
+		draw_line(centre + Vector2(-half.x + 2.0 * half.x * f, -half.y),
+			centre + Vector2(-half.x + 2.0 * half.x * f, half.y), color, 1.5)
+		draw_line(centre + Vector2(-half.x, -half.y + 2.0 * half.y * f),
+			centre + Vector2(half.x, -half.y + 2.0 * half.y * f), color, 1.5)
+
+
+## The thrown net flying through the air (drawn in this fighter's local space,
+## which is mirrored by the facing, so convert the world x back).
+func _draw_flying_net() -> void:
+	if not _net_flying:
+		return
+	var local_x := (_net_x - position.x) * float(facing)
+	_draw_net_shape(Vector2(local_x, -95.0), Vector2(26.0, 34.0), Color(0.9, 0.86, 0.7, 0.95))
+
+
+## The net lying over a tangled fighter.
+func _draw_tangle_net() -> void:
+	var fade := clampf(_tangle / 0.25, 0.0, 1.0)
+	_draw_net_shape(Vector2(0, -85.0 + _drop()), Vector2(34.0, 78.0), Color(0.9, 0.86, 0.7, 0.85 * fade))

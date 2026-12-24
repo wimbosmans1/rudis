@@ -17,6 +17,10 @@ extends Node
 ## Chance (0 to 1) that a block is held at the same height as the attack.
 ## The rest of the time the AI blocks at the wrong height and gets hit.
 @export_range(0.0, 1.0) var correct_block_chance := 0.8
+## Chance (0 to 1), each decision, to throw the net when the retiarius is at
+## net range and the signature move is ready. ASSUMED, chosen so it happens
+## sometimes but not all the time.
+@export_range(0.0, 1.0) var net_chance := 0.25
 ## Below this stamina the AI steps back to recover.
 @export var tired_stamina := 30.0
 
@@ -79,6 +83,18 @@ func _decide() -> void:
 	if fighter.stamina < tired_stamina:
 		fighter.move_input = 0.0
 		return
+
+	# 2b. Retiarius: sometimes throw the net from a little distance, when
+	# the opponent is not rolling and the signature move is ready.
+	if fighter.gladiator_class == Fighter.GladiatorClass.RETIARIUS \
+			and fighter.signature_cooldown_left() <= 0.0 \
+			and fighter.stamina >= Fighter.SIGNATURE_COST \
+			and distance > fighter.reach * 0.7 and distance <= 300.0 \
+			and target.state != Fighter.State.DODGE \
+			and _rng.randf() < net_chance:
+		fighter.move_input = 0.0
+		if fighter.try_signature():
+			return
 
 	# 3. Close enough: maybe attack, otherwise wait or step back a little.
 	if distance <= fighter.reach * 0.95:
