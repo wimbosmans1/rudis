@@ -18,8 +18,28 @@ signal attack_started(kind: AttackKind)
 ## Sent when a blow reaches this fighter. result is "hit" or "blocked".
 signal got_hit(result: String)
 
-## The two gladiator types in this prototype. More will follow later.
-enum GladiatorClass { MURMILLO, RETIARIUS }
+## The gladiator types in this prototype: the six well-attested foot fighters.
+enum GladiatorClass { MURMILLO, RETIARIUS, SECUTOR, THRAEX, HOPLOMACHUS, PROVOCATOR }
+
+## Names shown on the type buttons and above the health bars.
+const CLASS_NAMES := {
+	GladiatorClass.MURMILLO: "Murmillo",
+	GladiatorClass.RETIARIUS: "Retiarius",
+	GladiatorClass.SECUTOR: "Secutor",
+	GladiatorClass.THRAEX: "Thraex",
+	GladiatorClass.HOPLOMACHUS: "Hoplomachus",
+	GladiatorClass.PROVOCATOR: "Provocator",
+}
+
+## The order of the type buttons on the title and result screens.
+const CLASS_ORDER := [
+	GladiatorClass.MURMILLO, GladiatorClass.RETIARIUS, GladiatorClass.SECUTOR,
+	GladiatorClass.THRAEX, GladiatorClass.HOPLOMACHUS, GladiatorClass.PROVOCATOR,
+]
+
+
+static func class_name_of(kind: int) -> String:
+	return CLASS_NAMES.get(kind, "Gladiator")
 
 ## What the fighter is doing right now. Only one state at a time.
 enum State { IDLE, WALK, ATTACK, BLOCK, DODGE, HURT, DEAD, SPECIAL }
@@ -136,6 +156,38 @@ const NET_DAMAGE := 2.0             ## Small damage when the net lands.
 const TANGLE_TIME := 1.0            ## How long a fighter stays tangled in the net.
 const TANGLE_STEP_SLOW := 1.6       ## A tangled fighter's steps take 1.6 times as long.
 
+# Signature moves of the types added later (job 14). Same cost and cooldown as
+# above (16 stamina, 4 s). All numbers here are ASSUMED (chosen for feel).
+const CUT_WINDUP := 0.26            ## Thraex curved cut: pull the sica back.
+const CUT_ACTIVE := 0.12            ## Thraex curved cut: the blade swings around.
+const CUT_RECOVERY := 0.34          ## Thraex curved cut: open afterwards.
+const CUT_DAMAGE := 12.0            ## Full damage when the cut is not blocked.
+const CUT_BLOCKED_PART := 0.5       ## The sica reaches around the shield: a block at
+                                    ## the right height still lets half the damage through.
+const THRUST_WINDUP := 0.30         ## Hoplomachus spear thrust: pull the spear back.
+const THRUST_ACTIVE := 0.10         ## Hoplomachus spear thrust: the spear shoots forward.
+const THRUST_RECOVERY := 0.36       ## Hoplomachus spear thrust: open afterwards.
+const THRUST_DAMAGE := 13.0         ## Damage of the spear thrust.
+const THRUST_EXTRA_REACH := 35.0    ## The thrust reaches this much further than a normal attack.
+const BASH_WINDUP := 0.18           ## Provocator shield bash: lift the shield.
+const BASH_STEP := 0.12             ## Provocator shield bash: one short step forward.
+const BASH_RECOVERY := 0.30         ## Provocator shield bash: open afterwards.
+const BASH_SPEED := 380.0           ## Short step speed (about 45 px, much shorter than the charge).
+const BASH_DAMAGE := 7.0            ## Damage of the shield bash.
+const BASH_KNOCKBACK := 420.0       ## Push back of the opponent.
+const BASH_REACH := 18.0            ## Extra reach of the shield in front of the body.
+
+## Which signature move each type uses on HIGH + LOW.
+enum Signature { CHARGE, NET, CURVED_CUT, SPEAR_THRUST, SHIELD_BASH }
+const CLASS_SIGNATURE := {
+	GladiatorClass.MURMILLO: Signature.CHARGE,       # shield charge
+	GladiatorClass.RETIARIUS: Signature.NET,         # net throw
+	GladiatorClass.SECUTOR: Signature.CHARGE,        # shield rush, he fights like the murmillo
+	GladiatorClass.THRAEX: Signature.CURVED_CUT,     # sica cut around the shield
+	GladiatorClass.HOPLOMACHUS: Signature.SPEAR_THRUST,
+	GladiatorClass.PROVOCATOR: Signature.SHIELD_BASH,
+}
+
 # ---------------------------------------------------------------------------
 # Values that change while playing
 # ---------------------------------------------------------------------------
@@ -196,19 +248,61 @@ var _net_missed := false         # the opponent rolled past this net: it cannot 
 
 
 ## Puts the fighter back to full health at a starting spot.
-## Stats that belong to each gladiator type already in the game.
-## These are the same numbers the scene used for the murmillo player and the
-## retiarius opponent, so choosing a type keeps that type's fight.
+## Stats that belong to each gladiator type in the game.
+## Murmillo and retiarius are the same numbers the scene used for the murmillo
+## player and the retiarius opponent, so choosing a type keeps that type's fight.
+## The four later types start from those two and from the research comparison
+## table (/workspace/rudis-research/gladiator-types.md). Health, speed, reach,
+## block and stamina numbers are ASSUMED game values, chosen for feel.
+## Weapon weight and length feed the swing physics (attack_timing).
+## stamina_regen is a multiplier on the normal refill (1.0 = normal).
 const CLASS_STATS := {
 	GladiatorClass.MURMILLO: {
 		"weapon_mass_kg": 1.4, "weapon_length_m": 0.725,
-		"max_health": 100.0, "move_speed": 210.0, "reach": 115.0, "block_strength": 0.85,
+		"max_health": 100.0, "max_stamina": 100.0, "stamina_regen": 1.0,
+		"move_speed": 210.0, "reach": 115.0, "block_strength": 0.85,
 	},
 	GladiatorClass.RETIARIUS: {
 		"weapon_mass_kg": 1.9, "weapon_length_m": 1.31,
-		"max_health": 85.0, "move_speed": 260.0, "reach": 150.0, "block_strength": 0.6,
+		"max_health": 85.0, "max_stamina": 100.0, "stamina_regen": 1.0,
+		"move_speed": 260.0, "reach": 150.0, "block_strength": 0.6,
+	},
+	# Secutor: same gear as the murmillo (scutum, gladius). The gladius is the
+	# murmillo's 1.4 kg, 0.725 m. The heavy helmet with small eye holes tires
+	# him, so he has less stamina and recovers a bit slower (ASSUMED).
+	GladiatorClass.SECUTOR: {
+		"weapon_mass_kg": 1.4, "weapon_length_m": 0.725,
+		"max_health": 100.0, "max_stamina": 85.0, "stamina_regen": 0.85,
+		"move_speed": 205.0, "reach": 115.0, "block_strength": 0.85,
+	},
+	# Thraex: sica about 34 cm long (research, from Wikipedia Thraex). Its mass
+	# is not sourced: ASSUMED 0.9 kg, lighter than the gladius because shorter.
+	# Medium speed, small shield so a weaker block than the murmillo (ASSUMED).
+	GladiatorClass.THRAEX: {
+		"weapon_mass_kg": 0.9, "weapon_length_m": 0.34,
+		"max_health": 95.0, "max_stamina": 100.0, "stamina_regen": 1.0,
+		"move_speed": 235.0, "reach": 100.0, "block_strength": 0.72,
+	},
+	# Hoplomachus: spear. Length and mass are not sourced: ASSUMED 2.0 m and
+	# 1.6 kg, longer than the retiarius trident (1.31 m). Long reach, slower
+	# because of the heaviest gear, medium block (ASSUMED).
+	GladiatorClass.HOPLOMACHUS: {
+		"weapon_mass_kg": 1.6, "weapon_length_m": 2.0,
+		"max_health": 95.0, "max_stamina": 100.0, "stamina_regen": 1.0,
+		"move_speed": 195.0, "reach": 175.0, "block_strength": 0.72,
+	},
+	# Provocator: gladius like the murmillo, 1.4 kg, 0.725 m. Balanced middle:
+	# speed between murmillo and retiarius, block a little under the murmillo
+	# (ASSUMED).
+	GladiatorClass.PROVOCATOR: {
+		"weapon_mass_kg": 1.4, "weapon_length_m": 0.725,
+		"max_health": 95.0, "max_stamina": 100.0, "stamina_regen": 1.0,
+		"move_speed": 230.0, "reach": 115.0, "block_strength": 0.8,
 	},
 }
+
+## Stamina refill multiplier of this type (see CLASS_STATS).
+var stamina_regen_scale := 1.0
 
 
 ## Switches this fighter to a gladiator type that is already in the game.
@@ -222,7 +316,15 @@ func apply_class(kind: GladiatorClass) -> void:
 	move_speed = stats["move_speed"]
 	reach = stats["reach"]
 	block_strength = stats["block_strength"]
+	max_stamina = stats["max_stamina"]
+	stamina_regen_scale = stats["stamina_regen"]
+	stamina = minf(stamina, max_stamina)
 	queue_redraw()
+
+
+## This type's signature move (see CLASS_SIGNATURE).
+func signature_kind() -> Signature:
+	return CLASS_SIGNATURE[gladiator_class]
 
 
 func reset(start_x: float, start_facing: int) -> void:
@@ -510,22 +612,128 @@ func _start_step(direction: float) -> void:
 		_step_duration *= TANGLE_STEP_SLOW  # same step length, but slower
 
 
-## Runs the signature move: shield charge (murmillo) or net throw (retiarius).
+## Runs this type's signature move.
 func _update_signature(delta: float) -> void:
-	if gladiator_class == GladiatorClass.MURMILLO:
-		var rush_end := CHARGE_WINDUP + CHARGE_RUSH
-		if _state_time >= CHARGE_WINDUP and _state_time < rush_end:
-			position.x += facing * CHARGE_SPEED * delta
-			if not _special_connected:
-				_try_charge_hit()
-		if _state_time >= rush_end + CHARGE_RECOVERY:
-			_enter_state(State.IDLE)
-	else:
-		if _state_time >= NET_WINDUP and not _special_connected:
-			_special_connected = true
-			_throw_net()
-		if _state_time >= NET_WINDUP + NET_RECOVERY:
-			_enter_state(State.IDLE)
+	match signature_kind():
+		Signature.CHARGE:
+			var rush_end := CHARGE_WINDUP + CHARGE_RUSH
+			if _state_time >= CHARGE_WINDUP and _state_time < rush_end:
+				position.x += facing * CHARGE_SPEED * delta
+				if not _special_connected:
+					_try_charge_hit()
+			if _state_time >= rush_end + CHARGE_RECOVERY:
+				_enter_state(State.IDLE)
+		Signature.NET:
+			if _state_time >= NET_WINDUP and not _special_connected:
+				_special_connected = true
+				_throw_net()
+			if _state_time >= NET_WINDUP + NET_RECOVERY:
+				_enter_state(State.IDLE)
+		Signature.CURVED_CUT:
+			_update_strike_signature(CUT_WINDUP, CUT_ACTIVE, CUT_RECOVERY,
+				reach, CUT_DAMAGE, true)
+		Signature.SPEAR_THRUST:
+			_update_strike_signature(THRUST_WINDUP, THRUST_ACTIVE, THRUST_RECOVERY,
+				reach + THRUST_EXTRA_REACH, THRUST_DAMAGE, false)
+		Signature.SHIELD_BASH:
+			var step_end := BASH_WINDUP + BASH_STEP
+			if _state_time >= BASH_WINDUP and _state_time < step_end:
+				position.x += facing * BASH_SPEED * delta
+				if not _special_connected:
+					_try_bash_hit()
+			if _state_time >= step_end + BASH_RECOVERY:
+				_enter_state(State.IDLE)
+
+
+## A signature that strikes once in front, like a normal attack: the thraex
+## curved cut and the hoplomachus spear thrust. around_shield = true means a
+## block at the right height still lets part of the damage through.
+func _update_strike_signature(windup: float, active: float, recovery: float,
+		strike_reach: float, damage: float, around_shield: bool) -> void:
+	if _state_time >= windup and _state_time < windup + active and not _special_connected:
+		if opponent != null and not opponent.is_dead():
+			var in_front := signf(opponent.position.x - position.x) == float(facing)
+			if in_front and distance_to_fighter(opponent) <= strike_reach:
+				_special_connected = true
+				opponent.receive_signature_strike(self, damage * damage_multiplier, around_shield)
+	if _state_time >= windup + active + recovery:
+		_enter_state(State.IDLE)
+
+
+## Called when a signature strike reaches us. It counts as a high attack:
+## only a high block helps. With around_shield, even that block lets
+## CUT_BLOCKED_PART of the damage through. Returns "dodged", "blocked" or "hit".
+func receive_signature_strike(attacker: Fighter, damage: float, around_shield: bool) -> String:
+	if state == State.DODGE or state == State.DEAD:
+		return "dodged"
+	var push_direction := signf(position.x - attacker.position.x)
+	var hit_from_front := signf(attacker.position.x - position.x) == float(facing)
+	_spark_position = Vector2(22.0, -125.0)
+	_spark_time = 0.15
+	if state == State.BLOCK and hit_from_front and block_height == AttackKind.HIGH:
+		var strength := block_strength * (0.5 if is_exhausted() else 1.0)
+		var taken := damage * (1.0 - strength)
+		if around_shield:
+			taken = maxf(taken, damage * CUT_BLOCKED_PART)
+		_take_damage(taken)
+		_spend_stamina(BLOCK_STAMINA_COST)
+		_spark_was_blocked = true
+		_knockback = push_direction * 160.0
+		if is_exhausted() and not is_dead():
+			_hurt_duration = GUARD_BREAK_TIME
+			_enter_state(State.HURT)
+		got_hit.emit("blocked")
+		return "blocked"
+	_spark_was_blocked = false
+	_flash = FLASH_TIME
+	_knockback = push_direction * 280.0
+	got_hit.emit("hit")
+	_take_damage(damage)
+	if not is_dead():
+		_hurt_duration = HURT_TIME
+		_enter_state(State.HURT)
+	return "hit"
+
+
+## Shield bash: the opponent is in front and close enough for the shield.
+func _try_bash_hit() -> void:
+	if opponent == null or opponent.is_dead():
+		return
+	var in_front := signf(opponent.position.x - position.x) == float(facing)
+	if in_front and distance_to_fighter(opponent) <= MIN_GAP + BASH_REACH + 6.0:
+		_special_connected = true
+		opponent.receive_bash(self, BASH_DAMAGE * damage_multiplier)
+
+
+## Called by a provocator whose shield bash reaches us. Like the charge, only
+## a high block stops it. Returns "dodged", "blocked" or "hit".
+func receive_bash(attacker: Fighter, damage: float) -> String:
+	if state == State.DODGE or state == State.DEAD:
+		return "dodged"
+	var push_direction := signf(position.x - attacker.position.x)
+	var hit_from_front := signf(attacker.position.x - position.x) == float(facing)
+	_spark_position = Vector2(30.0, -105.0)
+	_spark_time = 0.15
+	if state == State.BLOCK and hit_from_front and block_height == AttackKind.HIGH:
+		var strength := block_strength * (0.5 if is_exhausted() else 1.0)
+		_take_damage(damage * (1.0 - strength))
+		_spend_stamina(BLOCK_STAMINA_COST)
+		_spark_was_blocked = true
+		_knockback = push_direction * 120.0
+		if is_exhausted() and not is_dead():
+			_hurt_duration = GUARD_BREAK_TIME
+			_enter_state(State.HURT)
+		got_hit.emit("blocked")
+		return "blocked"
+	_spark_was_blocked = false
+	_flash = FLASH_TIME
+	_knockback = push_direction * BASH_KNOCKBACK
+	got_hit.emit("hit")
+	_take_damage(damage)
+	if not is_dead():
+		_hurt_duration = HURT_TIME
+		_enter_state(State.HURT)
+	return "hit"
 
 
 ## Shield charge: the opponent is in front and close enough for the shield.
@@ -707,7 +915,7 @@ func _update_stamina(delta: float) -> void:
 	if _regen_delay > 0.0:
 		_regen_delay -= delta
 		return
-	var rate := STAMINA_REGEN
+	var rate := STAMINA_REGEN * stamina_regen_scale
 	if state == State.BLOCK:
 		rate *= 0.3  # holding the shield up is tiring, so slow refill
 	stamina = minf(stamina + rate * delta, max_stamina)
@@ -803,10 +1011,19 @@ func _draw_body() -> void:
 	draw_rect(Rect2(-22, -84 + d, 44, 8), dark)   # belt (balteus)
 	draw_circle(Vector2(0, -145 + d), 16, skin)   # head
 
-	if gladiator_class == GladiatorClass.MURMILLO:
-		_draw_murmillo(cloth, dark)
-	else:
-		_draw_retiarius(cloth, dark)
+	match gladiator_class:
+		GladiatorClass.MURMILLO:
+			_draw_murmillo(cloth, dark)
+		GladiatorClass.SECUTOR:
+			_draw_murmillo(cloth, dark, true)
+		GladiatorClass.THRAEX:
+			_draw_thraex(cloth, dark)
+		GladiatorClass.HOPLOMACHUS:
+			_draw_hoplomachus(cloth, dark)
+		GladiatorClass.PROVOCATOR:
+			_draw_provocator(cloth, dark)
+		_:
+			_draw_retiarius(cloth, dark)
 
 
 ## Fighting stance: legs apart, knees bent, one foot in front of the other.
@@ -843,10 +1060,25 @@ func _draw_stance_legs(skin: Color) -> void:
 	_draw_limb(front_hip, front_knee, 13.0, skin)
 	_draw_limb(front_knee, front_foot, 11.0, skin)
 	_draw_limb(front_foot, front_foot + Vector2(10, 1), 7.0, skin)
-	if gladiator_class == GladiatorClass.MURMILLO:
+	var metal := _tint(Color(0.72, 0.72, 0.74))
+	if _has_front_greave():
 		# Greave on the front shin.
 		_draw_limb(front_knee.lerp(front_foot, 0.15), front_foot.lerp(front_knee, 0.1),
-			12.0, _tint(Color(0.72, 0.72, 0.74)))
+			12.0, metal)
+	if _has_two_long_greaves():
+		# Two long greaves, from above the knee down to the foot.
+		_draw_limb(back_hip.lerp(back_knee, 0.55), back_foot.lerp(back_knee, 0.1), 12.0, metal.darkened(0.12))
+		_draw_limb(front_hip.lerp(front_knee, 0.55), front_foot.lerp(front_knee, 0.1), 12.0, metal)
+
+
+## Murmillo, secutor and provocator wear one short greave on the front leg.
+func _has_front_greave() -> bool:
+	return gladiator_class in [GladiatorClass.MURMILLO, GladiatorClass.SECUTOR, GladiatorClass.PROVOCATOR]
+
+
+## Thraex and hoplomachus carry a small shield, so they wear two long greaves.
+func _has_two_long_greaves() -> bool:
+	return gladiator_class in [GladiatorClass.THRAEX, GladiatorClass.HOPLOMACHUS]
 
 
 ## A thick line with round ends, used for arms and bent legs.
@@ -922,15 +1154,22 @@ func _draw_arm_to(hand: Vector2) -> void:
 
 
 ## Murmillo: big helmet with a fish crest, large shield, short sword.
-func _draw_murmillo(cloth: Color, dark: Color) -> void:
+## Secutor: the same gear, but a round smooth helmet with two small eye holes
+## and no crest, so the net cannot catch on it.
+func _draw_murmillo(cloth: Color, dark: Color, secutor := false) -> void:
 	var metal := _tint(Color(0.72, 0.72, 0.74))
 	var d := _drop()
 	if not _in_stance():
 		draw_rect(Rect2(4, -40, 14, 40), metal)                   # greave on front leg
-	draw_circle(Vector2(0, -147 + d), 20, metal)                  # helmet
-	draw_rect(Rect2(6, -156 + d, 14, 16), metal.darkened(0.35))   # visor grille
-	draw_colored_polygon(PackedVector2Array([                     # fish-like crest
-		Vector2(-16, -162 + d), Vector2(10, -164 + d), Vector2(-2, -192 + d), Vector2(-26, -180 + d)]), cloth)
+	if secutor:
+		draw_circle(Vector2(0, -146 + d), 20, metal)              # round smooth helmet
+		draw_circle(Vector2(7, -150 + d), 2.6, Color(0.08, 0.06, 0.05))   # small eye holes
+		draw_circle(Vector2(14, -149 + d), 2.6, Color(0.08, 0.06, 0.05))
+	else:
+		draw_circle(Vector2(0, -147 + d), 20, metal)              # helmet
+		draw_rect(Rect2(6, -156 + d, 14, 16), metal.darkened(0.35))   # visor grille
+		draw_colored_polygon(PackedVector2Array([                 # fish-like crest
+			Vector2(-16, -162 + d), Vector2(10, -164 + d), Vector2(-2, -192 + d), Vector2(-26, -180 + d)]), cloth)
 
 	var pose := _weapon_pose()
 	var hand: Vector2 = pose["hand"]
@@ -955,6 +1194,151 @@ func _draw_murmillo(cloth: Color, dark: Color) -> void:
 		draw_circle(shield.get_center(), 6, _tint(Color(0.9, 0.75, 0.3))) # metal boss
 
 	# Draw the shield on top while blocking so it is clearly raised.
+	if state == State.BLOCK:
+		draw_sword.call()
+		draw_shield.call()
+	else:
+		draw_shield.call()
+		draw_sword.call()
+
+
+## Draws a curved blade (the sica) from the hand along a direction.
+func _draw_curved_blade(hand: Vector2, direction: Vector2, length: float, color: Color) -> void:
+	var side := direction.orthogonal()
+	var points := PackedVector2Array()
+	for i in 9:
+		var t := i / 8.0
+		# Straight near the hand, bending forward toward the tip.
+		points.append(hand + direction * length * t + side * length * 0.45 * t * t)
+	draw_polyline(points, color, 5.0)
+
+
+## Thraex: griffin-crest helmet, small shield, short curved sword, two long greaves.
+func _draw_thraex(cloth: Color, dark: Color) -> void:
+	var metal := _tint(Color(0.72, 0.72, 0.74))
+	var d := _drop()
+	if not _in_stance():
+		draw_rect(Rect2(-16, -62, 12, 62), metal.darkened(0.12))  # long greaves
+		draw_rect(Rect2(5, -62, 12, 62), metal)
+	draw_circle(Vector2(0, -147 + d), 20, metal)                  # helmet
+	draw_rect(Rect2(-22, -152 + d, 42, 5), metal.darkened(0.2))   # broad brim
+	draw_rect(Rect2(6, -150 + d, 13, 14), metal.darkened(0.35))   # visor grille
+	draw_colored_polygon(PackedVector2Array([                     # griffin crest, head bent forward
+		Vector2(-14, -164 + d), Vector2(4, -166 + d), Vector2(2, -186 + d),
+		Vector2(16, -190 + d), Vector2(8, -196 + d), Vector2(-6, -188 + d),
+		Vector2(-20, -176 + d)]), cloth)
+
+	var pose := _weapon_pose()
+	var hand: Vector2 = pose["hand"]
+	var direction: Vector2 = pose["direction"]
+	if state == State.SPECIAL:
+		# Curved cut: the sica swings out and hooks around.
+		var t := clampf(_state_time / (CUT_WINDUP + CUT_ACTIVE), 0.0, 1.0)
+		if _state_time < CUT_WINDUP:
+			hand = Vector2(-8, -136 + d)
+			direction = Vector2(-0.8, -0.6).normalized()
+		else:
+			hand = Vector2(36, -118 + d)
+			direction = Vector2(0.9, 0.45).normalized().rotated(0.6 * (1.0 - t))
+	var shield := Rect2(18, -136 + d, 15, 46)  # small parmula
+	if state == State.BLOCK:
+		shield = Rect2(30, -80 + d, 15, 46) if block_height == AttackKind.LOW else Rect2(30, -146 + d, 15, 46)
+	var draw_sword := func() -> void:
+		_draw_arm_to(hand)
+		_draw_curved_blade(hand, direction, 30.0, _tint(Color(0.85, 0.85, 0.9)))
+	var draw_shield := func() -> void:
+		draw_rect(shield, dark)
+		draw_rect(shield.grow(-3), cloth)
+		draw_circle(shield.get_center(), 4, _tint(Color(0.9, 0.75, 0.3)))
+	if state == State.BLOCK:
+		draw_sword.call()
+		draw_shield.call()
+	else:
+		draw_shield.call()
+		draw_sword.call()
+
+
+## Hoplomachus: plumed helmet, small round shield, spear, two long greaves.
+func _draw_hoplomachus(cloth: Color, dark: Color) -> void:
+	var metal := _tint(Color(0.72, 0.72, 0.74))
+	var d := _drop()
+	if not _in_stance():
+		draw_rect(Rect2(-16, -62, 12, 62), metal.darkened(0.12))  # long greaves
+		draw_rect(Rect2(5, -62, 12, 62), metal)
+	draw_circle(Vector2(0, -147 + d), 20, metal)                  # helmet
+	draw_rect(Rect2(8, -156 + d, 10, 22), metal.darkened(0.3))    # cheek and nose guard
+	draw_colored_polygon(PackedVector2Array([                     # tall plume, falling back
+		Vector2(-6, -166 + d), Vector2(6, -166 + d), Vector2(2, -190 + d),
+		Vector2(-16, -196 + d), Vector2(-30, -184 + d), Vector2(-18, -180 + d)]), cloth)
+
+	var pose := _weapon_pose()
+	var hand: Vector2 = pose["hand"]
+	var direction: Vector2 = pose["direction"]
+	if state == State.SPECIAL:
+		# Spear thrust: pulled back, then level and straight forward.
+		if _state_time < THRUST_WINDUP:
+			hand = Vector2(4, -104 + d)
+		else:
+			hand = Vector2(40, -112 + d)
+		direction = Vector2(1.0, 0.0)
+	var tip := hand + direction * 130.0
+	var butt := hand - direction * 45.0
+
+	var shield_centre := Vector2(22, -112 + d)
+	if state == State.BLOCK:
+		shield_centre = Vector2(34, -66 + d) if block_height == AttackKind.LOW else Vector2(34, -128 + d)
+	var draw_spear := func() -> void:
+		_draw_arm_to(hand)
+		draw_line(butt, tip, _tint(Color(0.55, 0.38, 0.2)), 4.0)
+		draw_colored_polygon(PackedVector2Array([
+			tip - direction.orthogonal() * 4.0, tip + direction * 14.0,
+			tip + direction.orthogonal() * 4.0]), metal)
+	var draw_shield := func() -> void:
+		draw_circle(shield_centre, 22, dark)
+		draw_circle(shield_centre, 19, cloth)
+		draw_circle(shield_centre, 5, _tint(Color(0.9, 0.75, 0.3)))
+	if state == State.BLOCK:
+		draw_spear.call()
+		draw_shield.call()
+	else:
+		draw_shield.call()
+		draw_spear.call()
+
+
+## Provocator: visored helmet without crest, breastplate, tall rectangular
+## shield, gladius.
+func _draw_provocator(cloth: Color, dark: Color) -> void:
+	var metal := _tint(Color(0.72, 0.72, 0.74))
+	var d := _drop()
+	if not _in_stance():
+		draw_rect(Rect2(4, -40, 14, 40), metal)                   # greave on front leg
+	draw_rect(Rect2(-17, -126 + d, 34, 34), metal.darkened(0.1))  # breastplate (cardiophylax)
+	draw_rect(Rect2(-17, -126 + d, 34, 34), dark, false, 2.0)
+	draw_circle(Vector2(0, -147 + d), 20, metal)                  # helmet, no crest
+	draw_rect(Rect2(4, -157 + d, 16, 20), metal.darkened(0.35))   # visor
+	draw_line(Vector2(6, -150 + d), Vector2(18, -150 + d), metal.lightened(0.2), 2.0)
+	draw_line(Vector2(6, -144 + d), Vector2(18, -144 + d), metal.lightened(0.2), 2.0)
+
+	var pose := _weapon_pose()
+	var hand: Vector2 = pose["hand"]
+	var blade_tip: Vector2 = hand + pose["direction"] * 48.0
+	var shield := Rect2(16, -156 + d, 16, 96)  # tall rectangular shield
+	if state == State.SPECIAL:
+		shield = Rect2(32, -156 + d, 18, 96)   # shield bash: shield pushed forward
+	if state == State.BLOCK:
+		if block_height == AttackKind.LOW:
+			shield = Rect2(30, -100 + d, 18, 96)
+		else:
+			shield = Rect2(30, -162 + d, 18, 96)
+	var draw_sword := func() -> void:
+		_draw_arm_to(hand)
+		draw_line(hand, blade_tip, _tint(Color(0.85, 0.85, 0.9)), 6.0)
+		draw_line(hand - pose["direction"].orthogonal() * 8.0,
+			hand + pose["direction"].orthogonal() * 8.0, dark, 4.0)
+	var draw_shield := func() -> void:
+		draw_rect(shield, dark)
+		draw_rect(shield.grow(-3), cloth)
+		draw_circle(shield.get_center(), 6, metal)
 	if state == State.BLOCK:
 		draw_sword.call()
 		draw_shield.call()

@@ -96,11 +96,13 @@ func _decide() -> void:
 		if fighter.try_signature():
 			return
 
-	# 2c. Murmillo: sometimes charge with the shield when close enough to reach.
-	if fighter.gladiator_class == Fighter.GladiatorClass.MURMILLO \
+	# 2c. Other types: sometimes use their own signature move when close enough
+	# to reach with it (murmillo and secutor shield rush, thraex curved cut,
+	# hoplomachus spear thrust, provocator shield bash).
+	if fighter.gladiator_class != Fighter.GladiatorClass.RETIARIUS \
 			and fighter.signature_cooldown_left() <= 0.0 \
 			and fighter.stamina >= Fighter.SIGNATURE_COST \
-			and distance <= 180.0 \
+			and distance <= _signature_range() \
 			and target.state != Fighter.State.DODGE \
 			and _rng.randf() < net_chance:
 		fighter.move_input = 0.0
@@ -119,6 +121,20 @@ func _decide() -> void:
 
 	# 4. Too far away: walk closer.
 	fighter.move_input = toward
+
+
+## How far away the AI may start its signature move. The shield rush covers
+## ground, so it may start further away; the others need to be in reach.
+func _signature_range() -> float:
+	match fighter.signature_kind():
+		Fighter.Signature.CHARGE:
+			return 180.0
+		Fighter.Signature.SPEAR_THRUST:
+			return fighter.reach + Fighter.THRUST_EXTRA_REACH
+		Fighter.Signature.SHIELD_BASH:
+			return 125.0
+		_:
+			return fighter.reach
 
 
 ## Chooses the height of a block: usually the height of the enemy's attack,

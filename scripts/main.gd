@@ -89,8 +89,8 @@ func _on_start_button() -> void:
 	start_round()
 
 
-## Puts the chosen types on the two fighters. Only murmillo and retiarius
-## exist yet, and either side may be either type, including a mirror match.
+## Puts the chosen types on the two fighters. Six types can be chosen, and
+## either side may be any type, including a mirror match.
 func _apply_chosen_types() -> void:
 	var player_kind: int = menu.get_player_kind()
 	var opponent_kind: int = menu.get_opponent_kind()
@@ -102,7 +102,7 @@ func _apply_chosen_types() -> void:
 
 
 func _class_name(kind: int) -> String:
-	return "Murmillo" if kind == Fighter.GladiatorClass.MURMILLO else "Retiarius"
+	return Fighter.class_name_of(kind)
 
 
 func _on_type_chosen(_who: String, _kind: int) -> void:

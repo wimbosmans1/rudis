@@ -66,25 +66,30 @@ func get_opponent_kind() -> int:
 	return _opponent_kind
 
 
-## One row: a label and the two types already in the game.
+## One row: a label and a compact grid of the six gladiator types,
+## three per line, so six names still fit the 1280 x 720 screen.
 func _make_type_row(caption: String, who: String) -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 12)
 	var label := _make_label(caption, 26, Color.WHITE)
-	label.custom_minimum_size = Vector2(170, 0)
+	label.custom_minimum_size = Vector2(150, 0)
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	row.add_child(label)
-	for kind in [Fighter.GladiatorClass.MURMILLO, Fighter.GladiatorClass.RETIARIUS]:
-		var name := "Murmillo" if kind == Fighter.GladiatorClass.MURMILLO else "Retiarius"
-		var button := _make_button(name)
-		button.custom_minimum_size = Vector2(220, 64)
-		button.add_theme_font_size_override("font_size", 28)
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 6)
+	row.add_child(grid)
+	for kind in Fighter.CLASS_ORDER:
+		var button := _make_button(Fighter.class_name_of(kind))
+		button.custom_minimum_size = Vector2(190, 48)
+		button.add_theme_font_size_override("font_size", 24)
 		button.set_meta("who", who)
 		button.set_meta("kind", kind)
 		button.pressed.connect(_on_type_button.bind(who, kind))
 		_type_buttons.append(button)
-		row.add_child(button)
+		grid.add_child(button)
 	_refresh_type_buttons()
 	return row
 
@@ -158,7 +163,7 @@ func _make_column(screen: Control) -> VBoxContainer:
 	screen.add_child(center)
 	var column := VBoxContainer.new()
 	column.alignment = BoxContainer.ALIGNMENT_CENTER
-	column.add_theme_constant_override("separation", 18)
+	column.add_theme_constant_override("separation", 12)
 	center.add_child(column)
 	return column
 
