@@ -112,7 +112,13 @@ func _decide() -> void:
 	# 3. Close enough: maybe attack, otherwise wait or step back a little.
 	if distance <= fighter.reach * 0.95:
 		fighter.move_input = 0.0
-		if distance < fighter.reach * 0.6 and _rng.randf() < 0.3:
+		# Hoplomachus: up close his spear is clumsy, so he steps back to spear
+		# distance more often (job 17).
+		var keep_chance := 0.3
+		if fighter.gladiator_class == Fighter.GladiatorClass.HOPLOMACHUS \
+				and distance <= Fighter.SPEAR_CLOSE_GAP + 15.0:
+			keep_chance = 0.7
+		if distance < fighter.reach * 0.6 and _rng.randf() < keep_chance:
 			fighter.move_input = -toward  # keep some distance (long weapon)
 		elif _rng.randf() < aggression:
 			var kind := Fighter.AttackKind.HIGH if _rng.randf() < 0.5 else Fighter.AttackKind.LOW

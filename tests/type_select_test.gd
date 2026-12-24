@@ -43,14 +43,14 @@ func _run() -> void:
 	_check(p.gladiator_class == Fighter.GladiatorClass.RETIARIUS, "choosing Retiarius makes you the retiarius")
 	_check(p.display_name == "You - Retiarius", "your name says retiarius (%s)" % p.display_name)
 	_check(is_equal_approx(p.weapon_mass_kg, 1.9) and is_equal_approx(p.reach, 150.0), "your retiarius keeps the trident weight and reach")
-	_check(is_equal_approx(p.move_speed, 260.0) and is_equal_approx(p.max_health, 85.0), "your retiarius keeps the faster, lighter body")
+	_check(is_equal_approx(p.move_speed, 280.0) and is_equal_approx(p.max_health, 85.0), "your retiarius keeps the faster, lighter body")
 	_check(o.gladiator_class == Fighter.GladiatorClass.RETIARIUS, "opponent stays the retiarius")
 
 	_button("opponent", Fighter.GladiatorClass.MURMILLO, false).pressed.emit()
 	await _wait(2)
 	_check(o.gladiator_class == Fighter.GladiatorClass.MURMILLO, "choosing Murmillo makes the opponent a murmillo")
 	_check(o.display_name == "Murmillo", "opponent name says murmillo (%s)" % o.display_name)
-	_check(is_equal_approx(o.weapon_mass_kg, 1.4) and is_equal_approx(o.block_strength, 0.85), "opponent murmillo keeps the sword and shield")
+	_check(is_equal_approx(o.weapon_mass_kg, 1.4) and is_equal_approx(o.block_strength, 0.92), "opponent murmillo keeps the sword and shield")
 	_check((_main.hud._player_bars["name"] as Label).text == "You - Retiarius", "health bar shows your chosen type")
 	_check((_main.hud._opponent_bars["name"] as Label).text == "Murmillo", "health bar shows the opponent's chosen type")
 

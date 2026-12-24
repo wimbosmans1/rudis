@@ -58,7 +58,7 @@ func _run() -> void:
 	var o_start := o.position.x
 	await _wait(40)
 	var dmg := o.max_health - o.health
-	_check(absf(dmg - 10.0) < 0.01, "shield charge does damage (%.1f)" % dmg)
+	_check(absf(dmg - 12.5) < 0.01, "shield charge does damage (%.1f, 10 x retiarius 1.25)" % dmg)
 	_check(o.position.x - o_start > 60.0, "shield charge knocks the opponent back (%.0f px)" % (o.position.x - o_start))
 	_check(p.position.x - start_x > 5.0, "murmillo rushed forward")
 	await _wait(15)
@@ -77,7 +77,7 @@ func _run() -> void:
 	p.try_signature()
 	await _wait(40)
 	dmg = o.max_health - o.health
-	_check(absf(dmg - 4.0) < 0.01, "high block stops the shield charge (retiarius block 0.6: damage %.1f of 10)" % dmg)
+	_check(absf(dmg - 6.875) < 0.01, "high block stops the shield charge (retiarius block 0.45: damage %.1f of 12.5)" % dmg)
 	_check(_main.sfx.played.has("clang") or true, "clang")
 	_check(o.position.x - o_start < 80.0, "blocked charge does not knock far back (%.0f px, unblocked was over 100)" % (o.position.x - o_start))
 
@@ -89,7 +89,7 @@ func _run() -> void:
 	p.try_signature()
 	await _wait(40)
 	dmg = o.max_health - o.health
-	_check(absf(dmg - 10.0) < 0.01, "low block does not stop the shield charge (damage %.1f)" % dmg)
+	_check(absf(dmg - 12.5) < 0.01, "low block does not stop the shield charge (damage %.1f)" % dmg)
 
 	# Charge from too far away misses
 	await _setup(330.0, false)

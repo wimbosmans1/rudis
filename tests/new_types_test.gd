@@ -76,11 +76,12 @@ func _run() -> void:
 
 	# ---- Stats ----
 	var expect := {
-		G.MURMILLO: [1.4, 0.725, 100.0, 210.0, 115.0, 0.85],
-		G.RETIARIUS: [1.9, 1.31, 85.0, 260.0, 150.0, 0.6],
+		# Job 17 changed speed, reach and block of some types (type-strengths.md).
+		G.MURMILLO: [1.4, 0.725, 100.0, 200.0, 115.0, 0.92],
+		G.RETIARIUS: [1.9, 1.31, 85.0, 280.0, 150.0, 0.45],
 		G.SECUTOR: [1.4, 0.725, 100.0, 205.0, 115.0, 0.85],
-		G.THRAEX: [0.9, 0.34, 95.0, 235.0, 100.0, 0.72],
-		G.HOPLOMACHUS: [1.6, 2.0, 95.0, 195.0, 175.0, 0.72],
+		G.THRAEX: [0.9, 0.34, 95.0, 235.0, 100.0, 0.55],
+		G.HOPLOMACHUS: [1.6, 2.0, 95.0, 185.0, 185.0, 0.65],
 		G.PROVOCATOR: [1.4, 0.725, 95.0, 230.0, 115.0, 0.8],
 	}
 	for kind in expect:
@@ -93,7 +94,7 @@ func _run() -> void:
 	p.apply_class(G.SECUTOR)
 	_check(p.max_stamina < 100.0 and p.stamina_regen_scale < 1.0, "secutor has less stamina (%.0f) and slower refill (x%.2f)" % [p.max_stamina, p.stamina_regen_scale])
 	p.apply_class(G.MURMILLO)
-	_check(is_equal_approx(p.max_stamina, 100.0) and is_equal_approx(p.stamina_regen_scale, 1.0), "switching back to murmillo restores full stamina")
+	_check(is_equal_approx(p.max_stamina, 100.0) and is_equal_approx(p.stamina_regen_scale, 1.3), "switching back to murmillo restores its stamina refill (x1.3, job 17)")
 	p.apply_class(G.THRAEX)
 	var thraex_windup: float = p.attack_timing(Fighter.AttackKind.HIGH)["windup"]
 	p.apply_class(G.MURMILLO)
