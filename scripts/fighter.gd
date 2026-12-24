@@ -948,8 +948,125 @@ func _keep_apart_from_opponent() -> void:
 # Coordinates: x > 0 is in front of the fighter, y < 0 is above the sand.
 # ---------------------------------------------------------------------------
 
+const MURMILLO_SHEET := preload("res://assets/art/murmillo_sheet.png")
+const MURMILLO_FRAME_W := 64
+const MURMILLO_FRAME_H := 64
+const MURMILLO_SCALE := 4.0
+const MURMILLO_ANCHOR := Vector2(30.0, 60.0)
+
+static var _murmillo_tex_cache: Dictionary = {}
+static var _murmillo_flash_tex: Texture2D = null
+
+
+func _murmillo_texture_for(color: Color) -> Texture2D:
+	var key := color.to_rgba32()
+	if _murmillo_tex_cache.has(key):
+		return _murmillo_tex_cache[key]
+	var img := MURMILLO_SHEET.get_image()
+	if img == null:
+		return MURMILLO_SHEET
+	var copy := img.duplicate() as Image
+	# Keep the hand-tuned crimson ramp for the default red player colour;
+	# remap the 4 team-colour key tones for any other body_color (e.g. blue).
+	var is_default_red := color.r > 0.65 and color.g < 0.30 and color.b < 0.30
+	if not is_default_red:
+		var hi := color.lightened(0.28)
+		var mid := color
+		var shd := color.darkened(0.28)
+		var drk := color.darkened(0.52)
+		for y in copy.get_height():
+			for x in copy.get_width():
+				var p := copy.get_pixel(x, y)
+				if p.a < 0.5:
+					continue
+				var r := int(round(p.r * 255.0))
+				var g := int(round(p.g * 255.0))
+				var b := int(round(p.b * 255.0))
+				if r == 228 and g == 72 and b == 62:
+					copy.set_pixel(x, y, Color(hi.r, hi.g, hi.b, p.a))
+				elif r == 194 and g == 42 and b == 36:
+					copy.set_pixel(x, y, Color(mid.r, mid.g, mid.b, p.a))
+				elif r == 142 and g == 26 and b == 24:
+					copy.set_pixel(x, y, Color(shd.r, shd.g, shd.b, p.a))
+				elif r == 92 and g == 16 and b == 18:
+					copy.set_pixel(x, y, Color(drk.r, drk.g, drk.b, p.a))
+	var tex := ImageTexture.create_from_image(copy)
+	_murmillo_tex_cache[key] = tex
+	return tex
+
+
+func _murmillo_flash_texture() -> Texture2D:
+	if _murmillo_flash_tex != null:
+		return _murmillo_flash_tex
+	var img := MURMILLO_SHEET.get_image()
+	if img == null:
+		return MURMILLO_SHEET
+	var copy := img.duplicate() as Image
+	for y in copy.get_height():
+		for x in copy.get_width():
+			var p := copy.get_pixel(x, y)
+			if p.a > 0.0:
+				copy.set_pixel(x, y, Color(1.0, 1.0, 1.0, p.a))
+	_murmillo_flash_tex = ImageTexture.create_from_image(copy)
+	return _murmillo_flash_tex
+
+
+func _murmillo_pose_index() -> int:
+	match state:
+		State.DEAD:
+			return 12
+		State.DODGE:
+			return 10
+		State.HURT:
+			return 11
+		State.SPECIAL:
+			return 9
+		State.BLOCK:
+			return 8 if block_height == AttackKind.LOW else 7
+		State.ATTACK:
+			var data: Dictionary = attack_timing(_current_attack)
+			var windup: float = data["windup"]
+			var active_end: float = windup + data["active"]
+			var total: float = active_end + data["recovery"]
+			if _state_time < windup:
+				return 3 if _current_attack == AttackKind.HIGH else 5
+			if _state_time < active_end + (total - active_end) * 0.45:
+				return 4 if _current_attack == AttackKind.HIGH else 6
+			return 0
+		_:
+			if _stepping:
+				var t := clampf(_step_time / maxf(_step_duration, 0.001), 0.0, 1.0)
+				if t > 0.1 and t < 0.85:
+					return 1 if (_step_dir * float(facing) > 0.0) else 2
+			return 0
+
+
+func _draw_pixel_murmillo() -> void:
+	var pose_idx := _murmillo_pose_index()
+	var src := Rect2(pose_idx * MURMILLO_FRAME_W, 0, MURMILLO_FRAME_W, MURMILLO_FRAME_H)
+	var dest := Rect2(
+		-MURMILLO_ANCHOR.x * MURMILLO_SCALE,
+		-MURMILLO_ANCHOR.y * MURMILLO_SCALE,
+		MURMILLO_FRAME_W * MURMILLO_SCALE,
+		MURMILLO_FRAME_H * MURMILLO_SCALE
+	)
+	var mod := Color(1.0, 1.0, 1.0, 0.72) if state == State.DODGE else Color.WHITE
+	draw_texture_rect_region(_murmillo_texture_for(body_color), dest, src, mod)
+	if _flash > 0.0:
+		var flash_alpha := clampf(_flash / FLASH_TIME, 0.0, 1.0)
+		draw_texture_rect_region(_murmillo_flash_texture(), dest, src, Color(1.0, 1.0, 1.0, flash_alpha))
+
+
 func _draw() -> void:
 	_draw_shadow()
+	if gladiator_class == GladiatorClass.MURMILLO:
+		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		_draw_pixel_murmillo()
+		_draw_spark()
+		_draw_flying_net()
+		if is_tangled() and state != State.DEAD:
+			_draw_tangle_net()
+		return
 	if state == State.DEAD:
 		# Lying on the sand: turn the whole drawing a quarter turn.
 		draw_set_transform(Vector2(0, -18), -PI / 2.0, Vector2.ONE)
