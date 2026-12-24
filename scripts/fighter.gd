@@ -68,6 +68,17 @@ const STAMINA_REGEN_DELAY := 0.6  ## Pause after an action before stamina refill
 const HURT_TIME := 0.32           ## How long a fighter staggers after being hit.
 const GUARD_BREAK_TIME := 0.7     ## Stagger time when a block runs out of stamina.
 const MIN_GAP := 70.0             ## Fighters cannot stand closer than this.
+
+# Combat steps. Instead of sliding, a fighter moves in short, quick steps:
+# one step forward (or back), then a tiny pause in the stance, then the next
+# step while the button is still held. The length of each step comes from
+# move_speed, so a faster gladiator still covers more ground than a slower one.
+const STEP_FORWARD_TIME := 0.10    ## How long one forward step lasts.
+const STEP_FORWARD_PAUSE := 0.05   ## Pause in the stance after a forward step.
+const STEP_BACK_TIME := 0.09       ## A backward step is a little quicker ...
+const STEP_BACK_PAUSE := 0.035     ## ... and the pause after it is shorter.
+const STEP_BACK_SPEEDUP := 1.22    ## Stepping back is about 15 % faster than stepping in
+                                   ## (chosen so it comes out that way at 60 frames per second).
 const FLASH_TIME := 0.12          ## Length of the white "hit flash".
 
 # ---------------------------------------------------------------------------
@@ -103,6 +114,17 @@ var _spark_time := 0.0              # >0 while a spark is showing
 var _spark_position := Vector2.ZERO
 var _spark_was_blocked := false
 
+# Combat step in progress (see the combat step settings above).
+var _stepping := false
+var _step_dir := 0.0          # -1 = stepping left, 1 = stepping right
+var _step_back := false       # true when this step goes away from the opponent
+var _step_time := 0.0
+var _step_duration := 0.0
+var _step_distance := 0.0
+var _step_done := 0.0         # part of this step's distance already moved (0 to 1)
+var _step_pause := 0.0       # time left in the pause after a step
+var _step_released := false  # button let go during a step: finish it, then stop
+
 
 ## Puts the fighter back to full health at a starting spot.
 func reset(start_x: float, start_facing: int) -> void:
@@ -117,6 +139,9 @@ func reset(start_x: float, start_facing: int) -> void:
 	_flash = 0.0
 	_spark_time = 0.0
 	_regen_delay = 0.0
+	_stepping = false
+	_step_pause = 0.0
+	_step_released = false
 	_enter_state(State.IDLE)
 
 
@@ -213,17 +238,63 @@ func _physics_process(delta: float) -> void:
 
 func _update_walking(delta: float) -> void:
 	if wants_block:
+		_stepping = false
+		_step_pause = 0.0
 		_enter_state(State.BLOCK)
 		return
-	var speed := move_speed
-	if is_exhausted():
-		speed *= 0.6  # tired fighters move slowly
-	position.x += move_input * speed * delta
-	if absf(move_input) > 0.1:
+	var wanted := signf(move_input) if absf(move_input) > 0.1 else 0.0
+	_step_pause = maxf(_step_pause - delta, 0.0)
+	if _step_pause < 0.0001:
+		_step_pause = 0.0  # avoid a leftover fraction of a millisecond adding a frame
+
+	if _stepping:
+		if wanted != 0.0 and wanted != _step_dir:
+			_start_step(wanted)  # changed direction: turn the step around at once
+		elif wanted == 0.0:
+			_step_released = true
+		_advance_step(delta)
+	elif wanted != 0.0 and (wanted != _step_dir or _step_pause <= 0.0 or _step_released):
+		# Start a new step, also straight away when the direction changes.
+		_start_step(wanted)
+		_advance_step(delta)  # move straight away, so the press reacts at once
+
+	if _stepping or wanted != 0.0:
 		if state != State.WALK:
 			_enter_state(State.WALK)
 	elif state != State.IDLE:
 		_enter_state(State.IDLE)
+
+
+## Moves the current combat step forward by one frame.
+func _advance_step(delta: float) -> void:
+	_step_time += delta
+	var t := clampf(_step_time / _step_duration, 0.0, 1.0)
+	# Quick start, soft landing: the step looks snappy but not jerky.
+	var eased := 1.0 - pow(1.0 - t, 2.0)
+	position.x += _step_dir * _step_distance * (eased - _step_done)
+	_step_done = eased
+	if t >= 1.0:
+		_stepping = false
+		_step_pause = STEP_BACK_PAUSE if _step_back else STEP_FORWARD_PAUSE
+
+
+## Begins one combat step in the given direction (-1 left, 1 right).
+func _start_step(direction: float) -> void:
+	_stepping = true
+	_step_dir = direction
+	_step_back = direction != float(facing)
+	_step_time = 0.0
+	_step_done = 0.0
+	_step_released = false
+	var speed := move_speed
+	if is_exhausted():
+		speed *= 0.6  # tired fighters move slowly
+	if _step_back:
+		_step_duration = STEP_BACK_TIME
+		_step_distance = speed * STEP_BACK_SPEEDUP * (STEP_BACK_TIME + STEP_BACK_PAUSE)
+	else:
+		_step_duration = STEP_FORWARD_TIME
+		_step_distance = speed * (STEP_FORWARD_TIME + STEP_FORWARD_PAUSE)
 
 
 func _update_attack(delta: float) -> void:
@@ -298,6 +369,8 @@ func _can_act() -> bool:
 func _enter_state(new_state: State) -> void:
 	state = new_state
 	_state_time = 0.0
+	if new_state != State.IDLE and new_state != State.WALK:
+		_stepping = false  # an attack, roll or hit stops a step where it is
 
 
 func _take_damage(amount: float) -> void:
@@ -381,17 +454,36 @@ func _draw_shadow() -> void:
 	draw_colored_polygon(points, Color(0, 0, 0, 0.25))
 
 
+## How far the body sits lower in the fighting stance (bent knees).
+const STANCE_DROP := 12.0
+
+
+## True when the fighter is drawn in the fighting stance: always, except when
+## lying on the sand or rolling.
+func _in_stance() -> bool:
+	return state != State.DEAD and state != State.DODGE
+
+
+## How far the upper body is lowered right now.
+func _drop() -> float:
+	return STANCE_DROP if _in_stance() else 0.0
+
+
 func _draw_body() -> void:
 	var skin := _tint(Color(0.87, 0.69, 0.53))
 	var cloth := _tint(body_color)
 	var dark := _tint(body_color.darkened(0.45))
+	var d := _drop()
 
-	draw_rect(Rect2(-18, -62, 14, 62), skin)  # back leg
-	draw_rect(Rect2(4, -62, 14, 62), skin)    # front leg
-	draw_rect(Rect2(-18, -128, 36, 52), skin) # chest
-	draw_rect(Rect2(-22, -80, 44, 26), cloth) # loincloth (subligaculum)
-	draw_rect(Rect2(-22, -84, 44, 8), dark)   # belt (balteus)
-	draw_circle(Vector2(0, -145), 16, skin)   # head
+	if _in_stance():
+		_draw_stance_legs(skin)
+	else:
+		draw_rect(Rect2(-18, -62, 14, 62), skin)  # back leg
+		draw_rect(Rect2(4, -62, 14, 62), skin)    # front leg
+	draw_rect(Rect2(-18, -128 + d, 36, 52), skin) # chest
+	draw_rect(Rect2(-22, -80 + d, 44, 26), cloth) # loincloth (subligaculum)
+	draw_rect(Rect2(-22, -84 + d, 44, 8), dark)   # belt (balteus)
+	draw_circle(Vector2(0, -145 + d), 16, skin)   # head
 
 	if gladiator_class == GladiatorClass.MURMILLO:
 		_draw_murmillo(cloth, dark)
@@ -399,10 +491,57 @@ func _draw_body() -> void:
 		_draw_retiarius(cloth, dark)
 
 
+## Fighting stance: legs apart, knees bent, one foot in front of the other.
+## During a combat step the feet move in turn, so it reads as a step and not
+## as a slide. The leading foot moves first, then the other foot follows.
+func _draw_stance_legs(skin: Color) -> void:
+	var d := STANCE_DROP
+	var back_foot := Vector2(-30, -3)
+	var front_foot := Vector2(28, -3)
+	if _stepping:
+		var t := clampf(_step_time / _step_duration, 0.0, 1.0)
+		# Towards the opponent in local drawing coordinates (+x is in front).
+		var local_dir := _step_dir * float(facing)
+		var reach_out := 18.0
+		if local_dir > 0.0:
+			# Forward step: front foot reaches ahead, back foot follows.
+			front_foot.x += reach_out * sin(PI * minf(t * 1.4, 1.0))
+			back_foot.x += reach_out * 0.7 * sin(PI * clampf((t - 0.3) / 0.7, 0.0, 1.0))
+			front_foot.y -= 5.0 * sin(PI * minf(t * 1.4, 1.0))
+		else:
+			# Backward step: back foot reaches back, front foot follows.
+			back_foot.x -= reach_out * sin(PI * minf(t * 1.4, 1.0))
+			front_foot.x -= reach_out * 0.7 * sin(PI * clampf((t - 0.3) / 0.7, 0.0, 1.0))
+			back_foot.y -= 5.0 * sin(PI * minf(t * 1.4, 1.0))
+
+	var back_hip := Vector2(-7, -56 + d)
+	var front_hip := Vector2(5, -56 + d)
+	var back_knee := back_hip.lerp(back_foot, 0.5) + Vector2(-11, -2)
+	var front_knee := front_hip.lerp(front_foot, 0.5) + Vector2(11, -2)
+
+	_draw_limb(back_hip, back_knee, 13.0, skin.darkened(0.12))
+	_draw_limb(back_knee, back_foot, 11.0, skin.darkened(0.12))
+	_draw_limb(back_foot, back_foot + Vector2(-9, 1), 7.0, skin.darkened(0.12))
+	_draw_limb(front_hip, front_knee, 13.0, skin)
+	_draw_limb(front_knee, front_foot, 11.0, skin)
+	_draw_limb(front_foot, front_foot + Vector2(10, 1), 7.0, skin)
+	if gladiator_class == GladiatorClass.MURMILLO:
+		# Greave on the front shin.
+		_draw_limb(front_knee.lerp(front_foot, 0.15), front_foot.lerp(front_knee, 0.1),
+			12.0, _tint(Color(0.72, 0.72, 0.74)))
+
+
+## A thick line with round ends, used for arms and bent legs.
+func _draw_limb(a: Vector2, b: Vector2, width: float, color: Color) -> void:
+	draw_line(a, b, color, width)
+	draw_circle(a, width * 0.5, color)
+	draw_circle(b, width * 0.5, color)
+
+
 ## Where the weapon hand is and which way the weapon points, for each pose.
 func _weapon_pose() -> Dictionary:
-	var hand := Vector2(22, -100)
-	var direction := Vector2(0.6, -0.8)
+	var hand := Vector2(24, -110)          # guard up, ready
+	var direction := Vector2(0.45, -0.9)
 	match state:
 		State.ATTACK:
 			var winding_up: bool = _state_time < ATTACKS[_current_attack]["windup"]
@@ -418,28 +557,31 @@ func _weapon_pose() -> Dictionary:
 		State.HURT:
 			hand = Vector2(2, -104)
 			direction = Vector2(-0.6, -0.8)
+	hand.y += _drop()
 	return {"hand": hand, "direction": direction.normalized()}
 
 
 func _draw_arm_to(hand: Vector2) -> void:
-	draw_line(Vector2(8, -122), hand, _tint(Color(0.87, 0.69, 0.53)), 9.0)
+	draw_line(Vector2(8, -122 + _drop()), hand, _tint(Color(0.87, 0.69, 0.53)), 9.0)
 
 
 ## Murmillo: big helmet with a fish crest, large shield, short sword.
 func _draw_murmillo(cloth: Color, dark: Color) -> void:
 	var metal := _tint(Color(0.72, 0.72, 0.74))
-	draw_rect(Rect2(4, -40, 14, 40), metal)                       # greave on front leg
-	draw_circle(Vector2(0, -147), 20, metal)                      # helmet
-	draw_rect(Rect2(6, -156, 14, 16), metal.darkened(0.35))       # visor grille
+	var d := _drop()
+	if not _in_stance():
+		draw_rect(Rect2(4, -40, 14, 40), metal)                   # greave on front leg
+	draw_circle(Vector2(0, -147 + d), 20, metal)                  # helmet
+	draw_rect(Rect2(6, -156 + d, 14, 16), metal.darkened(0.35))   # visor grille
 	draw_colored_polygon(PackedVector2Array([                     # fish-like crest
-		Vector2(-16, -162), Vector2(10, -164), Vector2(-2, -192), Vector2(-26, -180)]), cloth)
+		Vector2(-16, -162 + d), Vector2(10, -164 + d), Vector2(-2, -192 + d), Vector2(-26, -180 + d)]), cloth)
 
 	var pose := _weapon_pose()
 	var hand: Vector2 = pose["hand"]
 	var blade_tip: Vector2 = hand + pose["direction"] * 48.0
-	var shield := Rect2(16, -128, 16, 78)
+	var shield := Rect2(16, -134 + d, 16, 78)  # shield held up in guard
 	if state == State.BLOCK:
-		shield = Rect2(30, -146, 18, 92)  # shield pushed forward and up
+		shield = Rect2(30, -146 + d, 18, 92)  # shield pushed forward and up
 
 	var draw_sword := func() -> void:
 		_draw_arm_to(hand)
@@ -464,12 +606,13 @@ func _draw_murmillo(cloth: Color, dark: Color) -> void:
 func _draw_retiarius(cloth: Color, dark: Color) -> void:
 	var metal := _tint(Color(0.72, 0.72, 0.74))
 	var hair := _tint(Color(0.3, 0.2, 0.12))
-	draw_arc(Vector2(0, -147), 16, PI, TAU, 12, hair, 6.0)        # hair, no helmet
+	var d := _drop()
+	draw_arc(Vector2(0, -147 + d), 16, PI, TAU, 12, hair, 6.0)    # hair, no helmet
 	draw_colored_polygon(PackedVector2Array([                     # galerus (shoulder guard)
-		Vector2(-2, -132), Vector2(20, -130), Vector2(22, -112), Vector2(0, -118)]), metal)
+		Vector2(-2, -132 + d), Vector2(20, -130 + d), Vector2(22, -112 + d), Vector2(0, -118 + d)]), metal)
 
 	# Net bundle hanging at the back hip.
-	var net_centre := Vector2(-24, -70)
+	var net_centre := Vector2(-24, -70 + d)
 	draw_circle(net_centre, 12, _tint(Color(0.85, 0.8, 0.65)))
 	for offset in [-6.0, 0.0, 6.0]:
 		draw_line(net_centre + Vector2(offset, -11), net_centre + Vector2(offset, 11), dark, 1.5)
