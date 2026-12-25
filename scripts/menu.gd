@@ -1,6 +1,6 @@
 extends CanvasLayer
-## The title screen ("RUDIS" + Start / Career), end-of-round screen
-## ("Victory" / "Defeat" + Restart), and the Phase 1 Capua Ludus screen.
+## The title screen ("RUDIS" + Start / Career + Starting Role & Legacy),
+## end-of-round screen ("Victory" / "Defeat" + Restart), and the Capua Ludus screen.
 ## Only realistic Roman pairings are allowed.
 
 signal start_pressed
@@ -11,6 +11,11 @@ signal career_enter_arena_pressed
 signal career_return_ludus_pressed
 signal career_new_pressed
 signal career_title_pressed
+signal career_contract_selected(index: int)
+signal career_fighter_selected(index: int)
+signal career_recruit_pressed
+signal career_promote_pressed
+signal role_chosen(role: int)
 ## who is "player" or "opponent". kind is Fighter.GladiatorClass.
 signal type_chosen(who: String, kind: int)
 ## Violence setting (job 6). level is BloodFx.Level.
@@ -28,6 +33,11 @@ var _opponent_kind := Fighter.GladiatorClass.THRAEX
 var _type_buttons: Array[Button] = []
 var _violence_level := BloodFx.Level.FAMILY_FRIENDLY
 var _violence_buttons: Array[Button] = []
+var _selected_role: int = CareerState.Role.SLAVE
+var _role_buttons: Array[Button] = []
+var _legacy_label: Label
+var _legacy_state: LegacyState = LegacyState.new()
+var _has_saved_career := false
 
 
 func _ready() -> void:
@@ -41,6 +51,10 @@ func _ready() -> void:
 	_ludus_screen.return_to_ludus_pressed.connect(func() -> void: career_return_ludus_pressed.emit())
 	_ludus_screen.new_career_pressed.connect(func() -> void: career_new_pressed.emit())
 	_ludus_screen.back_to_title_pressed.connect(func() -> void: career_title_pressed.emit())
+	_ludus_screen.contract_selected.connect(func(idx: int) -> void: career_contract_selected.emit(idx))
+	_ludus_screen.fighter_selected.connect(func(idx: int) -> void: career_fighter_selected.emit(idx))
+	_ludus_screen.recruit_requested.connect(func() -> void: career_recruit_pressed.emit())
+	_ludus_screen.promote_career_pressed.connect(func() -> void: career_promote_pressed.emit())
 	show_title()
 
 
@@ -107,9 +121,57 @@ func get_career_button() -> Button:
 	return _career_button
 
 
+func get_role_button(role: int) -> Button:
+	for btn in _role_buttons:
+		if int(btn.get_meta("role")) == role:
+			return btn
+	return null
+
+
+func get_legacy_label() -> Label:
+	return _legacy_label
+
+
+func get_selected_role() -> int:
+	return _selected_role
+
+
+func select_role(role: int) -> bool:
+	if not _legacy_state.is_role_unlocked(role):
+		return false
+	_selected_role = role
+	_refresh_role_buttons()
+	_refresh_career_button_text()
+	role_chosen.emit(role)
+	return true
+
+
+func set_legacy(legacy: LegacyState) -> void:
+	_legacy_state = legacy if legacy != null else LegacyState.new()
+	if not _legacy_state.is_role_unlocked(_selected_role):
+		_selected_role = CareerState.Role.SLAVE
+	_refresh_role_buttons()
+	_refresh_career_button_text()
+	if _legacy_label != null:
+		var txt := _legacy_state.summary_text()
+		_legacy_label.text = txt
+		_legacy_label.visible = not txt.is_empty()
+
+
 func set_has_saved_career(has_save: bool) -> void:
-	if _career_button != null:
-		_career_button.text = "Continue Career (Capua)" if has_save else "Career (Capua 73 BC)"
+	_has_saved_career = has_save
+	_refresh_career_button_text()
+
+
+func _refresh_career_button_text() -> void:
+	if _career_button == null:
+		return
+	if _has_saved_career:
+		_career_button.text = "Continue Career (Capua)"
+	elif _selected_role == CareerState.Role.SLAVE:
+		_career_button.text = "Career (Capua 73 BC)"
+	else:
+		_career_button.text = "Career (%s)" % CareerState.role_name_of(_selected_role)
 
 
 func get_result_text() -> String:
@@ -134,18 +196,65 @@ func get_violence_level() -> int:
 	return _violence_level
 
 
+func _make_role_row() -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 8)
+	var label := _make_label("Role", 22, Color.WHITE)
+	label.custom_minimum_size = Vector2(120, 0)
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(label)
+	for r in [CareerState.Role.SLAVE, CareerState.Role.FREE_GLADIATOR, CareerState.Role.LANISTA]:
+		var button := _make_button(CareerState.role_name_of(r))
+		button.custom_minimum_size = Vector2(215, 40)
+		button.add_theme_font_size_override("font_size", 18)
+		button.set_meta("role", r)
+		for state in ["normal", "hover", "pressed", "focus", "disabled"]:
+			var box := StyleBoxFlat.new()
+			box.bg_color = Color(0.08, 0.06, 0.05, 0.65) if state == "disabled" else Color(0.11, 0.08, 0.06, 0.90)
+			box.border_color = Color(0.32, 0.28, 0.24, 0.65) if state == "disabled" else Color(0.62, 0.48, 0.28, 0.92)
+			box.set_border_width_all(2)
+			box.set_corner_radius_all(4)
+			button.add_theme_stylebox_override(state, box)
+		button.pressed.connect(_on_role_button.bind(r))
+		_role_buttons.append(button)
+		row.add_child(button)
+	_refresh_role_buttons()
+	return row
+
+
+func _on_role_button(role: int) -> void:
+	select_role(role)
+
+
+func _refresh_role_buttons() -> void:
+	for button in _role_buttons:
+		var r := int(button.get_meta("role"))
+		var unlocked := _legacy_state.is_role_unlocked(r)
+		var base_name := CareerState.role_name_of(r)
+		button.disabled = not unlocked
+		button.text = base_name if unlocked else ("%s (Locked)" % base_name)
+		var selected := unlocked and r == _selected_role
+		if selected:
+			button.modulate = Color(1.0, 0.86, 0.4)
+		elif unlocked:
+			button.modulate = Color(0.78, 0.78, 0.82)
+		else:
+			button.modulate = Color(0.45, 0.45, 0.48, 0.65)
+
+
 func _make_violence_row() -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 8)
-	var label := _make_label("Violence", 24, Color.WHITE)
+	var label := _make_label("Violence", 22, Color.WHITE)
 	label.custom_minimum_size = Vector2(120, 0)
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	row.add_child(label)
 	for level in [BloodFx.Level.FAMILY_FRIENDLY, BloodFx.Level.LIGHT, BloodFx.Level.REALISTIC]:
 		var button := _make_button(BloodFx.LEVEL_NAMES[level])
-		button.custom_minimum_size = Vector2(210, 46)
-		button.add_theme_font_size_override("font_size", 22)
+		button.custom_minimum_size = Vector2(215, 40)
+		button.add_theme_font_size_override("font_size", 20)
 		button.set_meta("violence", level)
 		# Solid dark backing so the choices read clearly over the fighters.
 		for state in ["normal", "hover", "pressed", "focus"]:
@@ -177,20 +286,20 @@ func _refresh_violence_buttons() -> void:
 func _make_type_row(caption: String, who: String) -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 12)
-	var label := _make_label(caption, 26, Color.WHITE)
-	label.custom_minimum_size = Vector2(150, 0)
+	row.add_theme_constant_override("separation", 10)
+	var label := _make_label(caption, 24, Color.WHITE)
+	label.custom_minimum_size = Vector2(140, 0)
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	row.add_child(label)
 	var grid := GridContainer.new()
 	grid.columns = 3
 	grid.add_theme_constant_override("h_separation", 8)
-	grid.add_theme_constant_override("v_separation", 6)
+	grid.add_theme_constant_override("v_separation", 5)
 	row.add_child(grid)
 	for kind in Fighter.CLASS_ORDER:
 		var button := _make_button(Fighter.class_name_of(kind))
-		button.custom_minimum_size = Vector2(190, 48)
-		button.add_theme_font_size_override("font_size", 24)
+		button.custom_minimum_size = Vector2(190, 44)
+		button.add_theme_font_size_override("font_size", 22)
 		button.set_meta("who", who)
 		button.set_meta("kind", kind)
 		button.pressed.connect(_on_type_button.bind(who, kind))
@@ -236,25 +345,31 @@ func _refresh_type_buttons() -> void:
 func _build_title_screen() -> Control:
 	var screen := _make_screen()
 	var column := _make_column(screen)
-	# Tighter gaps so the violence row still fits in 720 px (job 6).
-	column.add_theme_constant_override("separation", 8)
-	column.add_child(_make_label("RUDIS", 140, Color(0.95, 0.8, 0.4)))
+	# Compact vertical spacing so Title + Role selector + Legacy line fit cleanly in 1280 x 720.
+	column.add_theme_constant_override("separation", 6)
+	column.add_child(_make_label("RUDIS", 104, Color(0.95, 0.8, 0.4)))
 	var logo := RudisLogo.new()
-	logo.custom_minimum_size = Vector2(360, 40)
+	logo.custom_minimum_size = Vector2(340, 28)
 	column.add_child(logo)
-	column.add_child(_make_label("From Slave to Legend", 30, Color.WHITE))
+	column.add_child(_make_label("From Slave to Legend", 24, Color.WHITE))
+	_legacy_label = _make_label("", 18, Color(0.98, 0.86, 0.48))
+	_legacy_label.visible = false
+	column.add_child(_legacy_label)
 	column.add_child(_make_type_row("You", "player"))
 	column.add_child(_make_type_row("Opponent", "opponent"))
+	column.add_child(_make_role_row())
 	column.add_child(_make_violence_row())
 	var cta_row := HBoxContainer.new()
 	cta_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	cta_row.add_theme_constant_override("separation", 18)
 	_start_button = _make_button("Start")
+	_start_button.custom_minimum_size = Vector2(260, 62)
+	_start_button.add_theme_font_size_override("font_size", 32)
 	_start_button.pressed.connect(func() -> void: start_pressed.emit())
 	cta_row.add_child(_start_button)
 	_career_button = _make_button("Career (Capua 73 BC)")
-	_career_button.custom_minimum_size = Vector2(400, 72)
-	_career_button.add_theme_font_size_override("font_size", 30)
+	_career_button.custom_minimum_size = Vector2(400, 62)
+	_career_button.add_theme_font_size_override("font_size", 28)
 	for state in ["normal", "hover", "pressed", "focus"]:
 		var box := StyleBoxFlat.new()
 		box.bg_color = Color(0.45, 0.14, 0.09, 0.94) if state == "normal" else Color(0.56, 0.19, 0.11, 0.98)
@@ -266,9 +381,7 @@ func _build_title_screen() -> Control:
 	cta_row.add_child(_career_button)
 	column.add_child(cta_row)
 	column.add_child(_make_label(
-		"Move: A / D or arrows    High attack: J or Up    Low attack: K or Down
-" +
-		"Block high (hold): L or Shift    Block low: hold L or Shift + K or Down    Dodge roll: Space", 20, Color(0.9, 0.9, 0.9)))
+		"Move: A / D or arrows    Attacks: J / K    Signature: U    Block: L or Shift    Roll: Space", 18, Color(0.9, 0.9, 0.9)))
 	return screen
 
 
@@ -330,11 +443,11 @@ class RudisLogo extends Control:
 		var mid := size.y / 2.0
 		var wood := Color(0.78, 0.59, 0.31)
 		var dark_wood := Color(0.36, 0.23, 0.09)
-		var blade := Rect2(size.x * 0.32, mid - 7, size.x * 0.62, 14)
+		var blade := Rect2(size.x * 0.32, mid - 6, size.x * 0.62, 12)
 		draw_rect(blade, dark_wood)
 		draw_rect(blade.grow(-2), wood)
 		draw_colored_polygon(PackedVector2Array([
-			Vector2(size.x * 0.94, mid - 7), Vector2(size.x, mid), Vector2(size.x * 0.94, mid + 7)]), wood)
-		draw_rect(Rect2(size.x * 0.29, mid - 18, 12, 36), dark_wood)
-		draw_rect(Rect2(size.x * 0.12, mid - 5, size.x * 0.17, 10), Color(0.55, 0.36, 0.17))
-		draw_circle(Vector2(size.x * 0.1, mid), 9, dark_wood)
+			Vector2(size.x * 0.94, mid - 6), Vector2(size.x, mid), Vector2(size.x * 0.94, mid + 6)]), wood)
+		draw_rect(Rect2(size.x * 0.29, mid - 14, 12, 28), dark_wood)
+		draw_rect(Rect2(size.x * 0.12, mid - 4, size.x * 0.17, 8), Color(0.55, 0.36, 0.17))
+		draw_circle(Vector2(size.x * 0.1, mid), 7, dark_wood)

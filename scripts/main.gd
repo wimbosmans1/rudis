@@ -1,7 +1,7 @@
 extends Node2D
 ## The "director" of the game. It connects all parts of the scene and runs
 ## both Quick Duel (title -> fight -> Victory / Defeat -> restart) and
-## Phase 1 Career (title -> Capua ludus -> arena bout -> post-bout / Rudis).
+## Phase 1 & 2 Career (Slave -> Free Gladiator -> Lanista + Legacy unlocks).
 
 ## Where the fighters start, in pixels from the left of the screen.
 const PLAYER_START_X := 400.0
@@ -31,6 +31,7 @@ const STRIP_COLOR := Color(0.13, 0.09, 0.07)
 var round_active := false
 var in_career_mode := false
 var career: CareerState = CareerState.new()
+var legacy: LegacyState = LegacyState.new()
 
 
 func _ready() -> void:
@@ -48,6 +49,8 @@ func _ready() -> void:
 	sfx.watch(player)
 	sfx.watch(opponent)
 
+	legacy = LegacyState.load_or_default()
+
 	menu.start_pressed.connect(_on_start_button)
 	menu.restart_pressed.connect(_on_start_button)
 	menu.career_pressed.connect(_on_career_button)
@@ -56,9 +59,14 @@ func _ready() -> void:
 	menu.career_return_ludus_pressed.connect(_on_career_return_ludus)
 	menu.career_new_pressed.connect(_on_career_new)
 	menu.career_title_pressed.connect(_on_career_back_to_title)
+	menu.career_contract_selected.connect(_on_career_contract_selected)
+	menu.career_fighter_selected.connect(_on_career_fighter_selected)
+	menu.career_recruit_pressed.connect(_on_career_recruit)
+	menu.career_promote_pressed.connect(_on_career_promote)
 	menu.type_chosen.connect(_on_type_chosen)
 	menu.violence_chosen.connect(_on_violence_chosen)
 	menu.set_violence_level(blood_fx.level)
+	menu.set_legacy(legacy)
 	menu.set_has_saved_career(CareerState.has_saved_career())
 	_apply_chosen_types()
 
@@ -90,21 +98,31 @@ func start_round() -> void:
 func start_career_mode(force_new: bool = false) -> void:
 	if not force_new and CareerState.has_saved_career():
 		if not career.load_from_disk():
-			career.start_new(menu.get_player_kind())
-			career.save_to_disk()
+			_start_fresh_career()
 	else:
-		career.start_new(menu.get_player_kind())
-		career.save_to_disk()
+		_start_fresh_career()
 	in_career_mode = true
 	_preview_career_fighters()
 	_set_controls_enabled(false)
+	menu.set_legacy(legacy)
 	menu.set_has_saved_career(CareerState.has_saved_career())
 	menu.show_ludus(career)
 
 
+func _start_fresh_career() -> void:
+	legacy.load_from_disk(career.legacy_path)
+	var chosen_role: int = menu.get_selected_role()
+	if not legacy.is_role_unlocked(chosen_role):
+		chosen_role = CareerState.Role.SLAVE
+	career.start_role(chosen_role, menu.get_player_kind())
+	legacy.record_run_started(chosen_role)
+	legacy.save_to_disk(career.legacy_path)
+	career.save_to_disk()
+
+
 ## Enters the arena for the current scheduled Capua career bout.
 func start_career_bout() -> void:
-	if not career.active:
+	if not career.can_enter_arena():
 		return
 	in_career_mode = true
 	player.apply_class(career.player_kind)
@@ -115,7 +133,7 @@ func start_career_bout() -> void:
 	var ai_prof := career.opponent_ai_profile()
 	ai_controller.reaction_time = float(ai_prof["reaction_time"])
 	ai_controller.correct_block_chance = float(ai_prof["correct_block_chance"])
-	player.display_name = "You - " + _class_name(career.player_kind)
+	player.display_name = "You - " + career.active_fighter_display_name()
 	opponent.display_name = "%s %s" % [career.opponent_rank, _class_name(career.opponent_kind)]
 	hud.refresh_names()
 	touch_controls.configure_for_fighter(player)
@@ -166,12 +184,51 @@ func _on_career_new() -> void:
 	start_career_mode(true)
 
 
+func _on_career_promote() -> void:
+	var promoted := false
+	if career.role == CareerState.Role.SLAVE and career.status == "freed":
+		promoted = career.promote_to_free_gladiator()
+	elif career.role == CareerState.Role.FREE_GLADIATOR and career.status == "free_champion":
+		promoted = career.promote_to_lanista()
+	if not promoted:
+		return
+	legacy.load_from_disk(career.legacy_path)
+	menu.set_legacy(legacy)
+	menu.set_has_saved_career(CareerState.has_saved_career())
+	_preview_career_fighters()
+	menu.show_ludus(career)
+
+
 func _on_career_back_to_title() -> void:
 	in_career_mode = false
+	legacy.load_from_disk(career.legacy_path)
 	_apply_chosen_types()
 	_reset_fighters()
+	menu.set_legacy(legacy)
 	menu.set_has_saved_career(CareerState.has_saved_career())
 	menu.show_title()
+
+
+func _on_career_contract_selected(index: int) -> void:
+	if career.select_contract(index):
+		career.save_to_disk()
+		_preview_career_fighters()
+		menu.refresh_ludus(career)
+
+
+func _on_career_fighter_selected(index: int) -> void:
+	if career.select_fighter(index):
+		career.save_to_disk()
+		_preview_career_fighters()
+		menu.refresh_ludus(career)
+
+
+func _on_career_recruit() -> void:
+	var res := career.recruit_gladiator()
+	if bool(res.get("ok", false)):
+		career.save_to_disk()
+		_preview_career_fighters()
+		menu.refresh_ludus(career)
 
 
 func _on_ludus_action(action_id: String) -> void:
@@ -198,7 +255,7 @@ func _preview_career_fighters() -> void:
 	_reset_fighters()
 	player.apply_career_modifiers(career.player_modifiers())
 	opponent.apply_career_modifiers(career.opponent_modifiers())
-	player.display_name = "You - " + _class_name(career.player_kind)
+	player.display_name = "You - " + career.active_fighter_display_name()
 	opponent.display_name = "%s %s" % [career.opponent_rank, _class_name(career.opponent_kind)]
 	hud.refresh_names()
 
@@ -258,6 +315,8 @@ func _on_fighter_died(fighter: Fighter) -> void:
 	await get_tree().create_timer(RESULT_DELAY).timeout
 	if in_career_mode:
 		var outcome := career.record_bout_result(player_won, player.health)
+		legacy.load_from_disk(career.legacy_path)
+		menu.set_legacy(legacy)
 		menu.set_has_saved_career(CareerState.has_saved_career())
 		menu.show_career_result(career, outcome)
 	else:

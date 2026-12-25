@@ -1,22 +1,44 @@
 class_name CareerState
 extends RefCounted
-## Phase 1 (Job 9): One slave's life in Capua (~73-70 BC) — management between
-## fights, realistic Roman pairings, Layer 1 training, Layer 2 gear durability
-## & upgrades (Job 18), missio / permadeath, and earning the Rudis.
+## Phase 1 & 2 (Jobs 9, 10, 18): Capua Career Progression & Legacy Unlocks
+## (Slave -> Free Gladiator -> Lanista) with realistic Roman pairings,
+## Layer 1 training, Layer 2 gear durability & upgrades, contracts,
+## ludus roster management, missio / permadeath, and earning the Rudis.
 ##
 ## Historical anchors:
 ## - Capua in Campania was the premier gladiator-school (ludus) centre of late
 ##   Republican Rome (73-70 BC).
-## - Slaves could hold modest personal savings (peculium) from arena purses.
+## - Slaves could hold modest personal savings (peculium) from arena purses;
+##   freed gladiators (rudiarii / auctorati) could fight under contract for
+##   higher purses or become a lanista running their own ludus.
 ## - Ville (1981) estimates ~19% of 1st-century bouts ended in death; defeated
 ##   fighters could receive missio (spared by the editor/crowd) or fall.
 ## - All exact game-tuning figures below are marked ASSUMED.
 
 const SAVE_PATH := "user://career.cfg"
 
+enum Role { SLAVE, FREE_GLADIATOR, LANISTA }
+
+const ROLE_NAMES := {
+	Role.SLAVE: "Slave",
+	Role.FREE_GLADIATOR: "Free Gladiator",
+	Role.LANISTA: "Lanista",
+}
+
 const TOTAL_BOUTS := 6               ## ASSUMED: 6 scheduled Capua bouts to earn the Rudis.
+const FREE_TOTAL_BOUTS := 6          ## ASSUMED: 6 Free Gladiator contract bouts to unlock Lanista.
+const LANISTA_MILESTONE_BOUTS := 6   ## ASSUMED: 6 Lanista arena wins for Master of Capua.
+const LANISTA_MILESTONE_FAME := 200  ## ASSUMED: 200+ Fame for Master of Capua milestone.
 const ACTIONS_PER_WEEK := 2          ## ASSUMED: 2 ludus actions before each bout.
 const START_DENARII := 15            ## ASSUMED: modest starting peculium (denarii).
+const RUDIS_FREEDOM_BONUS := 30      ## ASSUMED: freedom purse upon winning the Rudis.
+const FREE_START_DENARII := 40       ## ASSUMED: starting purse for fresh Free Gladiator.
+const FREE_START_FAME := 30          ## ASSUMED: starting fame for fresh Free Gladiator.
+const LANISTA_PROMOTION_BONUS := 50  ## ASSUMED: bonus capital when founding your ludus.
+const LANISTA_START_DENARII := 75    ## ASSUMED: starting capital for fresh Lanista.
+const LANISTA_START_FAME := 60       ## ASSUMED: starting reputation for fresh Lanista.
+const LANISTA_MAX_ROSTER := 3        ## ASSUMED: up to 3 gladiators in the Capua ludus.
+const RECRUIT_COST := 35             ## ASSUMED: denarii to recruit a rookie gladiator.
 const START_HEALTH := 100.0          ## Full human baseline HP (Layer 1).
 const MIN_SURVIVAL_HP := 20.0        ## ASSUMED: floor for carried-over HP after a win.
 const MISSIO_RECOVERY_HP := 25.0     ## ASSUMED: heavy-injury HP after surviving via missio.
@@ -26,31 +48,35 @@ const START_STRENGTH_DELTA := -0.06
 const START_ENDURANCE_DELTA := -0.05
 const START_SKILL_DELTA := -0.08
 const TRAIN_STEP := 0.04
-const TRAIN_CAP := 0.16
+const TRAIN_CAP := 0.16              ## ASSUMED: Slave training cap (+16%).
+const FREE_TRAIN_CAP := 0.24         ## ASSUMED: Free Gladiator / Lanista training cap (+24%).
 
 # Rest / Medicus recovery (all ASSUMED).
 const REST_FREE_HEAL := 25.0
 const MEDICUS_COST := 8
 const MEDICUS_HEAL := 50.0
 
-# Layer 2 gear durability & upgrades (Job 18; all ASSUMED).
-enum GearTier { WORN, STANDARD, FINE_FORGED }
+# Layer 2 gear durability & upgrades (Job 18 + Phase 2 Masterwork; all ASSUMED).
+enum GearTier { WORN, STANDARD, FINE_FORGED, MASTERWORK }
 
 const GEAR_TIER_NAMES := {
 	GearTier.WORN: "Worn",
 	GearTier.STANDARD: "Standard",
 	GearTier.FINE_FORGED: "Fine Forged",
+	GearTier.MASTERWORK: "Masterwork",
 }
 
 const GEAR_TIER_STATS := {
 	GearTier.WORN: {"weapon_mult": 0.95, "taken_mult": 1.05, "block_mult": 0.95},
 	GearTier.STANDARD: {"weapon_mult": 1.00, "taken_mult": 1.00, "block_mult": 1.00},
 	GearTier.FINE_FORGED: {"weapon_mult": 1.06, "taken_mult": 0.95, "block_mult": 1.04},
+	GearTier.MASTERWORK: {"weapon_mult": 1.10, "taken_mult": 0.92, "block_mult": 1.07}, # ASSUMED
 }
 
 const UPGRADE_COSTS := {
 	GearTier.STANDARD: 20,
 	GearTier.FINE_FORGED: 45,
+	GearTier.MASTERWORK: 85, # ASSUMED
 }
 
 const REPAIR_COST := 5               ## ASSUMED: denarii to repair gear back to 100%.
@@ -61,7 +87,13 @@ const CLEAN_WIN_HP := 60.0           ## ASSUMED: remaining HP for clean-victory 
 const CLEAN_WIN_FAME_BONUS := 5      ## ASSUMED: extra fame for a clean victory.
 const MISSIO_CONSOLATION_FAME := 2   ## ASSUMED: small fame for surviving defeat.
 
-## Scheduled Capua bout ladder (all numeric tuning ASSUMED).
+## Common period-authentic Roman/Campanian gladiator names for Lanista recruits.
+const ROSTER_NAMES := [
+	"Marcus", "Titus", "Cassius", "Valerius", "Quintus",
+	"Sextus", "Drusus", "Rufus", "Gaius", "Decimus",
+]
+
+## Scheduled Capua Slave bout ladder (all numeric tuning ASSUMED).
 const BOUT_LADDER := [
 	{"rank": "Novice", "reaction_time": 0.36, "block_chance": 0.65, "stat_delta": -0.06, "gear_tier": GearTier.WORN, "purse": 12, "fame": 12},
 	{"rank": "Rookie", "reaction_time": 0.34, "block_chance": 0.70, "stat_delta": -0.03, "gear_tier": GearTier.WORN, "purse": 16, "fame": 15},
@@ -71,7 +103,28 @@ const BOUT_LADDER := [
 	{"rank": "Capua Champion", "reaction_time": 0.22, "block_chance": 0.88, "stat_delta": 0.09, "gear_tier": GearTier.FINE_FORGED, "purse": 50, "fame": 30},
 ]
 
+## Free Gladiator contract ladder (Standard tier; High-Stakes scales above this, ASSUMED).
+const FREE_BOUT_LADDER := [
+	{"rank": "Auctoratus", "reaction_time": 0.26, "block_chance": 0.80, "stat_delta": 0.02, "gear_tier": GearTier.STANDARD, "purse": 34, "fame": 18},
+	{"rank": "Campanian Duelist", "reaction_time": 0.25, "block_chance": 0.82, "stat_delta": 0.04, "gear_tier": GearTier.STANDARD, "purse": 42, "fame": 22},
+	{"rank": "Ludus Veteran", "reaction_time": 0.23, "block_chance": 0.84, "stat_delta": 0.06, "gear_tier": GearTier.FINE_FORGED, "purse": 50, "fame": 25},
+	{"rank": "Palus Master", "reaction_time": 0.22, "block_chance": 0.86, "stat_delta": 0.08, "gear_tier": GearTier.FINE_FORGED, "purse": 60, "fame": 28},
+	{"rank": "Primus Palus", "reaction_time": 0.21, "block_chance": 0.88, "stat_delta": 0.10, "gear_tier": GearTier.FINE_FORGED, "purse": 72, "fame": 34},
+	{"rank": "Capua Grandmaster", "reaction_time": 0.19, "block_chance": 0.90, "stat_delta": 0.12, "gear_tier": GearTier.MASTERWORK, "purse": 90, "fame": 42},
+]
+
+## Lanista arena bout ladder (all numeric tuning ASSUMED).
+const LANISTA_BOUT_LADDER := [
+	{"rank": "Rival Trainee", "reaction_time": 0.29, "block_chance": 0.76, "stat_delta": 0.00, "gear_tier": GearTier.STANDARD, "purse": 36, "fame": 24},
+	{"rank": "House Regular", "reaction_time": 0.27, "block_chance": 0.80, "stat_delta": 0.03, "gear_tier": GearTier.STANDARD, "purse": 44, "fame": 26},
+	{"rank": "Capua Veteran", "reaction_time": 0.25, "block_chance": 0.83, "stat_delta": 0.05, "gear_tier": GearTier.FINE_FORGED, "purse": 54, "fame": 30},
+	{"rank": "Rival Champion", "reaction_time": 0.23, "block_chance": 0.85, "stat_delta": 0.07, "gear_tier": GearTier.FINE_FORGED, "purse": 65, "fame": 34},
+	{"rank": "Campania Star", "reaction_time": 0.22, "block_chance": 0.88, "stat_delta": 0.09, "gear_tier": GearTier.FINE_FORGED, "purse": 78, "fame": 38},
+	{"rank": "Primus of Capua", "reaction_time": 0.20, "block_chance": 0.90, "stat_delta": 0.11, "gear_tier": GearTier.MASTERWORK, "purse": 95, "fame": 45},
+]
+
 var active := false
+var role: int = Role.SLAVE
 var player_kind: int = Fighter.GladiatorClass.MURMILLO
 var week := 1
 var bout_number := 1
@@ -90,9 +143,22 @@ var actions_left := ACTIONS_PER_WEEK
 
 var opponent_kind: int = Fighter.GladiatorClass.THRAEX
 var opponent_rank := "Novice"
-var status := "active"               ## "active", "dead", or "freed"
+var status := "active"               ## "active", "dead", "freed", "free_champion", "bankrupt"
 var last_log := ""
 var cause_of_death := ""
+
+# Phase 2: Free Gladiator contracts.
+var contracts: Array[Dictionary] = []
+var selected_contract_index := 0
+
+# Phase 2: Lanista ludus roster.
+var roster: Array[Dictionary] = []
+var selected_fighter_index := 0
+var lanista_wins := 0
+var lanista_milestone_reached := false
+
+## Optional path override for LegacyState persistence (handy for isolated tests).
+var legacy_path: String = LegacyState.SAVE_PATH
 
 ## Optional deterministic hook for tests (if >= 0.0, used instead of RNG for missio roll).
 var forced_missio_roll := -1.0
@@ -104,12 +170,42 @@ func _init() -> void:
 	_rng.randomize()
 
 
-## Starts a fresh slave career in Capua, 73 BC.
+static func role_name_of(r: int) -> String:
+	return str(ROLE_NAMES.get(r, "Slave"))
+
+
+func role_name() -> String:
+	return role_name_of(role)
+
+
+func stage_total_bouts() -> int:
+	if role == Role.FREE_GLADIATOR:
+		return FREE_TOTAL_BOUTS
+	if role == Role.LANISTA:
+		return LANISTA_MILESTONE_BOUTS
+	return TOTAL_BOUTS
+
+
+func train_cap_for_role() -> float:
+	return TRAIN_CAP if role == Role.SLAVE else FREE_TRAIN_CAP
+
+
+func max_gear_tier_for_role() -> int:
+	return GearTier.FINE_FORGED if role == Role.SLAVE else GearTier.MASTERWORK
+
+
+## Starts a fresh slave career in Capua, 73 BC (Phase 1 signature preserved).
 func start_new(kind: int, rng_seed: int = 0) -> void:
+	start_role(Role.SLAVE, kind, rng_seed)
+
+
+## Starts a fresh career in any role (Slave, Free Gladiator, or Lanista).
+func start_role(new_role: int, kind: int, rng_seed: int = 0) -> void:
 	if rng_seed != 0:
 		_rng.seed = rng_seed
 	else:
 		_rng.randomize()
+	role = clampi(new_role, Role.SLAVE, Role.LANISTA)
 	active = true
 	player_kind = kind
 	week = 1
@@ -117,24 +213,127 @@ func start_new(kind: int, rng_seed: int = 0) -> void:
 	wins = 0
 	losses = 0
 	missio_count = 0
-	fame = 0
-	denarii = START_DENARII
-	health = START_HEALTH
-	gear_tier = GearTier.WORN
-	gear_condition = 100.0
-	strength_bonus = START_STRENGTH_DELTA
-	endurance_bonus = START_ENDURANCE_DELTA
-	skill_bonus = START_SKILL_DELTA
 	actions_left = ACTIONS_PER_WEEK
 	status = "active"
 	cause_of_death = ""
 	forced_missio_roll = -1.0
+	contracts.clear()
+	selected_contract_index = 0
+	roster.clear()
+	selected_fighter_index = 0
+	lanista_wins = 0
+	lanista_milestone_reached = false
+
+	match role:
+		Role.SLAVE:
+			fame = 0
+			denarii = START_DENARII
+			health = START_HEALTH
+			gear_tier = GearTier.WORN
+			gear_condition = 100.0
+			strength_bonus = START_STRENGTH_DELTA
+			endurance_bonus = START_ENDURANCE_DELTA
+			skill_bonus = START_SKILL_DELTA
+			schedule_next_bout()
+			last_log = "Bought into the Capua ludus as a %s. Prepare for Bout 1." % Fighter.class_name_of(player_kind)
+		Role.FREE_GLADIATOR:
+			fame = FREE_START_FAME
+			denarii = FREE_START_DENARII
+			health = START_HEALTH
+			gear_tier = GearTier.STANDARD
+			gear_condition = 100.0
+			strength_bonus = 0.0
+			endurance_bonus = 0.0
+			skill_bonus = 0.0
+			generate_contracts()
+			last_log = "Signed on in Capua as a free %s. Choose a contract for Week 1." % Fighter.class_name_of(player_kind)
+		Role.LANISTA:
+			fame = LANISTA_START_FAME
+			denarii = LANISTA_START_DENARII
+			var first_f := _make_roster_fighter(_pick_unused_name(), kind, GearTier.STANDARD, 0.0, 0.0, 0.0)
+			var second_kind := _pick_recruit_kind(kind)
+			var second_f := _make_roster_fighter(
+				_pick_unused_name([first_f["name"]]),
+				second_kind,
+				GearTier.WORN,
+				START_STRENGTH_DELTA,
+				START_ENDURANCE_DELTA,
+				START_SKILL_DELTA
+			)
+			roster = [first_f, second_f]
+			selected_fighter_index = 0
+			_sync_from_selected_fighter()
+			schedule_next_bout()
+			last_log = "Founded your Capua ludus with %s and %s. Manage your roster and enter the arena." % [
+				str(first_f["name"]), str(second_f["name"])]
+
+
+## Seamless continuation after winning the Rudis (Slave Bout 6 -> Free Gladiator).
+func promote_to_free_gladiator() -> bool:
+	if role != Role.SLAVE or status != "freed":
+		return false
+	role = Role.FREE_GLADIATOR
+	active = true
+	status = "active"
+	week += 1
+	bout_number = 1
+	denarii += RUDIS_FREEDOM_BONUS
+	actions_left = ACTIONS_PER_WEEK
+	contracts.clear()
+	selected_contract_index = 0
+	generate_contracts()
+	last_log = "Freed with the Rudis (+%dd freedom purse)! Choose your first Free Gladiator contract." % RUDIS_FREEDOM_BONUS
+	save_to_disk()
+	return true
+
+
+## Seamless promotion after completing the Free Gladiator circuit (Free Gladiator -> Lanista).
+func promote_to_lanista() -> bool:
+	if role != Role.FREE_GLADIATOR or status != "free_champion":
+		return false
+	var champ_name := _pick_unused_name()
+	var champ := _make_roster_fighter(
+		champ_name, player_kind, gear_tier, strength_bonus, endurance_bonus, skill_bonus
+	)
+	champ["health"] = health
+	champ["gear_condition"] = gear_condition
+	champ["wins"] = wins
+	champ["losses"] = losses
+	var second_kind := _pick_recruit_kind(player_kind)
+	var rookie := _make_roster_fighter(
+		_pick_unused_name([champ_name]),
+		second_kind,
+		GearTier.WORN,
+		START_STRENGTH_DELTA,
+		START_ENDURANCE_DELTA,
+		START_SKILL_DELTA
+	)
+	role = Role.LANISTA
+	active = true
+	status = "active"
+	week += 1
+	bout_number = 1
+	lanista_wins = 0
+	lanista_milestone_reached = false
+	denarii += LANISTA_PROMOTION_BONUS
+	actions_left = ACTIONS_PER_WEEK
+	contracts.clear()
+	selected_contract_index = 0
+	roster = [champ, rookie]
+	selected_fighter_index = 0
+	_sync_from_selected_fighter()
 	schedule_next_bout()
-	last_log = "Bought into the Capua ludus as a %s. Prepare for Bout 1." % Fighter.class_name_of(player_kind)
+	last_log = "Founded your Capua ludus (+%dd capital)! %s leads your roster alongside rookie %s." % [
+		LANISTA_PROMOTION_BONUS, champ_name, str(rookie["name"])]
+	save_to_disk()
+	return true
 
 
 ## Schedules a realistic Roman opponent for the current bout_number.
 func schedule_next_bout() -> void:
+	if role == Role.FREE_GLADIATOR:
+		generate_contracts()
+		return
 	var allowed: Array = Fighter.allowed_opponents(player_kind)
 	if allowed.is_empty():
 		opponent_kind = player_kind
@@ -143,14 +342,92 @@ func schedule_next_bout() -> void:
 	opponent_rank = str(current_bout_spec()["rank"])
 
 
+## Generates 2 realistic bout contracts for the current Free Gladiator week.
+func generate_contracts() -> void:
+	contracts.clear()
+	var idx := clampi(bout_number - 1, 0, FREE_BOUT_LADDER.size() - 1)
+	var base: Dictionary = FREE_BOUT_LADDER[idx]
+	var allowed: Array = Fighter.allowed_opponents(player_kind)
+	var kind_std: int = player_kind if allowed.is_empty() else int(allowed[_rng.randi_range(0, allowed.size() - 1)])
+	var kind_high: int = kind_std
+	if allowed.size() > 1:
+		var alt: Array = []
+		for k in allowed:
+			if int(k) != kind_std:
+				alt.append(int(k))
+		if not alt.is_empty():
+			kind_high = int(alt[_rng.randi_range(0, alt.size() - 1)])
+
+	var std_contract := {
+		"tier": "standard",
+		"label": "Standard Contract",
+		"opponent_kind": kind_std,
+		"rank": str(base["rank"]),
+		"reaction_time": float(base["reaction_time"]),
+		"block_chance": float(base["block_chance"]),
+		"stat_delta": float(base["stat_delta"]),
+		"gear_tier": int(base["gear_tier"]),
+		"purse": int(base["purse"]),
+		"fame": int(base["fame"]),
+	}
+	var high_gear := mini(int(base["gear_tier"]) + 1, GearTier.MASTERWORK)
+	var high_contract := {
+		"tier": "high_stakes",
+		"label": "High-Stakes Contract",
+		"opponent_kind": kind_high,
+		"rank": "Elite " + str(base["rank"]),
+		"reaction_time": maxf(0.16, float(base["reaction_time"]) - 0.03),
+		"block_chance": minf(0.94, float(base["block_chance"]) + 0.04),
+		"stat_delta": float(base["stat_delta"]) + 0.04,
+		"gear_tier": high_gear,
+		"purse": int(round(float(base["purse"]) * 1.45)),
+		"fame": int(round(float(base["fame"]) * 1.50)),
+	}
+	contracts = [std_contract, high_contract]
+	selected_contract_index = 0
+	_apply_selected_contract()
+
+
+func select_contract(index: int) -> bool:
+	if role != Role.FREE_GLADIATOR or index < 0 or index >= contracts.size():
+		return false
+	selected_contract_index = index
+	_apply_selected_contract()
+	var c := current_contract()
+	last_log = "Selected %s: vs %s %s (%dd, +%d Fame)." % [
+		str(c["label"]), str(c["rank"]), Fighter.class_name_of(int(c["opponent_kind"])),
+		int(c["purse"]), int(c["fame"])]
+	return true
+
+
+func current_contract() -> Dictionary:
+	if contracts.is_empty():
+		return {}
+	var idx := clampi(selected_contract_index, 0, contracts.size() - 1)
+	return contracts[idx]
+
+
+func _apply_selected_contract() -> void:
+	var c := current_contract()
+	if c.is_empty():
+		return
+	opponent_kind = int(c["opponent_kind"])
+	opponent_rank = str(c["rank"])
+
+
 func current_bout_spec() -> Dictionary:
+	if role == Role.FREE_GLADIATOR and not contracts.is_empty():
+		return current_contract()
+	if role == Role.LANISTA:
+		var l_idx := clampi(bout_number - 1, 0, LANISTA_BOUT_LADDER.size() - 1)
+		return LANISTA_BOUT_LADDER[l_idx]
 	var idx := clampi(bout_number - 1, 0, BOUT_LADDER.size() - 1)
 	return BOUT_LADDER[idx]
 
 
 ## Combined Layer 2 weapon/armour/block multipliers from gear tier + condition (Job 18).
 static func gear_multipliers(tier: int, condition: float) -> Dictionary:
-	var safe_tier := clampi(tier, GearTier.WORN, GearTier.FINE_FORGED)
+	var safe_tier := clampi(tier, GearTier.WORN, GearTier.MASTERWORK)
 	var base: Dictionary = GEAR_TIER_STATS[safe_tier]
 	var weapon_mult := float(base["weapon_mult"])
 	var taken_mult := float(base["taken_mult"])
@@ -173,7 +450,26 @@ func gear_tier_name() -> String:
 	return str(GEAR_TIER_NAMES.get(gear_tier, "Worn"))
 
 
+func active_fighter_display_name() -> String:
+	if role == Role.LANISTA:
+		var f := selected_fighter()
+		if not f.is_empty():
+			return "%s (%s)" % [str(f["name"]), Fighter.class_name_of(int(f["kind"]))]
+	return Fighter.class_name_of(player_kind)
+
+
+func can_enter_arena() -> bool:
+	if not active:
+		return false
+	if role == Role.LANISTA:
+		var f := selected_fighter()
+		return not f.is_empty() and bool(f.get("alive", false))
+	return true
+
+
 func player_modifiers() -> Dictionary:
+	if role == Role.LANISTA:
+		_sync_from_selected_fighter()
 	return {
 		"strength_delta": strength_bonus,
 		"endurance_delta": endurance_bonus,
@@ -205,19 +501,181 @@ func opponent_ai_profile() -> Dictionary:
 
 
 # ---------------------------------------------------------------------------
-# Between-fight Ludus actions
+# Lanista Roster Management (Phase 2)
 # ---------------------------------------------------------------------------
 
-func can_train(stat: String) -> bool:
-	if not active or actions_left <= 0:
+func _make_roster_fighter(
+	f_name: String,
+	kind: int,
+	tier: int,
+	str_b: float,
+	end_b: float,
+	skl_b: float
+) -> Dictionary:
+	return {
+		"name": f_name,
+		"kind": kind,
+		"health": START_HEALTH,
+		"gear_tier": tier,
+		"gear_condition": 100.0,
+		"strength_bonus": str_b,
+		"endurance_bonus": end_b,
+		"skill_bonus": skl_b,
+		"wins": 0,
+		"losses": 0,
+		"alive": true,
+	}
+
+
+func _pick_unused_name(extra_used: Array = []) -> String:
+	var used: Array = extra_used.duplicate()
+	for f in roster:
+		used.append(str(f.get("name", "")))
+	var pool: Array = []
+	for n in ROSTER_NAMES:
+		if n not in used:
+			pool.append(n)
+	if pool.is_empty():
+		return "Gladiator %d" % (roster.size() + 1)
+	return str(pool[_rng.randi_range(0, pool.size() - 1)])
+
+
+func _pick_recruit_kind(avoid_kind: int = -1) -> int:
+	var pool: Array = []
+	for k in Fighter.CLASS_ORDER:
+		if int(k) != avoid_kind:
+			pool.append(int(k))
+	if pool.is_empty():
+		return int(Fighter.CLASS_ORDER[0])
+	return int(pool[_rng.randi_range(0, pool.size() - 1)])
+
+
+func living_roster_indices() -> Array[int]:
+	var out: Array[int] = []
+	for i in roster.size():
+		if bool(roster[i].get("alive", false)):
+			out.append(i)
+	return out
+
+
+func living_roster_count() -> int:
+	return living_roster_indices().size()
+
+
+func selected_fighter() -> Dictionary:
+	if role != Role.LANISTA or roster.is_empty():
+		return {}
+	if selected_fighter_index < 0 or selected_fighter_index >= roster.size():
+		return {}
+	return roster[selected_fighter_index]
+
+
+func _sync_from_selected_fighter() -> void:
+	var f := selected_fighter()
+	if f.is_empty():
+		return
+	player_kind = int(f["kind"])
+	health = float(f["health"])
+	gear_tier = int(f["gear_tier"])
+	gear_condition = float(f["gear_condition"])
+	strength_bonus = float(f["strength_bonus"])
+	endurance_bonus = float(f["endurance_bonus"])
+	skill_bonus = float(f["skill_bonus"])
+
+
+func _sync_to_selected_fighter() -> void:
+	if role != Role.LANISTA or selected_fighter_index < 0 or selected_fighter_index >= roster.size():
+		return
+	var f: Dictionary = roster[selected_fighter_index]
+	f["kind"] = player_kind
+	f["health"] = health
+	f["gear_tier"] = gear_tier
+	f["gear_condition"] = gear_condition
+	f["strength_bonus"] = strength_bonus
+	f["endurance_bonus"] = endurance_bonus
+	f["skill_bonus"] = skill_bonus
+	roster[selected_fighter_index] = f
+
+
+func select_fighter(index: int) -> bool:
+	if role != Role.LANISTA or index < 0 or index >= roster.size():
 		return false
+	if not bool(roster[index].get("alive", false)):
+		return false
+	selected_fighter_index = index
+	_sync_from_selected_fighter()
+	if not Fighter.is_realistic_pairing(player_kind, opponent_kind):
+		schedule_next_bout()
+	last_log = "Selected %s (%s) as active fighter." % [
+		str(roster[index]["name"]), Fighter.class_name_of(player_kind)]
+	return true
+
+
+func can_recruit() -> bool:
+	if not active or role != Role.LANISTA:
+		return false
+	if living_roster_count() >= LANISTA_MAX_ROSTER:
+		return false
+	if denarii < RECRUIT_COST:
+		return false
+	# Allow recruiting with 0 actions only in the emergency case of 0 living fighters.
+	return actions_left > 0 or living_roster_count() == 0
+
+
+func recruit_gladiator(preferred_kind: int = -1) -> Dictionary:
+	if not can_recruit():
+		return {"ok": false, "message": "Cannot recruit right now."}
+	if actions_left > 0:
+		actions_left -= 1
+	denarii -= RECRUIT_COST
+	var kind := preferred_kind if preferred_kind >= 0 else _pick_recruit_kind(player_kind)
+	var new_name := _pick_unused_name()
+	var rookie := _make_roster_fighter(
+		new_name, kind, GearTier.WORN,
+		START_STRENGTH_DELTA, START_ENDURANCE_DELTA, START_SKILL_DELTA
+	)
+	var placed_idx := -1
+	for i in roster.size():
+		if not bool(roster[i].get("alive", false)):
+			roster[i] = rookie
+			placed_idx = i
+			break
+	if placed_idx < 0:
+		roster.append(rookie)
+		placed_idx = roster.size() - 1
+	var cur := selected_fighter()
+	if cur.is_empty() or not bool(cur.get("alive", false)):
+		selected_fighter_index = placed_idx
+		_sync_from_selected_fighter()
+		if not Fighter.is_realistic_pairing(player_kind, opponent_kind):
+			schedule_next_bout()
+	last_log = "Recruited %s (%s) to your ludus (-%dd)." % [
+		new_name, Fighter.class_name_of(kind), RECRUIT_COST]
+	return {"ok": true, "message": last_log, "index": placed_idx}
+
+
+# ---------------------------------------------------------------------------
+# Between-fight Ludus actions (work for Slave, Free Gladiator & selected Lanista fighter)
+# ---------------------------------------------------------------------------
+
+func _has_living_active_fighter() -> bool:
+	if role != Role.LANISTA:
+		return true
+	var f := selected_fighter()
+	return not f.is_empty() and bool(f.get("alive", false))
+
+
+func can_train(stat: String) -> bool:
+	if not active or actions_left <= 0 or not _has_living_active_fighter():
+		return false
+	var cap := train_cap_for_role()
 	match stat:
 		"strength":
-			return strength_bonus < TRAIN_CAP - 0.0001
+			return strength_bonus < cap - 0.0001
 		"endurance":
-			return endurance_bonus < TRAIN_CAP - 0.0001
+			return endurance_bonus < cap - 0.0001
 		"skill":
-			return skill_bonus < TRAIN_CAP - 0.0001
+			return skill_bonus < cap - 0.0001
 		_:
 			return false
 
@@ -226,16 +684,18 @@ func train(stat: String) -> Dictionary:
 	if not can_train(stat):
 		return {"ok": false, "message": "Cannot train %s right now." % stat}
 	actions_left -= 1
+	var cap := train_cap_for_role()
 	match stat:
 		"strength":
-			strength_bonus = minf(TRAIN_CAP, strength_bonus + TRAIN_STEP)
+			strength_bonus = minf(cap, strength_bonus + TRAIN_STEP)
 			last_log = "Drilled at the palus. Strength is now %+d%%." % int(round(strength_bonus * 100.0))
 		"endurance":
-			endurance_bonus = minf(TRAIN_CAP, endurance_bonus + TRAIN_STEP)
+			endurance_bonus = minf(cap, endurance_bonus + TRAIN_STEP)
 			last_log = "Ran conditioning laps. Endurance is now %+d%%." % int(round(endurance_bonus * 100.0))
 		"skill":
-			skill_bonus = minf(TRAIN_CAP, skill_bonus + TRAIN_STEP)
+			skill_bonus = minf(cap, skill_bonus + TRAIN_STEP)
 			last_log = "Sparred with the doctores. Skill is now %+d%%." % int(round(skill_bonus * 100.0))
+	_sync_to_selected_fighter()
 	return {"ok": true, "message": last_log}
 
 
@@ -244,7 +704,7 @@ func will_use_medicus() -> bool:
 
 
 func can_rest_or_heal() -> bool:
-	return active and actions_left > 0 and health < START_HEALTH - 0.01
+	return active and actions_left > 0 and _has_living_active_fighter() and health < START_HEALTH - 0.01
 
 
 func rest_or_heal() -> Dictionary:
@@ -261,11 +721,12 @@ func rest_or_heal() -> Dictionary:
 		health = minf(START_HEALTH, health + REST_FREE_HEAL)
 		last_log = "Rested in the cells. Recovered +%d HP (now %d / 100)." % [
 			int(round(health - before)), int(round(health))]
+	_sync_to_selected_fighter()
 	return {"ok": true, "message": last_log}
 
 
 func can_repair_gear() -> bool:
-	return active and actions_left > 0 and gear_condition < 99.9 and denarii >= REPAIR_COST
+	return active and actions_left > 0 and _has_living_active_fighter() and gear_condition < 99.9 and denarii >= REPAIR_COST
 
 
 func repair_gear() -> Dictionary:
@@ -274,29 +735,27 @@ func repair_gear() -> Dictionary:
 	actions_left -= 1
 	denarii -= REPAIR_COST
 	gear_condition = 100.0
-	last_log = "Armourer mended your %s gear to 100%% (-%dd)." % [gear_tier_name(), REPAIR_COST]
+	_sync_to_selected_fighter()
+	last_log = "Armourer mended %s gear to 100%% (-%dd)." % [gear_tier_name(), REPAIR_COST]
 	return {"ok": true, "message": last_log}
 
 
 func next_upgrade_cost() -> int:
-	if gear_tier == GearTier.WORN:
-		return int(UPGRADE_COSTS[GearTier.STANDARD])
-	if gear_tier == GearTier.STANDARD:
-		return int(UPGRADE_COSTS[GearTier.FINE_FORGED])
-	return -1
+	if gear_tier >= max_gear_tier_for_role():
+		return -1
+	var next_tier := gear_tier + 1
+	return int(UPGRADE_COSTS.get(next_tier, -1))
 
 
 func next_upgrade_name() -> String:
-	if gear_tier == GearTier.WORN:
-		return str(GEAR_TIER_NAMES[GearTier.STANDARD])
-	if gear_tier == GearTier.STANDARD:
-		return str(GEAR_TIER_NAMES[GearTier.FINE_FORGED])
-	return "Max"
+	if gear_tier >= max_gear_tier_for_role():
+		return "Max"
+	return str(GEAR_TIER_NAMES.get(gear_tier + 1, "Max"))
 
 
 func can_upgrade_gear() -> bool:
 	var cost := next_upgrade_cost()
-	return active and actions_left > 0 and cost > 0 and denarii >= cost
+	return active and actions_left > 0 and _has_living_active_fighter() and cost > 0 and denarii >= cost
 
 
 func upgrade_gear() -> Dictionary:
@@ -307,19 +766,22 @@ func upgrade_gear() -> Dictionary:
 	denarii -= cost
 	gear_tier += 1
 	gear_condition = 100.0
+	_sync_to_selected_fighter()
 	last_log = "Forged %s gear (-%dd). Condition 100%%." % [gear_tier_name(), cost]
 	return {"ok": true, "message": last_log}
 
 
 # ---------------------------------------------------------------------------
-# Bout outcome, missio / permadeath, and earning the Rudis
+# Bout outcome, missio / permadeath, Rudis & Legacy unlocks
 # ---------------------------------------------------------------------------
 
 ## Chance of receiving missio (being spared after defeat).
-## Grounded in historical crowd mercy for famous fighters; ASSUMED curve.
+## Famous Free Gladiators receive higher crowd mercy; ASSUMED curve.
 func missio_survival_chance() -> float:
-	var chance := 0.45 + float(fame) * 0.0045 - float(bout_number - 1) * 0.05
-	return clampf(chance, 0.20, 0.80)
+	var base := 0.45 + float(fame) * 0.0045 - float(bout_number - 1) * 0.05
+	if role == Role.FREE_GLADIATOR:
+		base += 0.08  # ASSUMED: famous free fighters draw stronger crowd mercy.
+	return clampf(base, 0.20, 0.85 if role == Role.FREE_GLADIATOR else 0.80)
 
 
 func record_bout_result(player_won: bool, remaining_health: float) -> Dictionary:
@@ -339,13 +801,38 @@ func record_bout_result(player_won: bool, remaining_health: float) -> Dictionary
 		fame += fame_gain
 		health = clampf(remaining_health, MIN_SURVIVAL_HP, START_HEALTH)
 
-		if bout_number >= TOTAL_BOUTS:
-			status = "freed"
-			active = false
-			last_log = "Defeated %s and earned the Rudis — a free gladiator!" % opp_name
-			clear_save()
+		# Update Legacy best_fame on every victory.
+		var leg := LegacyState.load_or_default(legacy_path)
+		leg.record_fame(fame)
+
+		if role == Role.SLAVE:
+			if bout_number >= TOTAL_BOUTS:
+				status = "freed"
+				active = false
+				var newly_unlocked := leg.record_rudis_earned(fame)
+				leg.save_to_disk(legacy_path)
+				last_log = "Defeated %s and earned the Rudis — a free gladiator!" % opp_name
+				clear_save()
+				return {
+					"outcome": "freed",
+					"opponent_name": opp_name,
+					"purse": purse,
+					"fame_gain": fame_gain,
+					"clean_win": clean,
+					"gear_wear": int(round(wear)),
+					"remaining_hp": int(round(health)),
+					"unlocked_role": Role.FREE_GLADIATOR,
+					"newly_unlocked": newly_unlocked,
+				}
+			leg.save_to_disk(legacy_path)
+			week += 1
+			bout_number += 1
+			actions_left = ACTIONS_PER_WEEK
+			schedule_next_bout()
+			last_log = "Defeated %s! Earned %dd and +%d Fame." % [opp_name, purse, fame_gain]
+			save_to_disk()
 			return {
-				"outcome": "freed",
+				"outcome": "win",
 				"opponent_name": opp_name,
 				"purse": purse,
 				"fame_gain": fame_gain,
@@ -354,11 +841,68 @@ func record_bout_result(player_won: bool, remaining_health: float) -> Dictionary
 				"remaining_hp": int(round(health)),
 			}
 
+		if role == Role.FREE_GLADIATOR:
+			if bout_number >= FREE_TOTAL_BOUTS:
+				status = "free_champion"
+				active = false
+				var newly_lanista := leg.record_free_gladiator_completed(fame)
+				leg.save_to_disk(legacy_path)
+				last_log = "Conquered %s and completed the Capua Free Gladiator circuit — Lanista unlocked!" % opp_name
+				clear_save()
+				return {
+					"outcome": "free_champion",
+					"opponent_name": opp_name,
+					"purse": purse,
+					"fame_gain": fame_gain,
+					"clean_win": clean,
+					"gear_wear": int(round(wear)),
+					"remaining_hp": int(round(health)),
+					"unlocked_role": Role.LANISTA,
+					"newly_unlocked": newly_lanista,
+				}
+			leg.save_to_disk(legacy_path)
+			week += 1
+			bout_number += 1
+			actions_left = ACTIONS_PER_WEEK
+			generate_contracts()
+			last_log = "Defeated %s! Earned %dd and +%d Fame." % [opp_name, purse, fame_gain]
+			save_to_disk()
+			return {
+				"outcome": "win",
+				"opponent_name": opp_name,
+				"purse": purse,
+				"fame_gain": fame_gain,
+				"clean_win": clean,
+				"gear_wear": int(round(wear)),
+				"remaining_hp": int(round(health)),
+			}
+
+		# Role.LANISTA victory
+		lanista_wins += 1
+		if selected_fighter_index >= 0 and selected_fighter_index < roster.size():
+			roster[selected_fighter_index]["wins"] = int(roster[selected_fighter_index]["wins"]) + 1
+		_sync_to_selected_fighter()
+		leg.save_to_disk(legacy_path)
 		week += 1
-		bout_number += 1
+		bout_number = mini(bout_number + 1, LANISTA_BOUT_LADDER.size())
 		actions_left = ACTIONS_PER_WEEK
 		schedule_next_bout()
-		last_log = "Defeated %s! Earned %dd and +%d Fame." % [opp_name, purse, fame_gain]
+		if not lanista_milestone_reached and lanista_wins >= LANISTA_MILESTONE_BOUTS and fame >= LANISTA_MILESTONE_FAME:
+			lanista_milestone_reached = true
+			last_log = "Master of Capua! Your ludus has won %d bouts and reached %d Fame." % [lanista_wins, fame]
+			save_to_disk()
+			return {
+				"outcome": "lanista_milestone",
+				"opponent_name": opp_name,
+				"purse": purse,
+				"fame_gain": fame_gain,
+				"clean_win": clean,
+				"gear_wear": int(round(wear)),
+				"remaining_hp": int(round(health)),
+				"fighter_name": active_fighter_display_name(),
+			}
+		last_log = "%s defeated %s! House earned %dd and +%d Fame." % [
+			active_fighter_display_name(), opp_name, purse, fame_gain]
 		save_to_disk()
 		return {
 			"outcome": "win",
@@ -368,16 +912,20 @@ func record_bout_result(player_won: bool, remaining_health: float) -> Dictionary
 			"clean_win": clean,
 			"gear_wear": int(round(wear)),
 			"remaining_hp": int(round(health)),
+			"fighter_name": active_fighter_display_name(),
 		}
 
 	# Defeat: roll for missio vs. permadeath.
 	losses += 1
+	if role == Role.LANISTA and selected_fighter_index >= 0 and selected_fighter_index < roster.size():
+		roster[selected_fighter_index]["losses"] = int(roster[selected_fighter_index]["losses"]) + 1
 	var chance := missio_survival_chance()
 	var roll := forced_missio_roll if forced_missio_roll >= 0.0 else _rng.randf()
 	if roll < chance:
 		missio_count += 1
 		health = MISSIO_RECOVERY_HP
 		fame += MISSIO_CONSOLATION_FAME
+		_sync_to_selected_fighter()
 		week += 1
 		actions_left = ACTIONS_PER_WEEK
 		schedule_next_bout()
@@ -390,11 +938,58 @@ func record_bout_result(player_won: bool, remaining_health: float) -> Dictionary
 			"fame_gain": MISSIO_CONSOLATION_FAME,
 			"gear_wear": int(round(wear)),
 			"remaining_hp": int(round(health)),
+			"fighter_name": active_fighter_display_name(),
 		}
 
+	# Permadeath for the fighter!
+	health = 0.0
+	if role == Role.LANISTA:
+		var fallen_name := active_fighter_display_name()
+		if selected_fighter_index >= 0 and selected_fighter_index < roster.size():
+			roster[selected_fighter_index]["alive"] = false
+			roster[selected_fighter_index]["health"] = 0.0
+			roster[selected_fighter_index]["gear_condition"] = gear_condition
+		var living := living_roster_indices()
+		if not living.is_empty() or denarii >= RECRUIT_COST:
+			if not living.is_empty():
+				selected_fighter_index = living[0]
+				_sync_from_selected_fighter()
+			week += 1
+			actions_left = ACTIONS_PER_WEEK
+			schedule_next_bout()
+			cause_of_death = "%s was slain by a %s (Week %d)" % [fallen_name, opp_name, week - 1]
+			last_log = "%s fell in the sand. Your ludus endures." % fallen_name
+			save_to_disk()
+			return {
+				"outcome": "fighter_dead",
+				"opponent_name": opp_name,
+				"fighter_name": fallen_name,
+				"missio_chance": chance,
+				"cause_of_death": cause_of_death,
+				"gear_wear": int(round(wear)),
+				"remaining_hp": 0,
+				"living_count": living.size(),
+			}
+		# Bankruptcy: 0 living fighters and cannot afford a recruit.
+		status = "bankrupt"
+		active = false
+		cause_of_death = "%s fell to %s; with %dd left, your Capua ludus closed its doors." % [
+			fallen_name, opp_name, denarii]
+		last_log = cause_of_death
+		clear_save()
+		return {
+			"outcome": "bankrupt",
+			"opponent_name": opp_name,
+			"fighter_name": fallen_name,
+			"missio_chance": chance,
+			"cause_of_death": cause_of_death,
+			"gear_wear": int(round(wear)),
+			"remaining_hp": 0,
+		}
+
+	# Slave or Free Gladiator permadeath (Legacy unlocks remain intact!).
 	status = "dead"
 	active = false
-	health = 0.0
 	cause_of_death = "Slain in Capua by a %s (Bout %d, Week %d)" % [opp_name, bout_number, week]
 	last_log = cause_of_death
 	clear_save()
@@ -409,14 +1004,17 @@ func record_bout_result(player_won: bool, remaining_health: float) -> Dictionary
 
 
 # ---------------------------------------------------------------------------
-# Optional persistence (fails gracefully on web if storage is unavailable)
+# Persistence (user://career.cfg; fails gracefully if storage is unavailable)
 # ---------------------------------------------------------------------------
 
 func save_to_disk(path: String = SAVE_PATH) -> bool:
 	if not active:
 		return false
+	if role == Role.LANISTA:
+		_sync_to_selected_fighter()
 	var cfg := ConfigFile.new()
 	cfg.set_value("career", "active", active)
+	cfg.set_value("career", "role", role)
 	cfg.set_value("career", "player_kind", player_kind)
 	cfg.set_value("career", "week", week)
 	cfg.set_value("career", "bout_number", bout_number)
@@ -435,6 +1033,12 @@ func save_to_disk(path: String = SAVE_PATH) -> bool:
 	cfg.set_value("career", "opponent_kind", opponent_kind)
 	cfg.set_value("career", "opponent_rank", opponent_rank)
 	cfg.set_value("career", "last_log", last_log)
+	cfg.set_value("career", "selected_contract_index", selected_contract_index)
+	cfg.set_value("career", "contracts", contracts)
+	cfg.set_value("career", "roster", roster)
+	cfg.set_value("career", "selected_fighter_index", selected_fighter_index)
+	cfg.set_value("career", "lanista_wins", lanista_wins)
+	cfg.set_value("career", "lanista_milestone_reached", lanista_milestone_reached)
 	return cfg.save(path) == OK
 
 
@@ -446,20 +1050,23 @@ func load_from_disk(path: String = SAVE_PATH) -> bool:
 		return false
 	active = true
 	status = "active"
+	role = clampi(int(cfg.get_value("career", "role", Role.SLAVE)), Role.SLAVE, Role.LANISTA)
 	player_kind = int(cfg.get_value("career", "player_kind", Fighter.GladiatorClass.MURMILLO))
 	week = int(cfg.get_value("career", "week", 1))
-	bout_number = clampi(int(cfg.get_value("career", "bout_number", 1)), 1, TOTAL_BOUTS)
+	var max_bouts := stage_total_bouts()
+	bout_number = clampi(int(cfg.get_value("career", "bout_number", 1)), 1, max_bouts)
 	wins = int(cfg.get_value("career", "wins", 0))
 	losses = int(cfg.get_value("career", "losses", 0))
 	missio_count = int(cfg.get_value("career", "missio_count", 0))
 	fame = int(cfg.get_value("career", "fame", 0))
 	denarii = int(cfg.get_value("career", "denarii", START_DENARII))
 	health = clampf(float(cfg.get_value("career", "health", START_HEALTH)), 1.0, START_HEALTH)
-	gear_tier = clampi(int(cfg.get_value("career", "gear_tier", GearTier.WORN)), GearTier.WORN, GearTier.FINE_FORGED)
+	gear_tier = clampi(int(cfg.get_value("career", "gear_tier", GearTier.WORN)), GearTier.WORN, GearTier.MASTERWORK)
 	gear_condition = clampf(float(cfg.get_value("career", "gear_condition", 100.0)), 0.0, 100.0)
-	strength_bonus = clampf(float(cfg.get_value("career", "strength_bonus", START_STRENGTH_DELTA)), -0.20, TRAIN_CAP)
-	endurance_bonus = clampf(float(cfg.get_value("career", "endurance_bonus", START_ENDURANCE_DELTA)), -0.20, TRAIN_CAP)
-	skill_bonus = clampf(float(cfg.get_value("career", "skill_bonus", START_SKILL_DELTA)), -0.20, TRAIN_CAP)
+	var cap := train_cap_for_role()
+	strength_bonus = clampf(float(cfg.get_value("career", "strength_bonus", START_STRENGTH_DELTA)), -0.20, cap)
+	endurance_bonus = clampf(float(cfg.get_value("career", "endurance_bonus", START_ENDURANCE_DELTA)), -0.20, cap)
+	skill_bonus = clampf(float(cfg.get_value("career", "skill_bonus", START_SKILL_DELTA)), -0.20, cap)
 	actions_left = clampi(int(cfg.get_value("career", "actions_left", ACTIONS_PER_WEEK)), 0, ACTIONS_PER_WEEK)
 	opponent_kind = int(cfg.get_value("career", "opponent_kind", Fighter.allowed_opponents(player_kind)[0]))
 	if not Fighter.is_realistic_pairing(player_kind, opponent_kind):
@@ -467,6 +1074,31 @@ func load_from_disk(path: String = SAVE_PATH) -> bool:
 	opponent_rank = str(cfg.get_value("career", "opponent_rank", current_bout_spec()["rank"]))
 	last_log = str(cfg.get_value("career", "last_log", "Returned to the Capua ludus."))
 	cause_of_death = ""
+
+	contracts.clear()
+	var raw_contracts = cfg.get_value("career", "contracts", [])
+	if raw_contracts is Array:
+		for item in raw_contracts:
+			if item is Dictionary:
+				contracts.append(item)
+	selected_contract_index = clampi(int(cfg.get_value("career", "selected_contract_index", 0)), 0, maxi(0, contracts.size() - 1))
+	if role == Role.FREE_GLADIATOR:
+		if contracts.is_empty():
+			generate_contracts()
+		else:
+			_apply_selected_contract()
+
+	roster.clear()
+	var raw_roster = cfg.get_value("career", "roster", [])
+	if raw_roster is Array:
+		for item in raw_roster:
+			if item is Dictionary:
+				roster.append(item)
+	selected_fighter_index = clampi(int(cfg.get_value("career", "selected_fighter_index", 0)), 0, maxi(0, roster.size() - 1))
+	lanista_wins = maxi(0, int(cfg.get_value("career", "lanista_wins", 0)))
+	lanista_milestone_reached = bool(cfg.get_value("career", "lanista_milestone_reached", false))
+	if role == Role.LANISTA and not roster.is_empty():
+		_sync_from_selected_fighter()
 	return true
 
 
