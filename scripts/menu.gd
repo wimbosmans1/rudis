@@ -6,6 +6,8 @@ signal start_pressed
 signal restart_pressed
 ## who is "player" or "opponent". kind is Fighter.GladiatorClass.
 signal type_chosen(who: String, kind: int)
+## Violence setting (job 6). level is BloodFx.Level.
+signal violence_chosen(level: int)
 
 var _title_screen: Control
 var _result_screen: Control
@@ -15,6 +17,8 @@ var _restart_button: Button
 var _player_kind := Fighter.GladiatorClass.MURMILLO
 var _opponent_kind := Fighter.GladiatorClass.THRAEX
 var _type_buttons: Array[Button] = []
+var _violence_level := BloodFx.Level.FAMILY_FRIENDLY
+var _violence_buttons: Array[Button] = []
 
 
 func _ready() -> void:
@@ -62,6 +66,56 @@ func get_player_kind() -> int:
 
 func get_opponent_kind() -> int:
 	return _opponent_kind
+
+
+## Called by main so the buttons show the active (saved) setting.
+func set_violence_level(level: int) -> void:
+	_violence_level = level
+	_refresh_violence_buttons()
+
+
+func get_violence_level() -> int:
+	return _violence_level
+
+
+func _make_violence_row() -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 8)
+	var label := _make_label("Violence", 24, Color.WHITE)
+	label.custom_minimum_size = Vector2(120, 0)
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(label)
+	for level in [BloodFx.Level.FAMILY_FRIENDLY, BloodFx.Level.LIGHT, BloodFx.Level.REALISTIC]:
+		var button := _make_button(BloodFx.LEVEL_NAMES[level])
+		button.custom_minimum_size = Vector2(210, 46)
+		button.add_theme_font_size_override("font_size", 22)
+		button.set_meta("violence", level)
+		# Solid dark backing so the choices read clearly over the fighters.
+		for state in ["normal", "hover", "pressed", "focus"]:
+			var box := StyleBoxFlat.new()
+			box.bg_color = Color(0.10, 0.07, 0.06, 0.88)
+			box.border_color = Color(0.55, 0.42, 0.25, 0.9)
+			box.set_border_width_all(2)
+			box.set_corner_radius_all(4)
+			button.add_theme_stylebox_override(state, box)
+		button.pressed.connect(_on_violence_button.bind(level))
+		_violence_buttons.append(button)
+		row.add_child(button)
+	_refresh_violence_buttons()
+	return row
+
+
+func _on_violence_button(level: int) -> void:
+	_violence_level = level
+	_refresh_violence_buttons()
+	violence_chosen.emit(level)
+
+
+func _refresh_violence_buttons() -> void:
+	for button in _violence_buttons:
+		var selected := int(button.get_meta("violence")) == _violence_level
+		button.modulate = Color(1.0, 0.86, 0.4) if selected else Color(0.75, 0.75, 0.78)
 
 
 func _make_type_row(caption: String, who: String) -> HBoxContainer:
@@ -126,6 +180,8 @@ func _refresh_type_buttons() -> void:
 func _build_title_screen() -> Control:
 	var screen := _make_screen()
 	var column := _make_column(screen)
+	# Tighter gaps so the violence row still fits in 720 px (job 6).
+	column.add_theme_constant_override("separation", 8)
 	column.add_child(_make_label("RUDIS", 140, Color(0.95, 0.8, 0.4)))
 	var logo := RudisLogo.new()
 	logo.custom_minimum_size = Vector2(360, 40)
@@ -133,6 +189,7 @@ func _build_title_screen() -> Control:
 	column.add_child(_make_label("From Slave to Legend", 30, Color.WHITE))
 	column.add_child(_make_type_row("You", "player"))
 	column.add_child(_make_type_row("Opponent", "opponent"))
+	column.add_child(_make_violence_row())
 	_start_button = _make_button("Start")
 	_start_button.pressed.connect(func() -> void: start_pressed.emit())
 	column.add_child(_start_button)
@@ -149,6 +206,7 @@ func _build_result_screen() -> Control:
 	column.add_child(_result_label)
 	column.add_child(_make_type_row("You", "player"))
 	column.add_child(_make_type_row("Opponent", "opponent"))
+	column.add_child(_make_violence_row())
 	_restart_button = _make_button("Restart")
 	_restart_button.pressed.connect(func() -> void: restart_pressed.emit())
 	column.add_child(_restart_button)

@@ -18,6 +18,7 @@ signal round_finished(player_won: bool)
 @onready var hud: CanvasLayer = $HUD
 @onready var touch_controls: CanvasLayer = $TouchControls
 @onready var menu: CanvasLayer = $Menu
+@onready var blood_fx: BloodFx = $BloodFx
 @onready var sfx: Node = $Sfx
 
 ## Colour around the arena on phones (behind the touch buttons).
@@ -33,6 +34,7 @@ func _ready() -> void:
 	for fighter in [player, opponent]:
 		fighter.position.y = Arena.FLOOR_Y
 		fighter.died.connect(_on_fighter_died)
+		fighter.clean_weapon_hit.connect(_on_clean_weapon_hit)
 	player_controller.fighter = player
 	ai_controller.fighter = opponent
 	ai_controller.target = player
@@ -43,6 +45,8 @@ func _ready() -> void:
 	menu.start_pressed.connect(_on_start_button)
 	menu.restart_pressed.connect(_on_start_button)
 	menu.type_chosen.connect(_on_type_chosen)
+	menu.violence_chosen.connect(_on_violence_chosen)
+	menu.set_violence_level(blood_fx.level)
 	_apply_chosen_types()
 
 	# On phones the screen is used edge to edge: the arena plus big buttons
@@ -114,7 +118,18 @@ func _on_type_chosen(_who: String, _kind: int) -> void:
 	_reset_fighters()
 
 
+## Violence setting (job 6): visual only.
+func _on_violence_chosen(level: int) -> void:
+	blood_fx.set_level(level)
+	menu.set_violence_level(blood_fx.level)
+
+
+func _on_clean_weapon_hit(impact: Vector2, away: float, damage: float, finishing: bool) -> void:
+	blood_fx.on_weapon_hit(impact, away, damage, finishing)
+
+
 func _reset_fighters() -> void:
+	blood_fx.clear_all()
 	player.reset(PLAYER_START_X, 1)
 	opponent.reset(OPPONENT_START_X, -1)
 

@@ -18,6 +18,9 @@ signal died(fighter: Fighter)
 signal attack_started(kind: AttackKind)
 ## Sent when a blow reaches this fighter. result is "hit" or "blocked".
 signal got_hit(result: String)
+## A clean, unblocked weapon hit landed on this fighter (job 6, visual only).
+## impact is in this fighter's parent space; away is the direction away from the attacker.
+signal clean_weapon_hit(impact: Vector2, away: float, damage: float, finishing: bool)
 
 ## The gladiator types in this prototype: the six well-attested foot fighters.
 enum GladiatorClass { MURMILLO, RETIARIUS, SECUTOR, THRAEX, HOPLOMACHUS, PROVOCATOR }
@@ -1136,7 +1139,9 @@ func receive_signature_strike(attacker: Fighter, damage: float, is_around_shield
 	_flash = FLASH_TIME
 	_knockback = _knockback_with_extra_px(280.0, _spear_pushback_px(attacker, false, true), push_direction, attacker)
 	got_hit.emit("hit")
-	_take_damage(damage * _armour_scale(AttackKind.HIGH, is_thrust))
+	var dealt_sig := damage * _armour_scale(AttackKind.HIGH, is_thrust)
+	_take_damage(dealt_sig)
+	_report_weapon_hit(push_direction, _spark_position, dealt_sig)
 	if not is_dead():
 		_hurt_duration = HURT_TIME
 		_enter_state(State.HURT)
@@ -1387,7 +1392,9 @@ func receive_hit(attacker: Fighter, damage: float, kind: AttackKind) -> String:
 	_knockback = _knockback_with_extra_px(280.0, _spear_pushback_px(attacker, false, false), push_direction, attacker)
 	got_hit.emit("hit")
 	var is_thrust := attacker.attack_style(attacker._current_attack) == AttackStyle.THRUST
-	_take_damage(damage * _armour_scale(kind, is_thrust))
+	var dealt := damage * _armour_scale(kind, is_thrust)
+	_take_damage(dealt)
+	_report_weapon_hit(push_direction, _spark_position, dealt)
 	if not is_dead():
 		_hurt_duration = HURT_TIME
 		_enter_state(State.HURT)
@@ -1484,6 +1491,13 @@ func _enter_state(new_state: State) -> void:
 	if new_state != State.IDLE and new_state != State.WALK:
 		_stepping = false
 		_pace = 0.0
+
+
+## Visual-only notice for the violence setting. Local spark position is
+## mirrored by facing (scale.x), so convert it to parent space here.
+func _report_weapon_hit(away: float, local_spark: Vector2, dealt: float) -> void:
+	var impact := position + Vector2(local_spark.x * float(facing), local_spark.y)
+	clean_weapon_hit.emit(impact, away if away != 0.0 else -float(facing), dealt, is_dead())
 
 
 func _take_damage(amount: float) -> void:
