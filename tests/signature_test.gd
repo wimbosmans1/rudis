@@ -91,7 +91,20 @@ func _run() -> void:
 	p.try_signature()
 	await _wait(40)
 	dmg = o.max_health - o.health
-	_check(absf(dmg - 11.8) < 0.01, "low block does not stop the shield charge (damage %.1f)" % dmg)
+	# The retiarius has one PARRY that meets both heights now, so the low-block
+	# height rule is checked on a heavy scutum defender (secutor).
+	_check(dmg < 11.8, "retiarius single PARRY stops the shield charge even at low stored height (damage %.1f)" % dmg)
+	await _setup(90.0, false)
+	o.apply_class(Fighter.GladiatorClass.SECUTOR)
+	o.reset(700.0, -1)
+	await _wait(2)
+	o.wants_block = true
+	o.block_height = Fighter.AttackKind.LOW
+	await _wait(2)
+	p.try_signature()
+	await _wait(40)
+	dmg = o.max_health - o.health
+	_check(dmg > 6.5, "secutor low block does not stop the shield charge (damage %.1f)" % dmg)
 
 	# Charge from too far away misses
 	await _setup(330.0, false)
@@ -138,8 +151,11 @@ func _run() -> void:
 	_check(p.try_attack(Fighter.AttackKind.LOW), "after the tangle the player can attack again")
 	await _wait(80)
 
-	# Rolling away avoids the net
+	# Rolling away avoids the net (thraex: the murmillo can no longer roll)
 	await _setup(200.0, false)
+	p.apply_class(Fighter.GladiatorClass.THRAEX)
+	p.reset(540.0, 1)
+	await _wait(2)
 	o.try_signature()
 	var rolled := false
 	for i in 90:

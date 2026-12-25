@@ -116,8 +116,8 @@ func _run() -> void:
 	var on_ret := await _swing(G.MURMILLO, G.RETIARIUS, 90.0, H, NONE)
 	_check(absf(on_ret - 14.0 * 0.98 * 1.18) < 0.01, "unarmoured high hit on the retiarius takes 118 %% (%.2f)" % on_ret)
 	var roll_ret := await _roll(G.RETIARIUS)
-	var roll_mur := await _roll(G.MURMILLO)
-	_check(roll_ret > roll_mur * 1.25, "retiarius roll goes further (%.0f vs %.0f px)" % [roll_ret, roll_mur])
+	var roll_hop := await _roll(G.HOPLOMACHUS)  # murmillo can no longer roll; compare with another light type
+	_check(roll_ret > roll_hop * 1.25, "retiarius roll goes further (%.0f vs hoplomachus %.0f px)" % [roll_ret, roll_hop])
 	var back_ret := await _walk(G.RETIARIUS, -1.0, 60)
 	var back_mur := await _walk(G.MURMILLO, -1.0, 60)
 	_check(back_ret > back_mur * 1.4, "retiarius backs away faster (%.0f vs %.0f px in 1 s)" % [back_ret, back_mur])

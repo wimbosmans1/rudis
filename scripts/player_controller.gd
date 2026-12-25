@@ -98,6 +98,12 @@ func _physics_process(delta: float) -> void:
 		_buffer_timer = BUFFER_TIME
 		_chord_action = ""
 
+	# The dedicated signature button (touch) or key U. It cancels any chord.
+	if Input.is_action_just_pressed("signature"):
+		_buffered_action = "signature"
+		_buffer_timer = BUFFER_TIME
+		_chord_action = ""
+
 	# HIGH and LOW. While blocking, they only change the block height.
 	# A single HIGH or LOW is buffered at once, exactly as before. If the other
 	# one is pressed within CHORD_TIME while the first is still held, the two

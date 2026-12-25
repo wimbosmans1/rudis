@@ -46,6 +46,10 @@ func _decide() -> void:
 	var doc: Dictionary = Fighter.style_doctrine(fighter.gladiator_class)
 	var block_chance: float = float(doc["block_chance"])
 	var dodge_chance: float = float(doc["dodge_chance"])
+	# Heavy scutum types cannot roll: their dodge share goes to blocking instead.
+	if not fighter.can_roll():
+		block_chance = minf(1.0, block_chance + dodge_chance)
+		dodge_chance = 0.0
 	var aggression: float = float(doc["aggression"])
 	var sig_chance: float = float(doc["signature_chance"])
 	var pref_min: float = float(doc["preferred_min_dist"])
@@ -114,7 +118,15 @@ func _decide() -> void:
 
 	# 2d. Backed against the arena wall: roll past the opponent to make room.
 	if _backed_to_wall(toward) and distance <= fighter.reach + 40.0:
-		if fighter.try_dodge(toward):
+		if fighter.can_roll():
+			if fighter.try_dodge(toward):
+				return
+		else:
+			# Heavy scutum types cannot roll past: they raise the guard instead.
+			_block_timer = _rng.randf_range(0.35, 0.6)
+			fighter.wants_block = true
+			fighter.block_height = _pick_block_height()
+			fighter.move_input = 0.0
 			return
 
 	# 3. Close enough: attack, kite to preferred range, or press in.

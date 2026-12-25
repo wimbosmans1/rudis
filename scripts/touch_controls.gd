@@ -98,6 +98,8 @@ var force_touch := false
 var buttons := {}
 ## The area of the screen the arena is drawn in (set by update_layout()).
 var arena_rect := Rect2(Vector2.ZERO, ARENA_SIZE)
+## The player's fighter, for the signature cooldown shading (set by configure_for_fighter).
+var _fighter: Node = null
 
 
 func _ready() -> void:
@@ -107,6 +109,19 @@ func _ready() -> void:
 	for info in ACTION_BUTTONS:
 		_add_button(info["action"], info["text"])
 	visible = false  # main.gd shows the buttons during a fight
+
+
+func _process(_delta: float) -> void:
+	if _fighter == null or not is_instance_valid(_fighter):
+		return
+	var cooling: bool = float(_fighter.signature_cooldown_left()) > 0.0
+	for slot in buttons:
+		var button: TouchScreenButton = buttons[slot]
+		var face: ButtonFace = button.get_child(0)
+		var want: bool = cooling and button.action == "signature"
+		if face.cooling != want:
+			face.cooling = want
+			face.queue_redraw()
 
 
 ## True on phones / tablets, false on a normal PC.
@@ -288,6 +303,45 @@ func set_attack_labels(high_label: String, low_label: String) -> void:
 	_set_button_text("attack_low", low_label)
 
 
+## Tailors the same 5 right-hand slots to the player's gladiator type.
+## Heavy scutum types: BLOCK HIGH | attack, BLOCK LOW | attack, wide SIGNATURE.
+## Light / nimble types: PARRY or BLOCK | attack, SIGNATURE | attack, wide ROLL.
+## The slots keep their place names ("block_high", "block_low", "dodge") as
+## keys in buttons; only the action each slot presses and its label change.
+func configure_for_fighter(fighter: Node) -> void:
+	_fighter = fighter
+	var split: bool = fighter.uses_split_block()
+	_set_slot("block_high", "block_high", "BLOCK\nHIGH" if split else str(fighter.defense_label()))
+	_set_slot("attack_high", "attack_high", str(fighter.attack_label(0)))
+	if split:
+		_set_slot("block_low", "block_low", "BLOCK\nLOW")
+		_set_slot("dodge", "signature", str(fighter.signature_label()))
+	else:
+		_set_slot("block_low", "signature", str(fighter.signature_label()))
+		_set_slot("dodge", "dodge", "ROLL")
+	_set_slot("attack_low", "attack_low", str(fighter.attack_label(1)))
+
+
+## The input action a right-hand slot currently presses.
+func slot_action(slot: String) -> String:
+	if not buttons.has(slot):
+		return ""
+	return buttons[slot].action
+
+
+## The label shown on a right-hand slot.
+func slot_text(slot: String) -> String:
+	return attack_button_text(slot)
+
+
+func _set_slot(slot: String, action: String, label: String) -> void:
+	if not buttons.has(slot):
+		return
+	var button: TouchScreenButton = buttons[slot]
+	button.action = action
+	_set_button_text(slot, label)
+
+
 func attack_button_text(action: String) -> String:
 	if not buttons.has(action):
 		return ""
@@ -337,6 +391,7 @@ class ButtonFace extends Node2D:
 	var arrow := 0  # -1 = arrow left, 1 = arrow right, 0 = text
 	var button_size := Vector2(100, 100)
 	var is_pressed := false
+	var cooling := false  # signature button while the signature is cooling down
 
 	func set_pressed(on: bool) -> void:
 		is_pressed = on
@@ -347,10 +402,15 @@ class ButtonFace extends Node2D:
 		var box := StyleBoxFlat.new()
 		box.bg_color = PRESSED_COLOR if is_pressed else IDLE_COLOR
 		box.border_color = BORDER_COLOR
+		if cooling and not is_pressed:
+			box.bg_color = Color(1, 1, 1, 0.06)
+			box.border_color = Color(1, 1, 1, 0.25)
 		box.set_border_width_all(maxi(2, int(button_size.y * 0.03)))
 		box.set_corner_radius_all(int(minf(button_size.x, button_size.y) * 0.22))
 		draw_style_box(box, Rect2(-button_size / 2.0, button_size))
 		var ink := Color(1, 1, 1, 0.95)
+		if cooling:
+			ink = Color(1, 1, 1, 0.4)
 		if arrow != 0:
 			var r := minf(button_size.x, button_size.y) * 0.26
 			draw_colored_polygon(PackedVector2Array([

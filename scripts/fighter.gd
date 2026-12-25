@@ -751,6 +751,59 @@ func signature_kind() -> Signature:
 	return CLASS_SIGNATURE[gladiator_class]
 
 
+## Per-type controls (per-type 5-button layout).
+## Rooted in Layer 2 equipment: the heavy scutum types (shield_action shields:
+## Murmillo, Secutor, Provocator) carry a tall, heavy shield plus armour, so a
+## roll is unrealistic for them. Light / nimble types keep the roll.
+func uses_heavy_scutum() -> bool:
+	var shield: Dictionary = SHIELDS[LOADOUTS[gladiator_class]["shield"]]
+	return bool(shield.get("shield_action", false))
+
+
+## False for the heavy scutum types, true for Retiarius, Thraex, Hoplomachus.
+func can_roll() -> bool:
+	return not uses_heavy_scutum()
+
+
+## True: separate BLOCK HIGH / BLOCK LOW. False: one PARRY / BLOCK button.
+func uses_split_block() -> bool:
+	return uses_heavy_scutum()
+
+
+## Name of this type's signature move on its touch button.
+func signature_label() -> String:
+	match gladiator_class:
+		GladiatorClass.RETIARIUS:
+			return "NET"
+		GladiatorClass.SECUTOR:
+			return "PURSUIT"
+		GladiatorClass.THRAEX:
+			return "CURVED CUT"
+		GladiatorClass.HOPLOMACHUS:
+			return "SPEAR THRUST"
+		GladiatorClass.PROVOCATOR:
+			return "SHIELD BASH"
+		_:
+			return "CHARGE"
+
+
+## Name of the single defense button of a light / nimble type.
+func defense_label() -> String:
+	if gladiator_class == GladiatorClass.RETIARIUS:
+		return "PARRY"
+	return "BLOCK"
+
+
+## Does a raised guard meet an incoming blow of this height?
+## Heavy scutum types must match the height (BLOCK HIGH vs BLOCK LOW).
+## Light / nimble types have one defense button, so their guard meets both
+## heights, using their real block_strength_for(kind).
+func _guard_meets(kind: AttackKind) -> bool:
+	if not uses_split_block():
+		return true
+	return block_height == kind
+
+
 func reset(start_x: float, start_facing: int) -> void:
 	health = max_health
 	stamina = max_stamina
@@ -912,7 +965,7 @@ func change_attack_to_signature() -> bool:
 		return false
 	if _signature_cooldown > 0.0:
 		return false
-	var paid: float = action_cost(ATTACKS[_current_attack]["stamina"])
+	var paid: float = float(attack_timing(_current_attack)["stamina"])
 	var extra := maxf(action_cost(SIGNATURE_COST) - paid, 0.0)
 	if stamina < extra:
 		return false
@@ -924,6 +977,8 @@ func change_attack_to_signature() -> bool:
 
 
 func try_dodge(direction: float) -> bool:
+	if not can_roll():
+		return false
 	if not _can_act() or stamina < action_cost(DODGE_COST):
 		return false
 	_spend_stamina(action_cost(DODGE_COST))
@@ -1149,7 +1204,7 @@ func receive_signature_strike(attacker: Fighter, damage: float, is_around_shield
 	var hit_from_front := signf(attacker.position.x - position.x) == float(facing)
 	_spark_position = Vector2(22.0, -125.0)
 	_spark_time = 0.15
-	if state == State.BLOCK and hit_from_front and block_height == AttackKind.HIGH:
+	if state == State.BLOCK and hit_from_front and _guard_meets(AttackKind.HIGH):
 		var eff_block := _effective_block_strength(AttackKind.HIGH)
 		var taken := damage * (1.0 - eff_block) * taken_scale
 		if is_around_shield:
@@ -1192,7 +1247,7 @@ func receive_bash(attacker: Fighter, damage: float) -> String:
 	var hit_from_front := signf(attacker.position.x - position.x) == float(facing)
 	_spark_position = Vector2(30.0, -105.0)
 	_spark_time = 0.15
-	if state == State.BLOCK and hit_from_front and block_height == AttackKind.HIGH:
+	if state == State.BLOCK and hit_from_front and _guard_meets(AttackKind.HIGH):
 		var eff_block := _effective_block_strength(AttackKind.HIGH)
 		_take_damage(damage * (1.0 - eff_block) * taken_scale)
 		_spend_stamina(action_cost(BLOCK_STAMINA_COST))
@@ -1230,7 +1285,7 @@ func receive_charge(attacker: Fighter, damage: float) -> String:
 	var hit_from_front := signf(attacker.position.x - position.x) == float(facing)
 	_spark_position = Vector2(30.0, -105.0)
 	_spark_time = 0.15
-	if state == State.BLOCK and hit_from_front and block_height == AttackKind.HIGH:
+	if state == State.BLOCK and hit_from_front and _guard_meets(AttackKind.HIGH):
 		var eff_block := _effective_block_strength(AttackKind.HIGH)
 		_take_damage(damage * (1.0 - eff_block) * taken_scale)
 		_spend_stamina(action_cost(BLOCK_STAMINA_COST))
@@ -1398,7 +1453,7 @@ func receive_hit(attacker: Fighter, damage: float, kind: AttackKind) -> String:
 	_spark_position = Vector2(22.0, spark_height)
 	_spark_time = 0.15
 
-	var right_height := block_height == kind
+	var right_height := _guard_meets(kind)
 	if state == State.BLOCK and hit_from_front and right_height:
 		var eff_block := _effective_block_strength(kind)
 		var taken := damage * (1.0 - eff_block) * taken_scale

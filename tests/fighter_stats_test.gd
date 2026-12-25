@@ -190,6 +190,7 @@ func _run() -> void:
 	await _wait(60)
 	built = p.step_pace()
 	p.move_input = 0.0
+	p.apply_class(G.RETIARIUS)  # heavy scutum types can no longer roll; check the roll on a light type
 	p.try_dodge(-1.0)
 	await _wait(1)
 	_check(built > 0.5 and p.step_pace() == 0.0, "rolling resets the build-up (%.2f -> %.2f)" % [built, p.step_pace()])
