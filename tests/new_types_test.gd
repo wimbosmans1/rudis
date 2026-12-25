@@ -112,7 +112,8 @@ func _run() -> void:
 		_check(p.signature_kind() == want_sig[kind], "%s has its own signature move" % names[kind])
 		var stam := p.stamina
 		_check(p.try_signature(), "%s can start its signature move" % names[kind])
-		_check(absf((stam - p.stamina) - 16.0) < 0.01, "%s signature costs 16 stamina" % names[kind])
+		# Job 15: skill and gear change the cost; base cost is still 16.
+		_check(absf((stam - p.stamina) - p.action_cost(16.0)) < 0.01 and is_equal_approx(Fighter.SIGNATURE_COST, 16.0), "%s signature costs the skill/gear-adjusted 16 stamina (%.1f)" % [names[kind], stam - p.stamina])
 		var flew := await _net_seen(p, 70)
 		_check(not flew and not o.is_tangled(), "%s signature does not throw a net" % names[kind])
 		_check(p.signature_cooldown_left() > 2.5, "%s signature has the 4 s cooldown (%.1f s left)" % [names[kind], p.signature_cooldown_left()])

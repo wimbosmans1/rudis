@@ -86,6 +86,12 @@ enum AttackKind { HIGH, LOW }
 ## How quickly this fighter speeds up, as a multiplier (1.0 = average).
 ## Higher = reaches top pace in fewer steps. ASSUMED per type.
 @export var acceleration := 1.0
+## Endurance (conditioning), 1.0 = baseline. Sets the stamina pool and how
+## fast stamina comes back, and offsets the tiring effect of heavy gear.
+@export var endurance := 1.0
+## Skill (technique), 1.0 = baseline. Lowers the stamina cost of combat
+## actions, shortens recovery after attacks, and blocks a little better.
+@export var skill := 1.0
 
 # ---------------------------------------------------------------------------
 # Game rules (the same for every fighter)
@@ -168,6 +174,18 @@ const STEP_BUILD_RATE := 0.5
 ## Leg drive compared with the reference fighter, bounded so no type is absurd.
 const MIN_DRIVE := 0.5
 const MAX_DRIVE := 2.0
+
+# Endurance and skill (job 15, added at Wim's request "Include skill and
+# endurance"). One shared formula for every type; all numbers ASSUMED.
+const BASE_STAMINA := 100.0          ## Stamina pool at endurance 1.0.
+## Below endurance 1.0 the pool shrinks by this part of the shortfall, so the
+## secutor (endurance 0.7) keeps the 80 stamina from job 17. Above 1.0 the
+## pool stays at the base: the murmillo's endurance shows as faster refill.
+const STAMINA_POOL_LOSS := 2.0 / 3.0
+const REFERENCE_GEAR_KG := 12.1      ## Gear of the murmillo, the reference fighter.
+## Extra stamina cost per kg of gear above the reference, divided by endurance.
+## Lighter gear than the reference makes actions a little cheaper.
+const GEAR_FATIGUE_PER_KG := 0.015
 const FLASH_TIME := 0.12          ## Length of the white "hit flash".
 
 # Signature moves (job 5). HIGH and LOW pressed together starts the fighter's
@@ -316,8 +334,8 @@ const CLASS_STATS := {
 	# Murmillo: strength and endurance, tower shield. Strongest block, recovers
 	# stamina faster.
 	GladiatorClass.MURMILLO: {
+		"max_health": 100.0,
 		"weapon_mass_kg": 1.4, "weapon_length_m": 0.725,
-		"max_health": 100.0, "max_stamina": 100.0, "stamina_regen": 1.3,
 		"move_speed": 200.0, "reach": 115.0, "block_strength": 0.92,
 		"block_low": 0.88, "damage_scale": 1.0, "taken_scale": 1.0,
 		"high_taken_scale": 1.0, "low_taken_scale": 1.0,
@@ -325,13 +343,14 @@ const CLASS_STATS := {
 		"around_shield": 0.0, "close_gap": 0.0, "close_scale": 1.0,
 		"body_mass_kg": 80.0, "gear_mass_kg": 12.1, "strength": 1.20,
 		"speed": 200.0, "acceleration": 1.00,
+		"endurance": 1.30, "skill": 1.00,
 	},
 	# Retiarius: speed and agility, keeps his distance, trident "not a strong
 	# weapon", no helmet or shield. Fast, long roll, quick back-steps, weak
 	# hits, takes more damage, weakest block.
 	GladiatorClass.RETIARIUS: {
+		"max_health": 85.0,
 		"weapon_mass_kg": 1.9, "weapon_length_m": 1.31,
-		"max_health": 85.0, "max_stamina": 100.0, "stamina_regen": 1.0,
 		"move_speed": 280.0, "reach": 150.0, "block_strength": 0.45,
 		"block_low": 0.45, "damage_scale": 0.75, "taken_scale": 1.25,
 		"high_taken_scale": 1.0, "low_taken_scale": 1.0,
@@ -339,12 +358,13 @@ const CLASS_STATS := {
 		"around_shield": 0.0, "close_gap": 0.0, "close_scale": 1.0,
 		"body_mass_kg": 80.0, "gear_mass_kg": 4.1, "strength": 0.85,
 		"speed": 280.0, "acceleration": 1.30,
+		"endurance": 1.00, "skill": 1.10,
 	},
 	# Secutor: the pursuer, armed like the murmillo, tires in his closed helmet.
 	# Long forward steps, and less stamina that refills slower.
 	GladiatorClass.SECUTOR: {
+		"max_health": 100.0,
 		"weapon_mass_kg": 1.4, "weapon_length_m": 0.725,
-		"max_health": 100.0, "max_stamina": 80.0, "stamina_regen": 0.7,
 		"move_speed": 205.0, "reach": 115.0, "block_strength": 0.85,
 		"block_low": 0.85, "damage_scale": 1.0, "taken_scale": 1.0,
 		"high_taken_scale": 1.0, "low_taken_scale": 1.0,
@@ -352,12 +372,13 @@ const CLASS_STATS := {
 		"around_shield": 0.0, "close_gap": 0.0, "close_scale": 1.0,
 		"body_mass_kg": 80.0, "gear_mass_kg": 12.1, "strength": 1.10,
 		"speed": 205.0, "acceleration": 0.90,
+		"endurance": 0.70, "skill": 0.95,
 	},
 	# Thraex: the curved sica reaches round a shield; small shield, so a weak
 	# high block; two tall greaves, so armoured legs (low hits hurt less).
 	GladiatorClass.THRAEX: {
+		"max_health": 95.0,
 		"weapon_mass_kg": 0.9, "weapon_length_m": 0.34,
-		"max_health": 95.0, "max_stamina": 100.0, "stamina_regen": 1.0,
 		"move_speed": 235.0, "reach": 100.0, "block_strength": 0.55,
 		"block_low": 0.85, "damage_scale": 1.0, "taken_scale": 1.0,
 		"high_taken_scale": 1.0, "low_taken_scale": 0.6,
@@ -365,12 +386,13 @@ const CLASS_STATS := {
 		"around_shield": AROUND_SHIELD_PART, "close_gap": 0.0, "close_scale": 1.0,
 		"body_mass_kg": 80.0, "gear_mass_kg": 15.6, "strength": 1.10,
 		"speed": 235.0, "acceleration": 1.00,
+		"endurance": 1.00, "skill": 1.10,
 	},
 	# Hoplomachus: long spear, heaviest gear, two tall greaves. Longest reach,
 	# but up close the spear is clumsy. Armoured legs like the thraex.
 	GladiatorClass.HOPLOMACHUS: {
+		"max_health": 95.0,
 		"weapon_mass_kg": 1.6, "weapon_length_m": 2.0,
-		"max_health": 95.0, "max_stamina": 100.0, "stamina_regen": 1.0,
 		"move_speed": 185.0, "reach": 185.0, "block_strength": 0.65,
 		"block_low": 0.8, "damage_scale": 1.0, "taken_scale": 1.0,
 		"high_taken_scale": 1.0, "low_taken_scale": 0.6,
@@ -378,12 +400,13 @@ const CLASS_STATS := {
 		"around_shield": 0.0, "close_gap": SPEAR_CLOSE_GAP, "close_scale": SPEAR_CLOSE_SCALE,
 		"body_mass_kg": 80.0, "gear_mass_kg": 16.9, "strength": 1.10,
 		"speed": 185.0, "acceleration": 0.80,
+		"endurance": 0.95, "skill": 1.00,
 	},
 	# Provocator: the only type with a breastplate, which covers the chest.
 	# High blows that land hurt him less. Balanced otherwise.
 	GladiatorClass.PROVOCATOR: {
+		"max_health": 95.0,
 		"weapon_mass_kg": 1.4, "weapon_length_m": 0.725,
-		"max_health": 95.0, "max_stamina": 100.0, "stamina_regen": 1.0,
 		"move_speed": 230.0, "reach": 115.0, "block_strength": 0.8,
 		"block_low": 0.8, "damage_scale": 1.0, "taken_scale": 1.0,
 		"high_taken_scale": 0.6, "low_taken_scale": 1.0,
@@ -391,6 +414,7 @@ const CLASS_STATS := {
 		"around_shield": 0.0, "close_gap": 0.0, "close_scale": 1.0,
 		"body_mass_kg": 80.0, "gear_mass_kg": 12.1, "strength": 1.00,
 		"speed": 230.0, "acceleration": 1.00,
+		"endurance": 1.00, "skill": 1.00,
 	},
 }
 
@@ -426,8 +450,11 @@ func apply_class(kind: GladiatorClass) -> void:
 	move_speed = stats["move_speed"]
 	reach = stats["reach"]
 	block_strength = stats["block_strength"]
-	max_stamina = stats["max_stamina"]
-	stamina_regen_scale = stats["stamina_regen"]
+	endurance = stats["endurance"]
+	skill = stats["skill"]
+	# Stamina pool and refill come from endurance (job 15), not per-type overrides.
+	max_stamina = BASE_STAMINA * (1.0 - maxf(0.0, 1.0 - endurance) * STAMINA_POOL_LOSS)
+	stamina_regen_scale = endurance
 	block_strength_low = stats["block_low"]
 	damage_scale = stats["damage_scale"]
 	taken_scale = stats["taken_scale"]
@@ -503,6 +530,9 @@ func attack_timing(kind: AttackKind) -> Dictionary:
 		data["strike"] = _swing_time(LOW_STRIKE)
 		data["recovery"] = _swing_time(LOW_RETURN)
 	data["windup"] = data["pullback"] + data["strike"]
+	# Skill: a practised fighter brings the weapon back to guard sooner.
+	data["recovery"] = data["recovery"] / skill
+	data["stamina"] = action_cost(data["stamina"])
 	return data
 
 
@@ -527,9 +557,9 @@ func try_attack(kind: AttackKind) -> bool:
 func try_signature() -> bool:
 	if not _can_act() or is_tangled():
 		return false
-	if _signature_cooldown > 0.0 or stamina < SIGNATURE_COST:
+	if _signature_cooldown > 0.0 or stamina < action_cost(SIGNATURE_COST):
 		return false
-	_spend_stamina(SIGNATURE_COST)
+	_spend_stamina(action_cost(SIGNATURE_COST))
 	_signature_cooldown = SIGNATURE_COOLDOWN
 	_special_connected = false
 	_enter_state(State.SPECIAL)
@@ -546,8 +576,9 @@ func change_attack_to_signature() -> bool:
 		return false
 	if _signature_cooldown > 0.0:
 		return false
-	var paid: float = ATTACKS[_current_attack]["stamina"]
-	var extra := SIGNATURE_COST - paid
+	# Pay up to the signature cost in total, with the same cost factor for both.
+	var paid: float = action_cost(ATTACKS[_current_attack]["stamina"])
+	var extra := maxf(action_cost(SIGNATURE_COST) - paid, 0.0)
 	if stamina < extra:
 		return false
 	_spend_stamina(extra)
@@ -560,9 +591,9 @@ func change_attack_to_signature() -> bool:
 ## Starts a dodge roll. direction: -1 = left, 1 = right, 0 = roll backwards.
 ## Returns true if the roll started.
 func try_dodge(direction: float) -> bool:
-	if not _can_act() or stamina < DODGE_COST:
+	if not _can_act() or stamina < action_cost(DODGE_COST):
 		return false
-	_spend_stamina(DODGE_COST)
+	_spend_stamina(action_cost(DODGE_COST))
 	_dodge_direction = signf(direction) if direction != 0.0 else -float(facing)
 	_dodge_scale_now = dodge_scale
 	_enter_state(State.DODGE)
@@ -720,7 +751,7 @@ func _advance_step(delta: float) -> void:
 		# hold back the refill. Otherwise a tired fighter stuck at the wall
 		# could never recover. At 0 stamina stepping still works, 40 % slower.
 		if absf(position.x - _step_start_x) > 0.5:
-			_spend_stamina(STEP_STAMINA_COST)
+			_spend_stamina(STEP_STAMINA_COST * gear_fatigue())
 		# A finished step in the same direction builds up pace for the next one.
 		_pace += _build_rate() * (1.0 - _pace)
 
@@ -762,13 +793,13 @@ func _update_signature(delta: float) -> void:
 				position.x += facing * CHARGE_SPEED * delta
 				if not _special_connected:
 					_try_charge_hit()
-			if _state_time >= rush_end + CHARGE_RECOVERY:
+			if _state_time >= rush_end + CHARGE_RECOVERY / skill:
 				_enter_state(State.IDLE)
 		Signature.NET:
 			if _state_time >= NET_WINDUP and not _special_connected:
 				_special_connected = true
 				_throw_net()
-			if _state_time >= NET_WINDUP + NET_RECOVERY:
+			if _state_time >= NET_WINDUP + NET_RECOVERY / skill:
 				_enter_state(State.IDLE)
 		Signature.CURVED_CUT:
 			_update_strike_signature(CUT_WINDUP, CUT_ACTIVE, CUT_RECOVERY,
@@ -782,7 +813,7 @@ func _update_signature(delta: float) -> void:
 				position.x += facing * BASH_SPEED * delta
 				if not _special_connected:
 					_try_bash_hit()
-			if _state_time >= step_end + BASH_RECOVERY:
+			if _state_time >= step_end + BASH_RECOVERY / skill:
 				_enter_state(State.IDLE)
 
 
@@ -802,7 +833,7 @@ func _update_strike_signature(windup: float, active: float, recovery: float,
 			if in_front and distance_to_fighter(opponent) <= strike_reach:
 				_special_connected = true
 				opponent.receive_signature_strike(self, damage * damage_multiplier, around_shield)
-	if _state_time >= windup + active + recovery:
+	if _state_time >= windup + active + recovery / skill:
 		_enter_state(State.IDLE)
 
 
@@ -822,7 +853,7 @@ func receive_signature_strike(attacker: Fighter, damage: float, around_shield: b
 		if around_shield:
 			taken = maxf(taken, damage * CUT_BLOCKED_PART * taken_scale)
 		_take_damage(taken)
-		_spend_stamina(BLOCK_STAMINA_COST)
+		_spend_stamina(action_cost(BLOCK_STAMINA_COST))
 		_spark_was_blocked = true
 		_knockback = push_direction * 160.0 * _knockback_taken(attacker)
 		if is_exhausted() and not is_dead():
@@ -863,7 +894,7 @@ func receive_bash(attacker: Fighter, damage: float) -> String:
 	if state == State.BLOCK and hit_from_front and block_height == AttackKind.HIGH:
 		var strength := block_strength * (0.5 if is_exhausted() else 1.0)
 		_take_damage(damage * (1.0 - strength) * taken_scale)
-		_spend_stamina(BLOCK_STAMINA_COST)
+		_spend_stamina(action_cost(BLOCK_STAMINA_COST))
 		_spark_was_blocked = true
 		_knockback = push_direction * 120.0 * _knockback_taken(attacker)
 		if is_exhausted() and not is_dead():
@@ -905,7 +936,7 @@ func receive_charge(attacker: Fighter, damage: float) -> String:
 	if state == State.BLOCK and hit_from_front and block_height == AttackKind.HIGH:
 		var strength := block_strength * (0.5 if is_exhausted() else 1.0)
 		_take_damage(damage * (1.0 - strength) * taken_scale)
-		_spend_stamina(BLOCK_STAMINA_COST)
+		_spend_stamina(action_cost(BLOCK_STAMINA_COST))
 		_spark_was_blocked = true
 		_knockback = push_direction * 160.0 * _knockback_taken(attacker)
 		if is_exhausted() and not is_dead():
@@ -1015,7 +1046,7 @@ func receive_hit(attacker: Fighter, damage: float, kind: AttackKind) -> String:
 		if kind == AttackKind.HIGH and attacker.around_shield > 0.0:
 			taken = maxf(taken, damage * attacker.around_shield * taken_scale)
 		_take_damage(taken)
-		_spend_stamina(BLOCK_STAMINA_COST)
+		_spend_stamina(action_cost(BLOCK_STAMINA_COST))
 		_spark_was_blocked = true
 		_knockback = push_direction * 160.0 * _knockback_taken(attacker)
 		if is_exhausted() and not is_dead():
@@ -1072,9 +1103,27 @@ func _knockback_taken(attacker: Fighter) -> float:
 	return push * REFERENCE_TOTAL_MASS_KG / total_mass_kg()
 
 
+## How much heavier (or lighter) gear than the reference tires this fighter.
+## 1.0 for the murmillo. Heavy gear raises it, high endurance lowers the extra.
+func gear_fatigue() -> float:
+	var extra := GEAR_FATIGUE_PER_KG * (gear_mass_kg - REFERENCE_GEAR_KG)
+	if extra > 0.0:
+		extra /= endurance
+	return maxf(1.0 + extra, 0.5)
+
+
+## Stamina cost of a combat action (attack, block, roll, signature move):
+## gear fatigue, lowered by skill.
+func action_cost(base: float) -> float:
+	return base * gear_fatigue() / skill
+
+
 ## Block strength at a given height (block_strength is the high block).
 func block_strength_for(kind: AttackKind) -> float:
-	return block_strength_low if kind == AttackKind.LOW else block_strength
+	var base := block_strength_low if kind == AttackKind.LOW else block_strength
+	# Skill: the part that gets through a block shrinks with skill. The type's
+	# own block stays the base, so a weak block stays weak.
+	return clampf(1.0 - (1.0 - base) / skill, 0.0, 1.0)
 
 
 ## Armour multiplier for a blow that was not blocked, by height.

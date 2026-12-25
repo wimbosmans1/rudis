@@ -101,7 +101,8 @@ func _run() -> void:
 	await _setup(200.0, false)
 	stam = o.stamina
 	_check(o.try_signature(), "retiarius can start the net throw")
-	_check(absf((stam - o.stamina) - 16.0) < 0.01, "net throw costs 16 stamina (%.1f)" % (stam - o.stamina))
+	# Job 15: skill and light gear change the cost; base cost is still 16.
+	_check(absf((stam - o.stamina) - o.action_cost(16.0)) < 0.01 and is_equal_approx(Fighter.SIGNATURE_COST, 16.0), "net throw costs the skill/gear-adjusted 16 stamina (%.1f, expected %.1f)" % [stam - o.stamina, o.action_cost(16.0)])
 	var flew := false
 	for i in 60:
 		await _wait(1)

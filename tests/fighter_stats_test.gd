@@ -68,7 +68,20 @@ func _knock(attacker: int, defender: int) -> float:
 	await _wait(90)
 	return o.position.x - x0
 
+## Thraex high attack against a murmillo holding a high block: damage taken.
+func _swing_thr() -> float:
+	await _setup(Fighter.GladiatorClass.THRAEX, Fighter.GladiatorClass.MURMILLO, 90.0)
+	var p: Fighter = _main.player
+	var o: Fighter = _main.opponent
+	o.wants_block = true
+	o.block_height = Fighter.AttackKind.HIGH
+	await _wait(2)
+	p.try_attack(Fighter.AttackKind.HIGH)
+	await _wait(90)
+	return o.max_health - o.health
+
 func _run() -> void:
+	var H := Fighter.AttackKind.HIGH
 	await _wait(2)
 	var G := Fighter.GladiatorClass
 
@@ -233,6 +246,92 @@ func _run() -> void:
 		ai_peak = maxf(ai_peak, o.step_pace())
 	_main.ai_controller.enabled = false
 	_check(ai_peak > 0.5, "computer opponent builds up step pace while closing in (peak %.2f)" % ai_peak)
+
+	# ---- Endurance: stamina pool and refill ----
+	var pools := {}
+	var refills := {}
+	var all_set := true
+	for k in Fighter.CLASS_ORDER:
+		p.apply_class(k)
+		pools[k] = p.max_stamina
+		refills[k] = p.stamina_regen_scale
+		if p.endurance < 0.5 or p.endurance > 1.5 or p.skill < 0.5 or p.skill > 1.5:
+			all_set = false
+		print("   %s: endurance %.2f, skill %.2f, stamina pool %.1f, refill x%.2f, gear fatigue x%.3f, high attack cost %.2f" % [
+			Fighter.class_name_of(k), p.endurance, p.skill, p.max_stamina, p.stamina_regen_scale, p.gear_fatigue(), p.attack_timing(H)["stamina"]])
+	_check(all_set, "endurance and skill are set for all six types")
+	_check(is_equal_approx(pools[G.SECUTOR], 80.0) and is_equal_approx(refills[G.SECUTOR], 0.7),
+		"secutor low endurance: pool %.0f, refill x%.2f (job 17 values kept)" % [pools[G.SECUTOR], refills[G.SECUTOR]])
+	_check(is_equal_approx(pools[G.MURMILLO], 100.0) and is_equal_approx(refills[G.MURMILLO], 1.3),
+		"murmillo high endurance: pool %.0f, refill x%.2f (job 17 values kept)" % [pools[G.MURMILLO], refills[G.MURMILLO]])
+	_check(pools[G.HOPLOMACHUS] < 100.0 and pools[G.HOPLOMACHUS] > pools[G.SECUTOR],
+		"hoplomachus, heaviest gear, has a slightly smaller pool (%.1f)" % pools[G.HOPLOMACHUS])
+	await _setup(G.MURMILLO, G.SECUTOR, 400.0)
+	p = _main.player
+	var o2: Fighter = _main.opponent
+	p.stamina = 30.0
+	o2.stamina = 30.0
+	await _wait(60)
+	_check(p.stamina > o2.stamina + 5.0, "high endurance refills faster (murmillo %.1f vs secutor %.1f after 1 s)" % [p.stamina, o2.stamina])
+
+	# ---- Endurance: heavy-gear fatigue ----
+	await _setup(G.MURMILLO, G.MURMILLO, 400.0)
+	p = _main.player
+	var fat0 := p.gear_fatigue()
+	p.gear_mass_kg += 6.0
+	var fat_heavy := p.gear_fatigue()
+	p.endurance = 1.6
+	var fat_heavy_fit := p.gear_fatigue()
+	p.apply_class(G.MURMILLO)
+	p.gear_mass_kg -= 6.0
+	var fat_light := p.gear_fatigue()
+	p.apply_class(G.MURMILLO)
+	_check(is_equal_approx(fat0, 1.0) and fat_heavy > fat0 and fat_light < fat0,
+		"gear fatigue: murmillo x%.3f, +6 kg gear x%.3f, -6 kg gear x%.3f" % [fat0, fat_heavy, fat_light])
+	_check(fat_heavy_fit < fat_heavy and fat_heavy_fit > fat0,
+		"higher endurance offsets heavy gear (x%.3f vs x%.3f)" % [fat_heavy_fit, fat_heavy])
+	p.apply_class(G.HOPLOMACHUS)
+	var hop_step := p.gear_fatigue()
+	p.apply_class(G.RETIARIUS)
+	_check(hop_step > 1.0 and p.gear_fatigue() < 1.0, "heavy hoplomachus steps cost more (x%.3f), light retiarius less (x%.3f)" % [hop_step, p.gear_fatigue()])
+
+	# ---- Skill: action stamina cost ----
+	await _setup(G.PROVOCATOR, G.MURMILLO, 400.0)
+	p = _main.player
+	var c0 := p.action_cost(Fighter.SIGNATURE_COST)
+	p.skill = 1.25
+	var c1 := p.action_cost(Fighter.SIGNATURE_COST)
+	_check(c1 < c0, "higher skill lowers action stamina cost (%.2f vs %.2f)" % [c1, c0])
+	p.apply_class(G.RETIARIUS)
+	var ret_sig := p.action_cost(Fighter.SIGNATURE_COST)
+	p.apply_class(G.MURMILLO)
+	var mur_sig := p.action_cost(Fighter.SIGNATURE_COST)
+	_check(ret_sig < mur_sig and is_equal_approx(mur_sig, 16.0), "skilled, light retiarius pays less for the signature (%.1f vs murmillo %.1f)" % [ret_sig, mur_sig])
+	await _setup(G.RETIARIUS, G.MURMILLO, 400.0)
+	p = _main.player
+	var s0 := p.stamina
+	p.try_dodge(-1.0)
+	_check(absf((s0 - p.stamina) - p.action_cost(Fighter.DODGE_COST)) < 0.01 and s0 - p.stamina < Fighter.DODGE_COST,
+		"roll uses the skill/gear cost (%.2f, base %.0f)" % [s0 - p.stamina, Fighter.DODGE_COST])
+
+	# ---- Skill: recovery and block precision ----
+	await _setup(G.PROVOCATOR, G.MURMILLO, 400.0)
+	p = _main.player
+	var r0: float = p.attack_timing(H)["recovery"]
+	var w0: float = p.attack_timing(H)["windup"]
+	p.skill = 1.25
+	var r1: float = p.attack_timing(H)["recovery"]
+	var w1: float = p.attack_timing(H)["windup"]
+	_check(r1 < r0 and is_equal_approx(w0, w1), "higher skill shortens recovery (%.3f s vs %.3f s), wind-up unchanged" % [r1, r0])
+	p.apply_class(G.PROVOCATOR)
+	var b0 := p.block_strength_for(H)
+	p.skill = 1.25
+	var b1 := p.block_strength_for(H)
+	_check(b1 > b0 and b1 < 1.0, "higher skill blocks a bit better (%.3f vs %.3f)" % [b1, b0])
+	p.apply_class(G.RETIARIUS)
+	_check(p.block_strength_for(H) < 0.55, "retiarius block stays weak with skill (%.2f)" % p.block_strength_for(H))
+	var thr_blocked := await _swing_thr()
+	_check(thr_blocked >= 14.0 * 0.35 - 0.01, "thraex high attack still gets 35 %% through a high block (%.1f)" % thr_blocked)
 
 	print("%d passed, %d failed" % [_passes, _failures])
 	print("ALL PASSED" if _failures == 0 else "FAILED: %d" % _failures)

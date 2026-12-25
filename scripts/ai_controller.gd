@@ -88,7 +88,7 @@ func _decide() -> void:
 	# the opponent is not rolling and the signature move is ready.
 	if fighter.gladiator_class == Fighter.GladiatorClass.RETIARIUS \
 			and fighter.signature_cooldown_left() <= 0.0 \
-			and fighter.stamina >= Fighter.SIGNATURE_COST \
+			and fighter.stamina >= fighter.action_cost(Fighter.SIGNATURE_COST) \
 			and distance > fighter.reach * 0.7 and distance <= 300.0 \
 			and target.state != Fighter.State.DODGE \
 			and _rng.randf() < net_chance:
@@ -101,7 +101,7 @@ func _decide() -> void:
 	# hoplomachus spear thrust, provocator shield bash).
 	if fighter.gladiator_class != Fighter.GladiatorClass.RETIARIUS \
 			and fighter.signature_cooldown_left() <= 0.0 \
-			and fighter.stamina >= Fighter.SIGNATURE_COST \
+			and fighter.stamina >= fighter.action_cost(Fighter.SIGNATURE_COST) \
 			and distance <= _signature_range() \
 			and target.state != Fighter.State.DODGE \
 			and _rng.randf() < net_chance:
