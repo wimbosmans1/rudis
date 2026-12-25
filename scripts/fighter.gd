@@ -365,6 +365,12 @@ const CLASS_STATS := {
 		"body_mass_kg": 80.0, "gear_mass_kg": 12.1, "strength": 1.20,
 		"speed": 200.0, "acceleration": 1.00,
 		"endurance": 1.30, "skill": 1.00,
+		# Job 20. Slot 1 (top attack button) STAB: gladius thrust behind the scutum.
+		# Slot 2 (bottom attack button) LOW CUT: gladius swing. Both use the type weapon.
+		"attacks": [
+			{"label": "STAB", "height": "high", "style": AttackStyle.THRUST},
+			{"label": "LOW CUT", "height": "low", "style": AttackStyle.SWING},
+		],
 	},
 	# Retiarius: speed and agility, keeps his distance, trident "not a strong
 	# weapon", no helmet or shield. Fast, long roll, quick back-steps, weak
@@ -380,6 +386,15 @@ const CLASS_STATS := {
 		"body_mass_kg": 80.0, "gear_mass_kg": 4.1, "strength": 0.85,
 		"speed": 280.0, "acceleration": 1.30,
 		"endurance": 1.00, "skill": 1.10,
+		# Job 20. JAB: long trident thrust, keeps the weak trident (damage_scale 0.75).
+		# DAGGER: backup pugio, close and fast, full damage (not the weak trident).
+		# Dagger mass 0.40 kg and length 0.28 m, reach 100 px, damage x1.40: ASSUMED.
+		"attacks": [
+			{"label": "JAB", "height": "high", "style": AttackStyle.THRUST, "reach": 150.0},
+			{"label": "DAGGER", "height": "low", "style": AttackStyle.THRUST,
+				"reach": 100.0, "weapon_mass_kg": 0.40, "weapon_length_m": 0.28,
+				"damage_scale": 1.40, "close_penalty": false},
+		],
 	},
 	# Secutor: the pursuer, armed like the murmillo, tires in his closed helmet.
 	# Long forward steps, and less stamina that refills slower.
@@ -394,6 +409,11 @@ const CLASS_STATS := {
 		"body_mass_kg": 80.0, "gear_mass_kg": 12.1, "strength": 1.10,
 		"speed": 205.0, "acceleration": 0.90,
 		"endurance": 0.70, "skill": 0.95,
+		# Job 20. THRUST: aggressive gladius stab. LOW CUT: gladius swing.
+		"attacks": [
+			{"label": "THRUST", "height": "high", "style": AttackStyle.THRUST},
+			{"label": "LOW CUT", "height": "low", "style": AttackStyle.SWING},
+		],
 	},
 	# Thraex: the curved sica reaches round a shield; small shield, so a weak
 	# high block; two tall greaves, so armoured legs (low hits hurt less).
@@ -408,6 +428,13 @@ const CLASS_STATS := {
 		"body_mass_kg": 80.0, "gear_mass_kg": 15.6, "strength": 1.10,
 		"speed": 235.0, "acceleration": 1.00,
 		"endurance": 1.00, "skill": 1.10,
+		# Job 20. HOOK: curved sica swing that still lets 35 % through a high block.
+		# LEG CUT: fast sica swing at the legs.
+		"attacks": [
+			{"label": "HOOK", "height": "high", "style": AttackStyle.SWING,
+				"shield_pierce": AROUND_SHIELD_PART},
+			{"label": "LEG CUT", "height": "low", "style": AttackStyle.SWING},
+		],
 	},
 	# Hoplomachus: long spear, heaviest gear, two tall greaves. Longest reach,
 	# but up close the spear is clumsy. Armoured legs like the thraex.
@@ -422,6 +449,16 @@ const CLASS_STATS := {
 		"body_mass_kg": 80.0, "gear_mass_kg": 16.9, "strength": 1.10,
 		"speed": 185.0, "acceleration": 0.80,
 		"endurance": 0.95, "skill": 1.00,
+		# Job 20. SPEAR: long hasta thrust, weak inside 115 px.
+		# SWORD: backup short sword, no close-range penalty. Reach 110 px,
+		# mass 0.80 kg, length 0.42 m: ASSUMED. Drawn as a short-sword cut (swing).
+		"attacks": [
+			{"label": "SPEAR", "height": "high", "style": AttackStyle.THRUST,
+				"reach": 185.0, "close_penalty": true},
+			{"label": "SWORD", "height": "low", "style": AttackStyle.SWING,
+				"reach": 110.0, "weapon_mass_kg": 0.80, "weapon_length_m": 0.42,
+				"close_penalty": false},
+		],
 	},
 	# Provocator: the only type with a breastplate, which covers the chest.
 	# High blows that land hurt him less. Balanced otherwise.
@@ -436,6 +473,11 @@ const CLASS_STATS := {
 		"body_mass_kg": 80.0, "gear_mass_kg": 12.1, "strength": 1.00,
 		"speed": 230.0, "acceleration": 1.00,
 		"endurance": 1.00, "skill": 1.00,
+		# Job 20. THRUST: technical gladius stab. LOW CUT: gladius swing.
+		"attacks": [
+			{"label": "THRUST", "height": "high", "style": AttackStyle.THRUST},
+			{"label": "LOW CUT", "height": "low", "style": AttackStyle.SWING},
+		],
 	},
 }
 
@@ -497,6 +539,12 @@ func apply_class(kind: GladiatorClass) -> void:
 	queue_redraw()
 
 
+## Part of a high attack that gets through a matching high block.
+## Per attack when the slot sets shield_pierce, otherwise the type value.
+func attack_shield_pierce(kind: AttackKind) -> float:
+	return float(attack_spec(kind).get("shield_pierce", around_shield if kind == AttackKind.HIGH else 0.0))
+
+
 ## This type's signature move (see CLASS_SIGNATURE).
 func signature_kind() -> Signature:
 	return CLASS_SIGNATURE[gladiator_class]
@@ -530,28 +578,47 @@ func reset(start_x: float, start_facing: int) -> void:
 # ---------------------------------------------------------------------------
 
 
-## How this fighter's normal high or low attack moves.
-## Retiarius trident and hoplomachus spear are thrust (jabbed straight).
-## Gladius types stay on the swing Wim already approved: the murmillo source
-## says the gladius could "thrust and swing", and changing those timings would
-## move the approved feel. The thraex sica is a curved cut, so it stays a swing.
-func attack_style(_kind: AttackKind = AttackKind.HIGH) -> AttackStyle:
-	if gladiator_class == GladiatorClass.RETIARIUS or gladiator_class == GladiatorClass.HOPLOMACHUS:
-		return AttackStyle.THRUST
-	return AttackStyle.SWING
+## The two normal attacks of this type (job 20). Index 0 is the top attack
+## button (high slot), index 1 the bottom attack button (low slot).
+## One shared list in CLASS_STATS; missing optional fields fall back to the
+## type's own weapon, reach and damage.
+func attack_spec(kind: AttackKind) -> Dictionary:
+	var attacks: Array = CLASS_STATS[gladiator_class]["attacks"]
+	return attacks[0] if kind == AttackKind.HIGH else attacks[1]
+
+
+## Short uppercase label for the attack button of this slot.
+func attack_label(kind: AttackKind) -> String:
+	return str(attack_spec(kind)["label"])
+
+
+## Reach of this slot's weapon, in pixels. Defaults to the type reach.
+func attack_reach(kind: AttackKind) -> float:
+	return float(attack_spec(kind).get("reach", reach))
+
+
+## How this slot's attack moves: THRUST or SWING, from the shared attack list.
+func attack_style(kind: AttackKind = AttackKind.HIGH) -> AttackStyle:
+	return attack_spec(kind).get("style", AttackStyle.SWING)
 
 
 ## Seconds needed to swing the arm and weapon through angle_rad, from rest.
-func _swing_time(angle_rad: float) -> float:
+func _swing_time(angle_rad: float, mass_kg: float = -1.0, length_m: float = -1.0) -> float:
+	if mass_kg < 0.0:
+		mass_kg = weapon_mass_kg
+	if length_m < 0.0:
+		length_m = weapon_length_m
 	var inertia := ARM_MASS_KG * ARM_LENGTH_M * ARM_LENGTH_M / 3.0
-	inertia += weapon_mass_kg * weapon_length_m * weapon_length_m / 3.0
+	inertia += mass_kg * length_m * length_m / 3.0
 	# A stronger fighter turns the same arm and weapon with more force.
 	return SWING_PACE * sqrt(2.0 * angle_rad * inertia / (SWING_TORQUE_NM * strength))
 
 
 ## Seconds needed to drive the arm and weapon straight through distance_m, from rest.
-func _thrust_time(distance_m: float) -> float:
-	var mass := ARM_MASS_KG + weapon_mass_kg
+func _thrust_time(distance_m: float, mass_kg: float = -1.0) -> float:
+	if mass_kg < 0.0:
+		mass_kg = weapon_mass_kg
+	var mass := ARM_MASS_KG + mass_kg
 	return sqrt(2.0 * distance_m * mass / (THRUST_FORCE_N * strength))
 
 
@@ -560,25 +627,31 @@ func _thrust_time(distance_m: float) -> float:
 ## A swing uses the rotational model; a thrust uses the straight-line model.
 func attack_timing(kind: AttackKind) -> Dictionary:
 	var data: Dictionary = ATTACKS[kind].duplicate()
+	var spec := attack_spec(kind)
+	var mass: float = float(spec.get("weapon_mass_kg", weapon_mass_kg))
+	var length: float = float(spec.get("weapon_length_m", weapon_length_m))
 	var thrusting := attack_style(kind) == AttackStyle.THRUST
-	if kind == AttackKind.HIGH:
+	# Height of the motion follows the slot's height, so a high-slot thrust
+	# uses the high line and a low-slot cut uses the low line.
+	var high_line := str(spec.get("height", "high" if kind == AttackKind.HIGH else "low")) == "high"
+	if high_line:
 		if thrusting:
-			data["pullback"] = _thrust_time(THRUST_HIGH_PULLBACK_M)
-			data["strike"] = _thrust_time(THRUST_HIGH_STRIKE_M)
-			data["recovery"] = _thrust_time(THRUST_HIGH_RETURN_M)
+			data["pullback"] = _thrust_time(THRUST_HIGH_PULLBACK_M, mass)
+			data["strike"] = _thrust_time(THRUST_HIGH_STRIKE_M, mass)
+			data["recovery"] = _thrust_time(THRUST_HIGH_RETURN_M, mass)
 		else:
-			data["pullback"] = _swing_time(HIGH_PULLBACK)
-			data["strike"] = _swing_time(HIGH_STRIKE)
-			data["recovery"] = _swing_time(HIGH_RETURN)
+			data["pullback"] = _swing_time(HIGH_PULLBACK, mass, length)
+			data["strike"] = _swing_time(HIGH_STRIKE, mass, length)
+			data["recovery"] = _swing_time(HIGH_RETURN, mass, length)
 	else:
 		if thrusting:
-			data["pullback"] = _thrust_time(THRUST_LOW_PULLBACK_M)
-			data["strike"] = _thrust_time(THRUST_LOW_STRIKE_M)
-			data["recovery"] = _thrust_time(THRUST_LOW_RETURN_M)
+			data["pullback"] = _thrust_time(THRUST_LOW_PULLBACK_M, mass)
+			data["strike"] = _thrust_time(THRUST_LOW_STRIKE_M, mass)
+			data["recovery"] = _thrust_time(THRUST_LOW_RETURN_M, mass)
 		else:
-			data["pullback"] = _swing_time(LOW_PULLBACK)
-			data["strike"] = _swing_time(LOW_STRIKE)
-			data["recovery"] = _swing_time(LOW_RETURN)
+			data["pullback"] = _swing_time(LOW_PULLBACK, mass, length)
+			data["strike"] = _swing_time(LOW_STRIKE, mass, length)
+			data["recovery"] = _swing_time(LOW_RETURN, mass, length)
 	data["style"] = AttackStyle.THRUST if thrusting else AttackStyle.SWING
 	data["windup"] = data["pullback"] + data["strike"]
 	# Skill: a practised fighter brings the weapon back to guard sooner.
@@ -1056,7 +1129,9 @@ func _update_attack(delta: float) -> void:
 	if _state_time >= active_start and _state_time < active_end:
 		position.x += facing * 90.0 * delta
 		if not _attack_has_hit:
-			_try_hit_opponent(data["damage"] * damage_multiplier * damage_scale)
+			var spec := attack_spec(_current_attack)
+			var scale: float = float(spec.get("damage_scale", damage_scale))
+			_try_hit_opponent(data["damage"] * damage_multiplier * scale)
 
 	if _state_time >= total:
 		_enter_state(State.IDLE)
@@ -1066,10 +1141,13 @@ func _try_hit_opponent(damage: float) -> void:
 	if opponent == null or opponent.is_dead():
 		return
 	var in_front := signf(opponent.position.x - position.x) == float(facing)
-	if in_front and distance_to_fighter(opponent) <= reach:
+	var spec := attack_spec(_current_attack)
+	if in_front and distance_to_fighter(opponent) <= attack_reach(_current_attack):
 		_attack_has_hit = true
-		# Hoplomachus: up close the long spear is clumsy.
-		if close_gap > 0.0 and distance_to_fighter(opponent) <= close_gap:
+		# Hoplomachus: up close the long spear is clumsy. A backup close weapon
+		# (close_penalty false) keeps its full damage.
+		var penalize: bool = bool(spec.get("close_penalty", true))
+		if penalize and close_gap > 0.0 and distance_to_fighter(opponent) <= close_gap:
 			damage *= close_scale
 		opponent.receive_hit(self, damage, _current_attack)
 
@@ -1093,9 +1171,10 @@ func receive_hit(attacker: Fighter, damage: float, kind: AttackKind) -> String:
 		# A tired fighter blocks less well. Some types block low better than high.
 		var strength := block_strength_for(kind) * (0.5 if is_exhausted() else 1.0)
 		var taken := damage * (1.0 - strength) * taken_scale
-		# Thraex: the curved sica reaches round a high block.
-		if kind == AttackKind.HIGH and attacker.around_shield > 0.0:
-			taken = maxf(taken, damage * attacker.around_shield * taken_scale)
+		# Thraex: the curved sica reaches round a high block (HOOK, job 20).
+		var pierce: float = attacker.attack_shield_pierce(attacker._current_attack)
+		if kind == AttackKind.HIGH and pierce > 0.0:
+			taken = maxf(taken, damage * pierce * taken_scale)
 		_take_damage(taken)
 		_spend_stamina(action_cost(BLOCK_STAMINA_COST))
 		_spark_was_blocked = true

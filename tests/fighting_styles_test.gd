@@ -34,16 +34,22 @@ func _run() -> void:
 	var H := Fighter.AttackKind.HIGH
 	var L := Fighter.AttackKind.LOW
 
-	var thrust_types := [G.RETIARIUS, G.HOPLOMACHUS]
-	var swing_types := [G.MURMILLO, G.SECUTOR, G.THRAEX, G.PROVOCATOR]
-	for k in thrust_types:
+	# Job 20: each type has two attacks. Retiarius JAB and DAGGER are both thrusts.
+	# Hoplomachus SPEAR is a thrust; the backup SWORD is a short cut.
+	p.apply_class(G.RETIARIUS)
+	_check(p.attack_style(H) == Fighter.AttackStyle.THRUST and p.attack_style(L) == Fighter.AttackStyle.THRUST,
+		"Retiarius jab and dagger are thrusts")
+	p.apply_class(G.HOPLOMACHUS)
+	_check(p.attack_style(H) == Fighter.AttackStyle.THRUST and p.attack_style(L) == Fighter.AttackStyle.SWING,
+		"Hoplomachus spear is a thrust and the backup sword is a cut")
+	# Gladius types stab on the top button and cut on the bottom button.
+	for k in [G.MURMILLO, G.SECUTOR, G.PROVOCATOR]:
 		p.apply_class(k)
-		_check(p.attack_style(H) == Fighter.AttackStyle.THRUST and p.attack_style(L) == Fighter.AttackStyle.THRUST,
-			"%s high and low attacks are thrusts" % Fighter.class_name_of(k))
-	for k in swing_types:
-		p.apply_class(k)
-		_check(p.attack_style(H) == Fighter.AttackStyle.SWING and p.attack_style(L) == Fighter.AttackStyle.SWING,
-			"%s high and low attacks stay swings" % Fighter.class_name_of(k))
+		_check(p.attack_style(H) == Fighter.AttackStyle.THRUST and p.attack_style(L) == Fighter.AttackStyle.SWING,
+			"%s top attack is a thrust and bottom attack stays a swing" % Fighter.class_name_of(k))
+	p.apply_class(G.THRAEX)
+	_check(p.attack_style(H) == Fighter.AttackStyle.SWING and p.attack_style(L) == Fighter.AttackStyle.SWING,
+		"Thraex hook and leg cut stay swings")
 
 	# Length must not slow a thrust. Same mass and strength, much longer weapon.
 	p.apply_class(G.RETIARIUS)
@@ -55,12 +61,12 @@ func _run() -> void:
 		"doubling trident length does not change the thrust wind-up (%.3f s vs %.3f s)" % [w_short, w_long])
 	p.weapon_length_m = short_len
 
-	# Length still slows a swing, through L^2.
+	# Length still slows a swing, through L^2. The murmillo's remaining swing is the low cut.
 	p.apply_class(G.MURMILLO)
 	var mur_len := p.weapon_length_m
-	var s_short: float = p.attack_timing(H)["windup"]
+	var s_short: float = p.attack_timing(L)["windup"]
 	p.weapon_length_m = mur_len * 2.0
-	var s_long: float = p.attack_timing(H)["windup"]
+	var s_long: float = p.attack_timing(L)["windup"]
 	_check(s_long > s_short + 0.05,
 		"doubling gladius length still slows the swing (%.3f s vs %.3f s)" % [s_long, s_short])
 	p.weapon_length_m = mur_len
@@ -97,10 +103,14 @@ func _run() -> void:
 	var hop_high: float = p.attack_timing(H)["windup"]
 	p.apply_class(G.MURMILLO)
 	var mur_high: float = p.attack_timing(H)["windup"]
+	var mur_low: float = p.attack_timing(L)["windup"]
 	_check(ret_high < 0.45 and hop_high < 0.45,
 		"long thrusts are no longer slow swings (retiarius %.3f s, hoplomachus %.3f s)" % [ret_high, hop_high])
-	_check(absf(mur_high - 0.352) < 0.01,
-		"murmillo high swing stays at the approved pace (%.3f s)" % mur_high)
+	# Job 20: the murmillo high attack is now the gladius stab. The approved swing pace stays on the low cut.
+	_check(mur_high >= 0.28 and mur_high <= 0.35,
+		"murmillo high stab stays readable (%.3f s)" % mur_high)
+	_check(absf(mur_low - 0.478) < 0.02,
+		"murmillo low cut stays at the swing pace (%.3f s)" % mur_low)
 
 	# Job 17 identities still there.
 	p.apply_class(G.RETIARIUS)

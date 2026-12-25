@@ -99,6 +99,10 @@ func _apply_chosen_types() -> void:
 	player.display_name = "You - " + _class_name(player_kind)
 	opponent.display_name = _class_name(opponent_kind)
 	hud.refresh_names()
+	# Attack buttons follow the player's gladiator type (job 20).
+	touch_controls.set_attack_labels(
+		player.attack_label(Fighter.AttackKind.HIGH),
+		player.attack_label(Fighter.AttackKind.LOW))
 
 
 func _class_name(kind: int) -> String:

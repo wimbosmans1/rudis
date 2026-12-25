@@ -121,16 +121,18 @@ func _decide() -> void:
 	if distance <= fighter.reach * 0.95:
 		fighter.move_input = 0.0
 		# Hoplomachus: up close his spear is clumsy, so he steps back to spear
-		# distance more often (job 17).
+		# distance more often (job 17). With the backup sword (job 20) he only
+		# backs off when the sword cannot reach yet.
 		var keep_chance := 0.3
+		var sword_reach := fighter.attack_reach(Fighter.AttackKind.LOW)
 		if fighter.gladiator_class == Fighter.GladiatorClass.HOPLOMACHUS \
-				and distance <= Fighter.SPEAR_CLOSE_GAP + 15.0:
+				and distance <= Fighter.SPEAR_CLOSE_GAP + 15.0 \
+				and distance > sword_reach:
 			keep_chance = 0.7
 		if distance < fighter.reach * 0.6 and _rng.randf() < keep_chance:
 			fighter.move_input = -toward  # keep some distance (long weapon)
 		elif _rng.randf() < aggression:
-			var kind := Fighter.AttackKind.HIGH if _rng.randf() < 0.5 else Fighter.AttackKind.LOW
-			fighter.try_attack(kind)
+			fighter.try_attack(_pick_attack(distance))
 		return
 
 	# 4. Too far away: walk closer.
@@ -165,3 +167,21 @@ func _pick_block_height() -> Fighter.AttackKind:
 func _backed_to_wall(toward: float) -> bool:
 	var behind := fighter.position.x - toward * 60.0
 	return behind < fighter.arena_left or behind > fighter.arena_right
+
+
+## Picks the attack slot for the current distance (job 20).
+## Hoplomachus: SPEAR at spear range, SWORD once the opponent is inside the
+## sword's reach. Retiarius: JAB at trident range, DAGGER when the opponent is within dagger reach,
+## which is also when a tangled opponent can be finished up close.
+## Other types keep the old even mix of the high and low slot.
+func _pick_attack(distance: float) -> Fighter.AttackKind:
+	var low_reach := fighter.attack_reach(Fighter.AttackKind.LOW)
+	if fighter.gladiator_class == Fighter.GladiatorClass.HOPLOMACHUS:
+		if distance <= low_reach:
+			return Fighter.AttackKind.LOW
+		return Fighter.AttackKind.HIGH
+	if fighter.gladiator_class == Fighter.GladiatorClass.RETIARIUS:
+		if distance <= low_reach:
+			return Fighter.AttackKind.LOW
+		return Fighter.AttackKind.HIGH
+	return Fighter.AttackKind.HIGH if _rng.randf() < 0.5 else Fighter.AttackKind.LOW

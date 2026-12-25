@@ -281,6 +281,28 @@ func _pixels_per_point(view: Vector2) -> float:
 	return view.x / window_size.x * DisplayServer.screen_get_scale()
 
 
+## Puts this gladiator's two attack names on the top and bottom attack buttons
+## (job 20). A two-word name is split onto two lines so it fits the button.
+func set_attack_labels(high_label: String, low_label: String) -> void:
+	_set_button_text("attack_high", high_label)
+	_set_button_text("attack_low", low_label)
+
+
+func attack_button_text(action: String) -> String:
+	if not buttons.has(action):
+		return ""
+	var face: ButtonFace = buttons[action].get_child(0)
+	return face.text
+
+
+func _set_button_text(action: String, label: String) -> void:
+	if not buttons.has(action):
+		return
+	var face: ButtonFace = buttons[action].get_child(0)
+	face.text = label.strip_edges().replace(" ", "\n")
+	face.queue_redraw()
+
+
 func _add_button(action: String, text: String) -> void:
 	var button := TouchScreenButton.new()
 	button.action = action

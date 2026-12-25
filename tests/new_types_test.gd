@@ -98,7 +98,8 @@ func _run() -> void:
 	p.apply_class(G.THRAEX)
 	var thraex_windup: float = p.attack_timing(Fighter.AttackKind.HIGH)["windup"]
 	p.apply_class(G.MURMILLO)
-	var murmillo_windup: float = p.attack_timing(Fighter.AttackKind.HIGH)["windup"]
+	# Job 20: the murmillo high attack is the gladius stab. Compare with the low cut, which is still the swing.
+	var murmillo_windup: float = p.attack_timing(Fighter.AttackKind.LOW)["windup"]
 	p.apply_class(G.HOPLOMACHUS)
 	var spear_windup: float = p.attack_timing(Fighter.AttackKind.HIGH)["windup"]
 	_check(thraex_windup < murmillo_windup, "short sica swings quicker than the gladius (%.2f s vs %.2f s)" % [thraex_windup, murmillo_windup])
