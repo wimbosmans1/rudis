@@ -28,6 +28,7 @@ func _setup() -> void:
 	var p: Fighter = _main.player
 	var o: Fighter = _main.opponent
 	p.reset(600.0, 1)
+	o.apply_class(Fighter.GladiatorClass.MURMILLO)
 	o.reset(700.0, -1)
 	_release_all()
 	await _wait(3)

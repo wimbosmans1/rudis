@@ -32,9 +32,9 @@ func _button(who: String, kind: int, on_result: bool) -> Button:
 ## Sets both types through the title buttons and starts a round at a given gap.
 func _setup(player_kind: int, opponent_kind: int, gap: float) -> void:
 	_main.menu.show_title()
-	_button("player", player_kind, false).pressed.emit()
-	_button("opponent", opponent_kind, false).pressed.emit()
 	_main.start_round()
+	_main.player.apply_class(player_kind)
+	_main.opponent.apply_class(opponent_kind)
 	_main.player_controller.set_physics_process(false)
 	_main.player_controller.enabled = false
 	_main.ai_controller.set_physics_process(false)
@@ -70,19 +70,20 @@ func _run() -> void:
 		_check(p.gladiator_class == kind, "choosing %s makes you the %s" % [names[kind], names[kind].to_lower()])
 		_check(p.display_name == "You - " + names[kind], "your name says %s (%s)" % [names[kind].to_lower(), p.display_name])
 		_check((_main.hud._player_bars["name"] as Label).text == "You - " + names[kind], "health bar shows %s" % names[kind])
-		_button("opponent", kind, false).pressed.emit()
+		var opp_allowed: int = int(Fighter.allowed_opponents(kind)[0])
+		_button("opponent", opp_allowed, false).pressed.emit()
 		await _wait(2)
-		_check(o.gladiator_class == kind and o.display_name == names[kind], "opponent can be the %s (%s)" % [names[kind].to_lower(), o.display_name])
+		_check(o.gladiator_class == opp_allowed and o.display_name == Fighter.class_name_of(opp_allowed), "realistic opponent for %s can be %s (%s)" % [names[kind].to_lower(), Fighter.class_name_of(opp_allowed), o.display_name])
 
 	# ---- Stats ----
 	var expect := {
 		# Job 17 changed speed, reach and block of some types (type-strengths.md).
-		G.MURMILLO: [1.4, 0.725, 100.0, 200.0, 115.0, 0.92],
-		G.RETIARIUS: [1.9, 1.31, 85.0, 280.0, 150.0, 0.45],
-		G.SECUTOR: [1.4, 0.725, 100.0, 205.0, 115.0, 0.85],
-		G.THRAEX: [0.9, 0.34, 95.0, 235.0, 100.0, 0.55],
-		G.HOPLOMACHUS: [1.6, 2.0, 95.0, 185.0, 185.0, 0.65],
-		G.PROVOCATOR: [1.4, 0.725, 95.0, 230.0, 115.0, 0.8],
+		G.MURMILLO: [1.4, 0.725, 100.0, 205.0, 115.0, 0.92],
+		G.RETIARIUS: [1.9, 1.31, 100.0, 275.0, 150.0, 0.40],
+		G.SECUTOR: [1.4, 0.725, 100.0, 210.0, 115.0, 0.86],
+		G.THRAEX: [0.9, 0.34, 100.0, 235.0, 100.0, 0.55],
+		G.HOPLOMACHUS: [1.6, 2.0, 100.0, 190.0, 185.0, 0.65],
+		G.PROVOCATOR: [1.4, 0.725, 100.0, 225.0, 115.0, 0.80],
 	}
 	for kind in expect:
 		p.apply_class(kind)
@@ -92,9 +93,9 @@ func _run() -> void:
 			and is_equal_approx(p.reach, e[4]) and is_equal_approx(p.block_strength, e[5])
 		_check(ok, "%s stats: weapon %.2f kg %.3f m, health %.0f, speed %.0f, reach %.0f, block %.2f" % [Fighter.class_name_of(kind), p.weapon_mass_kg, p.weapon_length_m, p.max_health, p.move_speed, p.reach, p.block_strength])
 	p.apply_class(G.SECUTOR)
-	_check(p.max_stamina < 100.0 and p.stamina_regen_scale < 1.0, "secutor has less stamina (%.0f) and slower refill (x%.2f)" % [p.max_stamina, p.stamina_regen_scale])
+	_check(is_equal_approx(p.max_stamina, 100.0) and p.stamina_regen_scale < 1.0, "secutor keeps full human stamina (%.0f) with slower closed-helmet refill (x%.2f)" % [p.max_stamina, p.stamina_regen_scale])
 	p.apply_class(G.MURMILLO)
-	_check(is_equal_approx(p.max_stamina, 100.0) and is_equal_approx(p.stamina_regen_scale, 1.3), "switching back to murmillo restores its stamina refill (x1.3, job 17)")
+	_check(is_equal_approx(p.max_stamina, 100.0) and is_equal_approx(p.stamina_regen_scale, 1.15), "switching back to murmillo restores its stamina refill (x1.15)")
 	p.apply_class(G.THRAEX)
 	var thraex_windup: float = p.attack_timing(Fighter.AttackKind.HIGH)["windup"]
 	p.apply_class(G.MURMILLO)
@@ -217,13 +218,13 @@ func _run() -> void:
 	var hb := _button("player", G.HOPLOMACHUS, true)
 	if hb != null:
 		hb.pressed.emit()
-	var sb := _button("opponent", G.SECUTOR, true)
+	var sb := _button("opponent", G.THRAEX, true)
 	if sb != null:
 		sb.pressed.emit()
 	await _wait(2)
 	_main.start_round()
 	await _wait(2)
-	_check(p.gladiator_class == G.HOPLOMACHUS and o.gladiator_class == G.SECUTOR, "restart uses hoplomachus against secutor from the result screen")
+	_check(p.gladiator_class == G.HOPLOMACHUS and o.gladiator_class == G.THRAEX, "restart uses realistic hoplomachus against thraex from the result screen")
 
 	# ---- Screens fit, buttons are big enough to tap ----
 	_main.menu.show_title()

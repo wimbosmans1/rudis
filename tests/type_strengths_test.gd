@@ -91,7 +91,7 @@ func _run() -> void:
 	var high_on_thraex := await _swing(G.MURMILLO, G.THRAEX, 90.0, H, NONE)
 	var low_on_hopl := await _swing(G.MURMILLO, G.HOPLOMACHUS, 90.0, L, NONE)
 	_check(absf(low_on_thraex - low_on_mur * 0.6) < 0.01, "low hit on the thraex does 60 %% (%.1f vs %.1f on murmillo)" % [low_on_thraex, low_on_mur])
-	_check(absf(high_on_thraex - 14.0) < 0.01, "high hit on the thraex is full damage (%.1f)" % high_on_thraex)
+	_check(absf(high_on_thraex - 14.0 * 0.98) < 0.01, "high stab on the thraex does full stab damage (%.2f)" % high_on_thraex)
 	_check(absf(low_on_hopl - low_on_mur * 0.6) < 0.01, "low hit on the hoplomachus does 60 %% (%.1f)" % low_on_hopl)
 	var p: Fighter = _main.player
 	p.apply_class(G.THRAEX)
@@ -114,7 +114,7 @@ func _run() -> void:
 	var ret_hit := await _swing(G.RETIARIUS, G.MURMILLO, 120.0, H, NONE)
 	_check(absf(ret_hit - 14.0 * 0.75) < 0.01, "retiarius high attack does 75 %% (%.1f)" % ret_hit)
 	var on_ret := await _swing(G.MURMILLO, G.RETIARIUS, 90.0, H, NONE)
-	_check(absf(on_ret - 14.0 * 1.25) < 0.01, "hit on the retiarius does 125 %% (%.1f)" % on_ret)
+	_check(absf(on_ret - 14.0 * 0.98 * 1.18) < 0.01, "unarmoured high hit on the retiarius takes 118 %% (%.2f)" % on_ret)
 	var roll_ret := await _roll(G.RETIARIUS)
 	var roll_mur := await _roll(G.MURMILLO)
 	_check(roll_ret > roll_mur * 1.25, "retiarius roll goes further (%.0f vs %.0f px)" % [roll_ret, roll_mur])
@@ -140,7 +140,7 @@ func _run() -> void:
 	var push_mur := o.position.x - (640.0 + 45.0)
 	_check(push_sec < push_mur - 20.0, "secutor pursuit pushes the opponent less than the murmillo charge (pushed %.0f vs %.0f px)" % [push_sec, push_mur])
 	p.apply_class(G.SECUTOR)
-	_check(p.max_stamina < 100.0 and p.stamina_regen_scale < 1.0, "secutor tires sooner (stamina %.0f, refill x%.2f)" % [p.max_stamina, p.stamina_regen_scale])
+	_check(is_equal_approx(p.max_stamina, 100.0) and p.stamina_regen_scale < 1.0, "secutor tires sooner from closed helmet (stamina %.0f, refill x%.2f)" % [p.max_stamina, p.stamina_regen_scale])
 
 	# ---- Murmillo: strongest block, endurance ----
 	p.apply_class(G.MURMILLO)
@@ -157,7 +157,7 @@ func _run() -> void:
 	p.stamina = 40.0
 	o.stamina = 40.0
 	await _wait(60)
-	_check(p.stamina > o.stamina + 3.0, "murmillo recovers stamina faster (%.1f vs retiarius %.1f after 1 s)" % [p.stamina, o.stamina])
+	_check(p.stamina > o.stamina + 1.5, "murmillo recovers stamina faster (%.1f vs retiarius %.1f after 1 s)" % [p.stamina, o.stamina])
 
 	# ---- Shared rules unchanged ----
 	_check(is_equal_approx(Fighter.STEP_STAMINA_COST, 1.0) and is_equal_approx(Fighter.STEP_FORWARD_TIME, 0.125), "step timing and step cost unchanged")

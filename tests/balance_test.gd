@@ -32,20 +32,20 @@ func _run() -> void:
 
 	# Job 17 identities kept (Wim, 25 Dec: "Don't change too much").
 	f.apply_class(G.RETIARIUS)
-	_check(is_equal_approx(f.damage_scale, 0.75) and is_equal_approx(f.taken_scale, 1.25),
-		"retiarius keeps weak hits (x0.75) and takes more damage (x1.25)")
-	_check(is_equal_approx(f.max_health, 85.0) and is_equal_approx(f.block_strength, 0.45),
-		"retiarius keeps 85 health and the weakest block (0.45)")
-	_check(is_equal_approx(Fighter.NET_DAMAGE, 2.0) and is_equal_approx(Fighter.TANGLE_TIME, 1.0),
-		"net stays a small-damage tangle (2 damage, 1.0 s)")
+	_check(is_equal_approx(f.damage_scale, 0.75) and is_equal_approx(f.high_taken_scale, 1.18),
+		"retiarius keeps weak hits (x0.75) and takes more unarmoured damage (x1.18)")
+	_check(is_equal_approx(f.max_health, 100.0) and is_equal_approx(f.block_strength, 0.40),
+		"retiarius keeps 100 human health and the weakest bare-arm block (0.40)")
+	_check(is_equal_approx(Fighter.NET_DAMAGE, 2.0) and is_equal_approx(Fighter.TANGLE_TIME, 1.3),
+		"net stays a small-damage tangle (2 damage, 1.3 s)")
 	f.apply_class(G.MURMILLO)
-	_check(is_equal_approx(f.max_health, 100.0) and is_equal_approx(f.block_strength, 0.92) and is_equal_approx(f.endurance, 1.30),
-		"murmillo keeps 100 health, strongest block 0.92 and endurance 1.30")
+	_check(is_equal_approx(f.max_health, 100.0) and is_equal_approx(f.block_strength, 0.92) and is_equal_approx(f.endurance, 1.15),
+		"murmillo keeps 100 health, strongest block 0.92 and realistic endurance 1.15")
 	f.apply_class(G.SECUTOR)
-	_check(is_equal_approx(f.endurance, 0.70), "secutor keeps low endurance 0.70")
+	_check(is_equal_approx(f.endurance, 1.00) and is_equal_approx(f.stamina_regen_scale, 0.80), "secutor keeps normal human endurance 1.00 with closed-helmet regen drag x0.80")
 	f.apply_class(G.THRAEX)
-	_check(is_equal_approx(f.max_health, 95.0) and is_equal_approx(Fighter.AROUND_SHIELD_PART, 0.35),
-		"thraex keeps 95 health and 35 % around a high block")
+	_check(is_equal_approx(f.max_health, 100.0) and is_equal_approx(Fighter.AROUND_SHIELD_PART, 0.35),
+		"thraex keeps 100 human health and 35 % around a high block")
 	f.apply_class(G.HOPLOMACHUS)
 	_check(is_equal_approx(Fighter.SPEAR_CLOSE_SCALE, 0.5), "hoplomachus spear stays weak up close (x0.5)")
 	f.apply_class(G.PROVOCATOR)

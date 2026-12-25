@@ -1,6 +1,6 @@
 extends CanvasLayer
 ## The title screen ("RUDIS" + Start) and the end-of-round screen
-## ("Victory" / "Defeat" + Restart). Both are built in code below.
+## ("Victory" / "Defeat" + Restart). Only realistic Roman pairings are allowed.
 
 signal start_pressed
 signal restart_pressed
@@ -13,12 +13,12 @@ var _result_label: Label
 var _start_button: Button
 var _restart_button: Button
 var _player_kind := Fighter.GladiatorClass.MURMILLO
-var _opponent_kind := Fighter.GladiatorClass.RETIARIUS
+var _opponent_kind := Fighter.GladiatorClass.THRAEX
 var _type_buttons: Array[Button] = []
 
 
 func _ready() -> void:
-	layer = 10  # draw above the game and the HUD
+	layer = 10
 	_title_screen = _build_title_screen()
 	_result_screen = _build_result_screen()
 	show_title()
@@ -27,10 +27,9 @@ func _ready() -> void:
 func show_title() -> void:
 	_title_screen.visible = true
 	_result_screen.visible = false
-	_start_button.grab_focus()  # so Enter / Space also presses Start
+	_start_button.grab_focus()
 
 
-## won = true shows "Victory", false shows "Defeat".
 func show_result(won: bool) -> void:
 	_result_label.text = "Victory" if won else "Defeat"
 	_result_label.add_theme_color_override("font_color",
@@ -57,7 +56,6 @@ func get_result_text() -> String:
 	return _result_label.text
 
 
-
 func get_player_kind() -> int:
 	return _player_kind
 
@@ -66,8 +64,6 @@ func get_opponent_kind() -> int:
 	return _opponent_kind
 
 
-## One row: a label and a compact grid of the six gladiator types,
-## three per line, so six names still fit the 1280 x 720 screen.
 func _make_type_row(caption: String, who: String) -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -97,7 +93,11 @@ func _make_type_row(caption: String, who: String) -> HBoxContainer:
 func _on_type_button(who: String, kind: int) -> void:
 	if who == "player":
 		_player_kind = kind
+		if not Fighter.is_realistic_pairing(_player_kind, _opponent_kind):
+			_opponent_kind = int(Fighter.allowed_opponents(_player_kind)[0])
 	else:
+		if not Fighter.is_realistic_pairing(_player_kind, kind):
+			return
 		_opponent_kind = kind
 	_refresh_type_buttons()
 	type_chosen.emit(who, kind)
@@ -107,13 +107,21 @@ func _refresh_type_buttons() -> void:
 	for button in _type_buttons:
 		var who: String = button.get_meta("who")
 		var kind: int = button.get_meta("kind")
-		var selected := kind == (_player_kind if who == "player" else _opponent_kind)
-		button.modulate = Color(1.0, 0.86, 0.4) if selected else Color(0.75, 0.75, 0.78)
+		if who == "player":
+			button.disabled = false
+			var selected := kind == _player_kind
+			button.modulate = Color(1.0, 0.86, 0.4) if selected else Color(0.75, 0.75, 0.78)
+		else:
+			var allowed := Fighter.is_realistic_pairing(_player_kind, kind)
+			button.disabled = not allowed
+			var selected := kind == _opponent_kind
+			if selected:
+				button.modulate = Color(1.0, 0.86, 0.4)
+			elif allowed:
+				button.modulate = Color(0.75, 0.75, 0.78)
+			else:
+				button.modulate = Color(0.35, 0.35, 0.38, 0.55)
 
-
-# ---------------------------------------------------------------------------
-# Building the screens
-# ---------------------------------------------------------------------------
 
 func _build_title_screen() -> Control:
 	var screen := _make_screen()
@@ -147,7 +155,6 @@ func _build_result_screen() -> Control:
 	return screen
 
 
-## A see-through dark layer covering the whole screen.
 func _make_screen() -> Control:
 	var screen := ColorRect.new()
 	screen.color = Color(0, 0, 0, 0.55)
@@ -156,7 +163,6 @@ func _make_screen() -> Control:
 	return screen
 
 
-## A column centred on the screen that stacks its children vertically.
 func _make_column(screen: Control) -> VBoxContainer:
 	var center := CenterContainer.new()
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -188,19 +194,16 @@ func _make_button(text: String) -> Button:
 	return button
 
 
-## The logo idea: a wooden training sword (the rudis) lying under the title.
 class RudisLogo extends Control:
 	func _draw() -> void:
 		var mid := size.y / 2.0
 		var wood := Color(0.78, 0.59, 0.31)
 		var dark_wood := Color(0.36, 0.23, 0.09)
-		# Blade
 		var blade := Rect2(size.x * 0.32, mid - 7, size.x * 0.62, 14)
 		draw_rect(blade, dark_wood)
 		draw_rect(blade.grow(-2), wood)
 		draw_colored_polygon(PackedVector2Array([
 			Vector2(size.x * 0.94, mid - 7), Vector2(size.x, mid), Vector2(size.x * 0.94, mid + 7)]), wood)
-		# Cross guard, grip and pommel
 		draw_rect(Rect2(size.x * 0.29, mid - 18, 12, 36), dark_wood)
 		draw_rect(Rect2(size.x * 0.12, mid - 5, size.x * 0.17, 10), Color(0.55, 0.36, 0.17))
 		draw_circle(Vector2(size.x * 0.1, mid), 9, dark_wood)

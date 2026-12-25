@@ -114,8 +114,8 @@ func _run() -> void:
 
 	# Job 17 identities still there.
 	p.apply_class(G.RETIARIUS)
-	_check(is_equal_approx(p.damage_scale, 0.75) and is_equal_approx(p.max_health, 85.0),
-		"retiarius keeps weak hits and 85 health")
+	_check(is_equal_approx(p.damage_scale, 0.75) and is_equal_approx(p.max_health, 100.0),
+		"retiarius keeps weak hits and 100 human health")
 	p.apply_class(G.THRAEX)
 	_check(is_equal_approx(Fighter.AROUND_SHIELD_PART, 0.35), "thraex still cuts around a high block")
 

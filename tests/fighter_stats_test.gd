@@ -260,12 +260,12 @@ func _run() -> void:
 		print("   %s: endurance %.2f, skill %.2f, stamina pool %.1f, refill x%.2f, gear fatigue x%.3f, high attack cost %.2f" % [
 			Fighter.class_name_of(k), p.endurance, p.skill, p.max_stamina, p.stamina_regen_scale, p.gear_fatigue(), p.attack_timing(H)["stamina"]])
 	_check(all_set, "endurance and skill are set for all six types")
-	_check(is_equal_approx(pools[G.SECUTOR], 80.0) and is_equal_approx(refills[G.SECUTOR], 0.7),
-		"secutor low endurance: pool %.0f, refill x%.2f (job 17 values kept)" % [pools[G.SECUTOR], refills[G.SECUTOR]])
-	_check(is_equal_approx(pools[G.MURMILLO], 100.0) and is_equal_approx(refills[G.MURMILLO], 1.3),
-		"murmillo high endurance: pool %.0f, refill x%.2f (job 17 values kept)" % [pools[G.MURMILLO], refills[G.MURMILLO]])
-	_check(pools[G.HOPLOMACHUS] < 100.0 and pools[G.HOPLOMACHUS] > pools[G.SECUTOR],
-		"hoplomachus, heaviest gear, has a slightly smaller pool (%.1f)" % pools[G.HOPLOMACHUS])
+	_check(is_equal_approx(pools[G.SECUTOR], 100.0) and is_equal_approx(refills[G.SECUTOR], 0.80),
+		"secutor closed helmet: full human pool %.0f, breathing drag refill x%.2f" % [pools[G.SECUTOR], refills[G.SECUTOR]])
+	_check(is_equal_approx(pools[G.MURMILLO], 100.0) and is_equal_approx(refills[G.MURMILLO], 1.15),
+		"murmillo high endurance: pool %.0f, refill x%.2f" % [pools[G.MURMILLO], refills[G.MURMILLO]])
+	_check(is_equal_approx(pools[G.HOPLOMACHUS], 100.0) and refills[G.HOPLOMACHUS] > refills[G.SECUTOR],
+		"hoplomachus keeps full human pool (%.1f) and refills faster than closed-helmet secutor" % pools[G.HOPLOMACHUS])
 	await _setup(G.MURMILLO, G.SECUTOR, 400.0)
 	p = _main.player
 	var o2: Fighter = _main.opponent
