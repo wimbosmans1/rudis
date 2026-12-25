@@ -21,6 +21,8 @@ extends Node
 ## net range and the signature move is ready. ASSUMED, chosen so it happens
 ## sometimes but not all the time.
 @export_range(0.0, 1.0) var net_chance := 0.25
+## Retiarius uses its net more readily, since the net is its main weapon (job 7, ASSUMED).
+@export_range(0.0, 1.0) var retiarius_net_chance := 0.40
 ## Below this stamina the AI steps back to recover.
 @export var tired_stamina := 30.0
 
@@ -91,7 +93,7 @@ func _decide() -> void:
 			and fighter.stamina >= fighter.action_cost(Fighter.SIGNATURE_COST) \
 			and distance > fighter.reach * 0.7 and distance <= 300.0 \
 			and target.state != Fighter.State.DODGE \
-			and _rng.randf() < net_chance:
+			and _rng.randf() < retiarius_net_chance:
 		fighter.move_input = 0.0
 		if fighter.try_signature():
 			return
@@ -107,6 +109,12 @@ func _decide() -> void:
 			and _rng.randf() < net_chance:
 		fighter.move_input = 0.0
 		if fighter.try_signature():
+			return
+
+	# 2d. Backed against the arena wall: stepping further back goes nowhere,
+	# so roll past the opponent to get room again (job 7, ASSUMED).
+	if _backed_to_wall(toward) and distance <= fighter.reach + 40.0:
+		if fighter.try_dodge(toward):
 			return
 
 	# 3. Close enough: maybe attack, otherwise wait or step back a little.
@@ -150,3 +158,10 @@ func _pick_block_height() -> Fighter.AttackKind:
 	if _rng.randf() >= correct_block_chance:
 		height = Fighter.AttackKind.LOW if height == Fighter.AttackKind.HIGH else Fighter.AttackKind.HIGH
 	return height
+
+
+## True when this fighter stands at the arena edge behind it, so a back-step
+## cannot make room.
+func _backed_to_wall(toward: float) -> bool:
+	var behind := fighter.position.x - toward * 60.0
+	return behind < fighter.arena_left or behind > fighter.arena_right
