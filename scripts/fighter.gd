@@ -218,6 +218,8 @@ const NET_RECOVERY := 0.35
 const NET_SPEED := 620.0
 const NET_RANGE := 340.0
 const NET_DAMAGE := 2.0
+const NET_RETRACT_DURATION := 0.35    ## ASSUMED: visual pull of the net back to the retiarius, seconds.
+const KNOCKBACK_DECEL := 1400.0       ## Pixels per second squared; existing knockback decay.
 const TANGLE_TIME := 1.3              ## ASSUMED: 1.2-1.4 s finishing window while tangled.
 const TANGLE_STEP_SLOW := 1.6         ## ASSUMED: tangled steps take 1.6x as long.
 const TANGLE_BLOCK_MULT := 0.40       ## ASSUMED: tangled fighter cannot raise a clean full block.
@@ -338,6 +340,9 @@ const WEAPONS := {
 		"mass_kg": 1.60, "length_m": 2.00, "reach": 185.0,
 		"style": AttackStyle.THRUST, "damage_scale": 1.0,
 		"shield_pierce": 0.0, "close_gap": SPEAR_CLOSE_GAP, "close_scale": SPEAR_CLOSE_SCALE,
+		# Extra separation, in pixels, so a spear keeps the opponent nearer spear range.
+		"pushback_bonus_px": 28.0,   ## ASSUMED: modest extra push on a clean spear hit (about 20-35 px).
+		"block_pushback_px": 18.0,   ## ASSUMED: smaller extra push when the spear meets a block (about 15-25 px).
 	},
 	# Short sword (hoplomachus backup weapon): no close-range penalty. ASSUMED.
 	"short_sword": {
@@ -619,6 +624,10 @@ var _net_x := 0.0
 var _net_dir := 1.0
 var _net_travelled := 0.0
 var _net_missed := false
+var _net_caught := false            # net is lying on a tangled opponent
+var _net_retracting := false        # visual pull-back only; does not lock the retiarius
+var _net_retract_time := 0.0
+var _net_retract_from_x := 0.0
 
 ## Derived runtime values computed by apply_class() from the 3 layers.
 var stamina_regen_scale := 1.0
@@ -731,6 +740,9 @@ func reset(start_x: float, start_facing: int) -> void:
 	_signature_cooldown = 0.0
 	_tangle = 0.0
 	_net_flying = false
+	_net_caught = false
+	_net_retracting = false
+	_net_retract_time = 0.0
 	_enter_state(State.IDLE)
 
 
@@ -938,6 +950,7 @@ func _physics_process(delta: float) -> void:
 	_tangle = maxf(_tangle - delta, 0.0)
 	if _net_flying:
 		_update_net(delta)
+	_update_net_return(delta)
 
 	if state != State.DEAD:
 		_update_stamina(delta)
@@ -960,7 +973,7 @@ func _physics_process(delta: float) -> void:
 					_enter_state(State.IDLE)
 
 		position.x += _knockback * delta
-		_knockback = move_toward(_knockback, 0.0, 1400.0 * delta)
+		_knockback = move_toward(_knockback, 0.0, KNOCKBACK_DECEL * delta)
 
 		_keep_apart_from_opponent()
 		_face_opponent()
@@ -1113,7 +1126,7 @@ func receive_signature_strike(attacker: Fighter, damage: float, is_around_shield
 		_take_damage(taken)
 		_spend_stamina(action_cost(BLOCK_STAMINA_COST))
 		_spark_was_blocked = true
-		_knockback = push_direction * 160.0 * _knockback_taken(attacker)
+		_knockback = _knockback_with_extra_px(160.0, _spear_pushback_px(attacker, true, true), push_direction, attacker)
 		if is_exhausted() and not is_dead():
 			_hurt_duration = GUARD_BREAK_TIME
 			_enter_state(State.HURT)
@@ -1121,7 +1134,7 @@ func receive_signature_strike(attacker: Fighter, damage: float, is_around_shield
 		return "blocked"
 	_spark_was_blocked = false
 	_flash = FLASH_TIME
-	_knockback = push_direction * 280.0 * _knockback_taken(attacker)
+	_knockback = _knockback_with_extra_px(280.0, _spear_pushback_px(attacker, false, true), push_direction, attacker)
 	got_hit.emit("hit")
 	_take_damage(damage * _armour_scale(AttackKind.HIGH, is_thrust))
 	if not is_dead():
@@ -1209,10 +1222,61 @@ func receive_charge(attacker: Fighter, damage: float) -> String:
 
 func _throw_net() -> void:
 	_net_flying = true
+	_net_caught = false
+	_net_retracting = false
+	_net_retract_time = 0.0
 	_net_dir = float(facing)
 	_net_x = position.x + _net_dir * 30.0
 	_net_travelled = 0.0
 	_net_missed = false
+
+
+## World x of the hand/hip where the retiarius carries the net.
+func _net_hand_x() -> float:
+	return position.x - float(facing) * 22.0
+
+
+## Start the purely visual pull-back from the net's last world x.
+func _start_net_retract(from_x: float) -> void:
+	_net_flying = false
+	_net_caught = false
+	_net_retracting = true
+	_net_retract_time = 0.0
+	_net_retract_from_x = from_x
+	_net_x = from_x
+
+
+## After the tangle ends, or while the net is being pulled back, move the
+## drawn net toward the retiarius. Does not change combat state.
+func _update_net_return(delta: float) -> void:
+	if _net_caught:
+		var held := opponent != null and opponent.is_tangled() and not opponent.is_dead()
+		if not held:
+			var from_x := _net_x
+			if opponent != null:
+				from_x = opponent.position.x
+			_start_net_retract(from_x)
+	if not _net_retracting:
+		return
+	_net_retract_time += delta
+	var t := clampf(_net_retract_time / NET_RETRACT_DURATION, 0.0, 1.0)
+	var eased := t * t * (3.0 - 2.0 * t)
+	_net_x = lerpf(_net_retract_from_x, _net_hand_x(), eased)
+	if t >= 1.0:
+		_net_retracting = false
+		_net_x = _net_hand_x()
+
+
+func net_is_retracting() -> bool:
+	return _net_retracting
+
+
+func net_is_caught() -> bool:
+	return _net_caught
+
+
+func net_world_x() -> float:
+	return _net_x
 
 
 func _update_net(delta: float) -> void:
@@ -1223,17 +1287,37 @@ func _update_net(delta: float) -> void:
 		var gap := absf(_net_x - opponent.position.x)
 		var passed := (_net_x - opponent.position.x) * _net_dir > 0.0
 		if gap <= 44.0 or (passed and gap <= 44.0 + step):
-			if opponent.receive_net(self, NET_DAMAGE * damage_multiplier) != "dodged":
+			var net_result := opponent.receive_net(self, NET_DAMAGE * damage_multiplier)
+			if net_result == "tangled":
 				_net_flying = false
+				_net_caught = true
+				_net_x = opponent.position.x
+				return
+			if net_result == "blocked":
+				# Shield turned the net aside: pull it straight back.
+				_start_net_retract(_net_x)
 				return
 			_net_missed = true
 	if _net_travelled >= NET_RANGE or _net_x < arena_left - 20.0 or _net_x > arena_right + 20.0:
-		_net_flying = false
+		_start_net_retract(_net_x)
 
 
-func receive_net(_attacker: Fighter, damage: float) -> String:
+func receive_net(attacker: Fighter, damage: float) -> String:
 	if state == State.DODGE or state == State.DEAD:
 		return "dodged"
+	var hit_from_front := attacker == null or signf(attacker.position.x - position.x) == float(facing)
+	# A raised guard meets the thrown net. Either block height counts: the shield
+	# is still between the net and the body (ASSUMED).
+	if state == State.BLOCK and hit_from_front:
+		_spark_position = Vector2(22.0, -125.0)
+		_spark_time = 0.15
+		_spark_was_blocked = true
+		_spend_stamina(action_cost(BLOCK_STAMINA_COST))
+		if is_exhausted() and not is_dead():
+			_hurt_duration = GUARD_BREAK_TIME
+			_enter_state(State.HURT)
+		got_hit.emit("blocked")
+		return "blocked"
 	_tangle = TANGLE_TIME
 	_flash = FLASH_TIME
 	_take_damage(damage)
@@ -1291,7 +1375,7 @@ func receive_hit(attacker: Fighter, damage: float, kind: AttackKind) -> String:
 		_take_damage(taken)
 		_spend_stamina(action_cost(BLOCK_STAMINA_COST))
 		_spark_was_blocked = true
-		_knockback = push_direction * 160.0 * _knockback_taken(attacker)
+		_knockback = _knockback_with_extra_px(160.0, _spear_pushback_px(attacker, true, false), push_direction, attacker)
 		if is_exhausted() and not is_dead():
 			_hurt_duration = GUARD_BREAK_TIME
 			_enter_state(State.HURT)
@@ -1300,7 +1384,7 @@ func receive_hit(attacker: Fighter, damage: float, kind: AttackKind) -> String:
 
 	_spark_was_blocked = false
 	_flash = FLASH_TIME
-	_knockback = push_direction * 280.0 * _knockback_taken(attacker)
+	_knockback = _knockback_with_extra_px(280.0, _spear_pushback_px(attacker, false, false), push_direction, attacker)
 	got_hit.emit("hit")
 	var is_thrust := attacker.attack_style(attacker._current_attack) == AttackStyle.THRUST
 	_take_damage(damage * _armour_scale(kind, is_thrust))
@@ -1329,6 +1413,32 @@ func _build_rate() -> float:
 
 func step_pace() -> float:
 	return _pace
+
+
+
+## Knockback velocity that travels `extra_px` further than `base_speed`,
+## scaled by the same strength/mass factor as the normal push.
+func _knockback_with_extra_px(base_speed: float, extra_px: float, push_direction: float, attacker: Fighter) -> float:
+	var scale := _knockback_taken(attacker)
+	var v := base_speed * scale
+	var extra := maxf(extra_px, 0.0) * scale
+	var boosted := sqrt(v * v + 2.0 * KNOCKBACK_DECEL * extra)
+	return push_direction * boosted
+
+
+## Layer 2 extra spear push, in pixels. Zero for every other weapon.
+func _spear_pushback_px(attacker: Fighter, blocked: bool, signature: bool) -> float:
+	if attacker == null:
+		return 0.0
+	var weapon: Dictionary
+	if signature:
+		if attacker.signature_kind() != Signature.SPEAR_THRUST:
+			return 0.0
+		weapon = WEAPONS["hasta"]
+	else:
+		weapon = attacker.attack_weapon(attacker._current_attack)
+	var key := "block_pushback_px" if blocked else "pushback_bonus_px"
+	return float(weapon.get(key, 0.0))
 
 
 func _knockback_taken(attacker: Fighter) -> float:
@@ -2076,7 +2186,7 @@ func _draw_retiarius(cloth: Color, dark: Color) -> void:
 	if state == State.SPECIAL:
 		# Swinging the net back over the shoulder before the throw.
 		net_centre = Vector2(-26, -150 + d)
-	if not _net_flying:
+	if not _net_flying and not _net_caught and not _net_retracting:
 		draw_circle(net_centre, 12, _tint(Color(0.85, 0.8, 0.65)))
 		for offset in [-6.0, 0.0, 6.0]:
 			draw_line(net_centre + Vector2(offset, -11), net_centre + Vector2(offset, 11), dark, 1.5)
@@ -2124,13 +2234,31 @@ func _draw_net_shape(centre: Vector2, half: Vector2, color: Color) -> void:
 			centre + Vector2(half.x, -half.y + 2.0 * half.y * f), color, 1.5)
 
 
-## The thrown net flying through the air (drawn in this fighter's local space,
-## which is mirrored by the facing, so convert the world x back).
+## The thrown net flying through the air, or being pulled back (drawn in this
+## fighter's local space, which is mirrored by the facing, so convert world x).
 func _draw_flying_net() -> void:
-	if not _net_flying:
+	if _net_flying:
+		var local_x := (_net_x - position.x) * float(facing)
+		_draw_net_shape(Vector2(local_x, -95.0), Vector2(26.0, 34.0), Color(0.9, 0.86, 0.7, 0.95))
+		return
+	if _net_caught and opponent != null and opponent.is_tangled() and not opponent.is_dead():
+		_draw_net_cord(opponent.position.x)
+		return
+	if not _net_retracting:
 		return
 	var local_x := (_net_x - position.x) * float(facing)
-	_draw_net_shape(Vector2(local_x, -95.0), Vector2(26.0, 34.0), Color(0.9, 0.86, 0.7, 0.95))
+	# Shrink a little as it comes home, and keep the tether visible.
+	var t := clampf(_net_retract_time / NET_RETRACT_DURATION, 0.0, 1.0)
+	var half := Vector2(lerpf(26.0, 14.0, t), lerpf(34.0, 16.0, t))
+	_draw_net_cord(_net_x)
+	_draw_net_shape(Vector2(local_x, lerpf(-90.0, -70.0, t)), half, Color(0.9, 0.86, 0.7, 0.95))
+
+
+## Tether from the retiarius hip to a world x.
+func _draw_net_cord(world_x: float) -> void:
+	var hand := Vector2(-22.0, -72.0)
+	var local_x := (world_x - position.x) * float(facing)
+	draw_line(hand, Vector2(local_x, -88.0), Color(0.78, 0.72, 0.55, 0.9), 1.6)
 
 
 ## The net lying over a tangled fighter.

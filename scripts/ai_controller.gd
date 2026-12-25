@@ -99,8 +99,9 @@ func _decide() -> void:
 		fighter.move_input = toward
 		return
 
-	# 2b. Retiarius net throw from mid/long range.
-	if fighter.signature_kind() == Fighter.Signature.NET 			and fighter.signature_cooldown_left() <= 0.0 			and fighter.stamina >= fighter.action_cost(Fighter.SIGNATURE_COST) 			and distance > fighter.reach * 0.65 and distance <= 300.0 			and target.state != Fighter.State.DODGE 			and not target.is_tangled() 			and _rng.randf() < sig_chance:
+	# 2b. Retiarius net throw from mid/long range. Skip a guard that is already up:
+	# a raised shield turns the net aside (Layer 3, ASSUMED tactic).
+	if fighter.signature_kind() == Fighter.Signature.NET 			and fighter.signature_cooldown_left() <= 0.0 			and fighter.stamina >= fighter.action_cost(Fighter.SIGNATURE_COST) 			and distance > fighter.reach * 0.65 and distance <= 300.0 			and target.state != Fighter.State.DODGE 			and not target.is_tangled() 			and not target.is_blocking() 			and _rng.randf() < sig_chance:
 		fighter.move_input = 0.0
 		if fighter.try_signature():
 			return
