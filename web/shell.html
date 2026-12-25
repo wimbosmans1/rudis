@@ -3,6 +3,9 @@
 	<head>
 		<meta charset="utf-8">
 		<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
+		<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+		<meta http-equiv="Pragma" content="no-cache">
+		<meta http-equiv="Expires" content="0">
 		<title>$GODOT_PROJECT_NAME</title>
 		<style>
 html, body, #canvas {
@@ -159,7 +162,6 @@ body {
 		<script>
 const GODOT_CONFIG = $GODOT_CONFIG;
 const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
-const engine = new Engine(GODOT_CONFIG);
 
 (function () {
 	const statusOverlay = document.getElementById('status');
@@ -227,7 +229,7 @@ const engine = new Engine(GODOT_CONFIG);
 						return Promise.reject(new Error('Service worker already exists.'));
 					}
 					return registration;
-				}).then(() => engine.installServiceWorker()),
+				}).then(() => new Engine(GODOT_CONFIG).installServiceWorker()),
 				// For some reason, `getRegistration()` can stall
 				new Promise((resolve) => {
 					setTimeout(() => resolve(), 2000);
@@ -245,16 +247,56 @@ const engine = new Engine(GODOT_CONFIG);
 		}
 	} else {
 		setStatusMode('progress');
-		engine.startGame({
-			'onProgress': function (current, total) {
-				if (current > 0 && total > 0) {
-					statusProgress.value = current;
-					statusProgress.max = total;
-				} else {
-					statusProgress.removeAttribute('value');
-					statusProgress.removeAttribute('max');
+		let loadedVersion = null;
+		let lastVersionCheck = 0;
+
+		function fetchLiveVersion() {
+			return fetch('version.json?t=' + Date.now(), { cache: 'no-store' })
+				.then((r) => (r.ok ? r.json() : null))
+				.then((d) => (d && typeof d.version === 'string' && d.version ? d.version : null))
+				.catch(() => null);
+		}
+
+		function checkForUpdate() {
+			const now = Date.now();
+			if (!loadedVersion || now - lastVersionCheck < 15000) return;
+			lastVersionCheck = now;
+			fetchLiveVersion().then((ver) => {
+				if (ver && ver !== loadedVersion) {
+					window.location.replace(window.location.pathname + '?v=' + encodeURIComponent(ver));
 				}
-			},
+			});
+		}
+
+		document.addEventListener('visibilitychange', function () {
+			if (!document.hidden) checkForUpdate();
+		});
+		window.addEventListener('pageshow', function (ev) {
+			if (ev && ev.persisted) checkForUpdate();
+		});
+
+		fetchLiveVersion().then((ver) => {
+			lastVersionCheck = Date.now();
+			if (ver) {
+				loadedVersion = ver;
+				const pckUrl = 'index.pck?v=' + encodeURIComponent(ver);
+				GODOT_CONFIG.mainPack = pckUrl;
+				if (GODOT_CONFIG.fileSizes && GODOT_CONFIG.fileSizes['index.pck']) {
+					GODOT_CONFIG.fileSizes[pckUrl] = GODOT_CONFIG.fileSizes['index.pck'];
+				}
+			}
+			const engine = new Engine(GODOT_CONFIG);
+			return engine.startGame({
+				'onProgress': function (current, total) {
+					if (current > 0 && total > 0) {
+						statusProgress.value = current;
+						statusProgress.max = total;
+					} else {
+						statusProgress.removeAttribute('value');
+						statusProgress.removeAttribute('max');
+					}
+				},
+			});
 		}).then(() => {
 			setStatusMode('hidden');
 		}, displayFailureNotice);
