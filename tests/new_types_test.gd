@@ -102,7 +102,9 @@ func _run() -> void:
 	p.apply_class(G.HOPLOMACHUS)
 	var spear_windup: float = p.attack_timing(Fighter.AttackKind.HIGH)["windup"]
 	_check(thraex_windup < murmillo_windup, "short sica swings quicker than the gladius (%.2f s vs %.2f s)" % [thraex_windup, murmillo_windup])
-	_check(spear_windup > murmillo_windup, "long spear swings slower than the gladius (%.2f s vs %.2f s)" % [spear_windup, murmillo_windup])
+	# Job 19: the spear is thrust, so its length no longer makes it slower than the gladius swing.
+	_check(spear_windup < murmillo_windup and spear_windup >= 0.25,
+		"long spear thrusts, and is no longer slower than the gladius swing (%.2f s vs %.2f s)" % [spear_windup, murmillo_windup])
 	_check(p.reach > 150.0, "hoplomachus reaches beyond the retiarius (%.0f vs 150)" % p.reach)
 
 	# ---- Signatures and no net for new types ----

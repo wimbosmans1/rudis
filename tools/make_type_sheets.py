@@ -547,9 +547,18 @@ def weapon_hand_angle(kind, p, pose):
             ang = -1.25
         elif pose == "block_low":
             ang = 0.45
+        elif pose == "high_windup":
+            # Pulled back along the shaft, tip still pointing forward: a thrust, not a swing.
+            hand = (24, 33)
+            ang = -0.04
         elif pose == "high_strike":
-            ang = 0.10
+            hand = (48, 32)
+            ang = 0.0
+        elif pose == "low_windup":
+            hand = (23, 42)
+            ang = 0.28
         elif pose == "low_strike":
+            hand = (48, 42)
             ang = 0.22
     return hand, ang
 

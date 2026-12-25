@@ -130,6 +130,27 @@ const HIGH_RETURN := 1.028      ## High strike back to guard, 58.9 degrees.
 const LOW_PULLBACK := 2.327     ## Guard to low wind-up, 133.3 degrees.
 const LOW_STRIKE := 2.513       ## Low wind-up to low strike, 144.0 degrees.
 const LOW_RETURN := 1.443       ## Low strike back to guard, 82.7 degrees.
+
+# Weapon fighting styles (job 19). One shared model, two motions.
+# SWING: the arm and weapon turn about the shoulder.
+#   I = arm inertia + weapon_mass * weapon_length^2 / 3
+#   time = SWING_PACE * sqrt(2 * angle * I / (SWING_TORQUE_NM * strength))
+# THRUST: the arm and weapon are driven straight along the weapon.
+#   moving mass = ARM_MASS_KG + weapon_mass_kg   (the arm travels with the weapon)
+#   time = sqrt(2 * distance * mass / (THRUST_FORCE_N * strength))
+# Length does not enter the thrust, so a long trident or spear is not slowed by L^2.
+# Distances and the thrust force are ASSUMED, chosen so a thrust stays readable
+# (about 0.30-0.36 s high wind-up) and is not an instant hit.
+enum AttackStyle { SWING, THRUST }
+const THRUST_FORCE_N := 117.0          ## ASSUMED straight-line drive of arm and weapon.
+const THRUST_HIGH_PULLBACK_M := 0.20   ## ASSUMED: draw the weapon back, high line.
+const THRUST_HIGH_STRIKE_M := 0.40     ## ASSUMED: drive it forward, high line.
+const THRUST_HIGH_RETURN_M := 0.22     ## ASSUMED: bring it back to guard.
+const THRUST_LOW_PULLBACK_M := 0.37    ## ASSUMED: low line, a bit longer travel than high.
+const THRUST_LOW_STRIKE_M := 0.74      ## ASSUMED.
+const THRUST_LOW_RETURN_M := 0.32      ## ASSUMED.
+## How far a thrusting sprite slides forward on the strike, in screen pixels. ASSUMED.
+const THRUST_LUNGE_PX := 10.0
 const DODGE_COST := 14.0          ## Stamina spent on a dodge roll.
 const DODGE_TIME := 0.40          ## How long the roll lasts (you cannot be hit).
 const DODGE_SPEED := 430.0        ## Roll speed in pixels per second.
@@ -509,6 +530,17 @@ func reset(start_x: float, start_facing: int) -> void:
 # ---------------------------------------------------------------------------
 
 
+## How this fighter's normal high or low attack moves.
+## Retiarius trident and hoplomachus spear are thrust (jabbed straight).
+## Gladius types stay on the swing Wim already approved: the murmillo source
+## says the gladius could "thrust and swing", and changing those timings would
+## move the approved feel. The thraex sica is a curved cut, so it stays a swing.
+func attack_style(_kind: AttackKind = AttackKind.HIGH) -> AttackStyle:
+	if gladiator_class == GladiatorClass.RETIARIUS or gladiator_class == GladiatorClass.HOPLOMACHUS:
+		return AttackStyle.THRUST
+	return AttackStyle.SWING
+
+
 ## Seconds needed to swing the arm and weapon through angle_rad, from rest.
 func _swing_time(angle_rad: float) -> float:
 	var inertia := ARM_MASS_KG * ARM_LENGTH_M * ARM_LENGTH_M / 3.0
@@ -517,18 +549,37 @@ func _swing_time(angle_rad: float) -> float:
 	return SWING_PACE * sqrt(2.0 * angle_rad * inertia / (SWING_TORQUE_NM * strength))
 
 
-## Attack data for this fighter. The wind-up is the pull-back plus the swing
+## Seconds needed to drive the arm and weapon straight through distance_m, from rest.
+func _thrust_time(distance_m: float) -> float:
+	var mass := ARM_MASS_KG + weapon_mass_kg
+	return sqrt(2.0 * distance_m * mass / (THRUST_FORCE_N * strength))
+
+
+## Attack data for this fighter. The wind-up is the pull-back plus the strike
 ## forward, so the opponent can see the start. Recovery is the return to guard.
+## A swing uses the rotational model; a thrust uses the straight-line model.
 func attack_timing(kind: AttackKind) -> Dictionary:
 	var data: Dictionary = ATTACKS[kind].duplicate()
+	var thrusting := attack_style(kind) == AttackStyle.THRUST
 	if kind == AttackKind.HIGH:
-		data["pullback"] = _swing_time(HIGH_PULLBACK)
-		data["strike"] = _swing_time(HIGH_STRIKE)
-		data["recovery"] = _swing_time(HIGH_RETURN)
+		if thrusting:
+			data["pullback"] = _thrust_time(THRUST_HIGH_PULLBACK_M)
+			data["strike"] = _thrust_time(THRUST_HIGH_STRIKE_M)
+			data["recovery"] = _thrust_time(THRUST_HIGH_RETURN_M)
+		else:
+			data["pullback"] = _swing_time(HIGH_PULLBACK)
+			data["strike"] = _swing_time(HIGH_STRIKE)
+			data["recovery"] = _swing_time(HIGH_RETURN)
 	else:
-		data["pullback"] = _swing_time(LOW_PULLBACK)
-		data["strike"] = _swing_time(LOW_STRIKE)
-		data["recovery"] = _swing_time(LOW_RETURN)
+		if thrusting:
+			data["pullback"] = _thrust_time(THRUST_LOW_PULLBACK_M)
+			data["strike"] = _thrust_time(THRUST_LOW_STRIKE_M)
+			data["recovery"] = _thrust_time(THRUST_LOW_RETURN_M)
+		else:
+			data["pullback"] = _swing_time(LOW_PULLBACK)
+			data["strike"] = _swing_time(LOW_STRIKE)
+			data["recovery"] = _swing_time(LOW_RETURN)
+	data["style"] = AttackStyle.THRUST if thrusting else AttackStyle.SWING
 	data["windup"] = data["pullback"] + data["strike"]
 	# Skill: a practised fighter brings the weapon back to guard sooner.
 	data["recovery"] = data["recovery"] / skill
@@ -1288,6 +1339,27 @@ func _murmillo_pose_index() -> int:
 			return 0
 
 
+## Forward slide of a thrusting weapon during the strike, so the jab reads
+## as a straight push rather than a swing. Zero for swing weapons.
+func _thrust_lunge_px() -> float:
+	if state != State.ATTACK or attack_style(_current_attack) != AttackStyle.THRUST:
+		return 0.0
+	var data: Dictionary = attack_timing(_current_attack)
+	var pullback: float = data["pullback"]
+	var windup: float = data["windup"]
+	var active_end: float = windup + data["active"]
+	var total: float = active_end + data["recovery"]
+	if _state_time < pullback:
+		return 0.0
+	if _state_time < windup:
+		var u := (_state_time - pullback) / maxf(windup - pullback, 0.001)
+		return THRUST_LUNGE_PX * clampf(u, 0.0, 1.0)
+	if _state_time < active_end:
+		return THRUST_LUNGE_PX
+	var back := (_state_time - active_end) / maxf(total - active_end, 0.001)
+	return THRUST_LUNGE_PX * (1.0 - clampf(back, 0.0, 1.0))
+
+
 func _draw_pixel_murmillo() -> void:
 	var pose_idx := _murmillo_pose_index()
 	var src := Rect2(pose_idx * MURMILLO_FRAME_W, 0, MURMILLO_FRAME_W, MURMILLO_FRAME_H)
@@ -1389,7 +1461,7 @@ func _draw_pixel_type() -> void:
 		pose_idx = TYPE_SIGNATURE_FRAME
 	var src := Rect2(pose_idx * TYPE_FRAME_W, 0, TYPE_FRAME_W, TYPE_FRAME_H)
 	var dest := Rect2(
-		-TYPE_ANCHOR.x * MURMILLO_SCALE,
+		-TYPE_ANCHOR.x * MURMILLO_SCALE + _thrust_lunge_px(),
 		-TYPE_ANCHOR.y * MURMILLO_SCALE,
 		TYPE_FRAME_W * MURMILLO_SCALE,
 		TYPE_FRAME_H * MURMILLO_SCALE

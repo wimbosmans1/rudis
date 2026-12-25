@@ -1,0 +1,114 @@
+extends SceneTree
+## Fast check for job 19 (weapon fighting styles: thrust vs swing).
+##
+##   godot --headless --path . --script res://tests/fighting_styles_test.gd
+##
+## Long weapons (retiarius trident, hoplomachus spear) thrust in a straight line,
+## so their length does not slow them. Swords and the curved sica still swing,
+## with rotational inertia. Wind-ups stay inside a readable reaction window.
+
+var _main: Node2D
+var _failures := 0
+var _passes := 0
+
+
+func _initialize() -> void:
+	_main = load("res://scenes/main.tscn").instantiate()
+	root.add_child(_main)
+	_run.call_deferred()
+
+
+func _check(ok: bool, what: String) -> void:
+	print(("PASS  " if ok else "FAIL  ") + what)
+	if ok:
+		_passes += 1
+	else:
+		_failures += 1
+
+
+func _run() -> void:
+	await physics_frame
+	await physics_frame
+	var p: Fighter = _main.player
+	var G := Fighter.GladiatorClass
+	var H := Fighter.AttackKind.HIGH
+	var L := Fighter.AttackKind.LOW
+
+	var thrust_types := [G.RETIARIUS, G.HOPLOMACHUS]
+	var swing_types := [G.MURMILLO, G.SECUTOR, G.THRAEX, G.PROVOCATOR]
+	for k in thrust_types:
+		p.apply_class(k)
+		_check(p.attack_style(H) == Fighter.AttackStyle.THRUST and p.attack_style(L) == Fighter.AttackStyle.THRUST,
+			"%s high and low attacks are thrusts" % Fighter.class_name_of(k))
+	for k in swing_types:
+		p.apply_class(k)
+		_check(p.attack_style(H) == Fighter.AttackStyle.SWING and p.attack_style(L) == Fighter.AttackStyle.SWING,
+			"%s high and low attacks stay swings" % Fighter.class_name_of(k))
+
+	# Length must not slow a thrust. Same mass and strength, much longer weapon.
+	p.apply_class(G.RETIARIUS)
+	var short_len := p.weapon_length_m
+	var w_short: float = p.attack_timing(H)["windup"]
+	p.weapon_length_m = short_len * 2.0
+	var w_long: float = p.attack_timing(H)["windup"]
+	_check(is_equal_approx(w_short, w_long),
+		"doubling trident length does not change the thrust wind-up (%.3f s vs %.3f s)" % [w_short, w_long])
+	p.weapon_length_m = short_len
+
+	# Length still slows a swing, through L^2.
+	p.apply_class(G.MURMILLO)
+	var mur_len := p.weapon_length_m
+	var s_short: float = p.attack_timing(H)["windup"]
+	p.weapon_length_m = mur_len * 2.0
+	var s_long: float = p.attack_timing(H)["windup"]
+	_check(s_long > s_short + 0.05,
+		"doubling gladius length still slows the swing (%.3f s vs %.3f s)" % [s_long, s_short])
+	p.weapon_length_m = mur_len
+
+	# Heavier weapon still slows a thrust, because the moving mass is larger.
+	p.apply_class(G.HOPLOMACHUS)
+	var spear_mass := p.weapon_mass_kg
+	var h_light: float = p.attack_timing(H)["windup"]
+	p.weapon_mass_kg = spear_mass + 2.0
+	var h_heavy: float = p.attack_timing(H)["windup"]
+	_check(h_heavy > h_light, "a heavier spear is slower to thrust (%.3f s vs %.3f s)" % [h_heavy, h_light])
+	p.weapon_mass_kg = spear_mass
+
+	# Strength still speeds a thrust.
+	var st := p.strength
+	var h0: float = p.attack_timing(H)["windup"]
+	p.strength = st * 1.4
+	var h1: float = p.attack_timing(H)["windup"]
+	_check(h1 < h0, "a stronger hoplomachus thrusts quicker (%.3f s vs %.3f s)" % [h1, h0])
+	p.strength = st
+
+	# Readable window: not a slow swing, not an instant hit.
+	for k in Fighter.CLASS_ORDER:
+		p.apply_class(k)
+		for kind in [H, L]:
+			var w: float = p.attack_timing(kind)["windup"]
+			var label := "%s %s" % [Fighter.class_name_of(k), "high" if kind == H else "low"]
+			_check(w >= 0.25 and w <= 0.55,
+				"%s wind-up stays readable (%.3f s)" % [label, w])
+
+	p.apply_class(G.RETIARIUS)
+	var ret_high: float = p.attack_timing(H)["windup"]
+	p.apply_class(G.HOPLOMACHUS)
+	var hop_high: float = p.attack_timing(H)["windup"]
+	p.apply_class(G.MURMILLO)
+	var mur_high: float = p.attack_timing(H)["windup"]
+	_check(ret_high < 0.45 and hop_high < 0.45,
+		"long thrusts are no longer slow swings (retiarius %.3f s, hoplomachus %.3f s)" % [ret_high, hop_high])
+	_check(absf(mur_high - 0.352) < 0.01,
+		"murmillo high swing stays at the approved pace (%.3f s)" % mur_high)
+
+	# Job 17 identities still there.
+	p.apply_class(G.RETIARIUS)
+	_check(is_equal_approx(p.damage_scale, 0.75) and is_equal_approx(p.max_health, 85.0),
+		"retiarius keeps weak hits and 85 health")
+	p.apply_class(G.THRAEX)
+	_check(is_equal_approx(Fighter.AROUND_SHIELD_PART, 0.35), "thraex still cuts around a high block")
+
+	print("%d passed, %d failed" % [_passes, _failures])
+	print("ALL PASSED" if _failures == 0 else "FAILED: %d" % _failures)
+	quit(0 if _failures == 0 else 1)
