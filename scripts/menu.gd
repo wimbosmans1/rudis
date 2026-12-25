@@ -1,9 +1,16 @@
 extends CanvasLayer
-## The title screen ("RUDIS" + Start) and the end-of-round screen
-## ("Victory" / "Defeat" + Restart). Only realistic Roman pairings are allowed.
+## The title screen ("RUDIS" + Start / Career), end-of-round screen
+## ("Victory" / "Defeat" + Restart), and the Phase 1 Capua Ludus screen.
+## Only realistic Roman pairings are allowed.
 
 signal start_pressed
 signal restart_pressed
+signal career_pressed
+signal ludus_action_pressed(action_id: String)
+signal career_enter_arena_pressed
+signal career_return_ludus_pressed
+signal career_new_pressed
+signal career_title_pressed
 ## who is "player" or "opponent". kind is Fighter.GladiatorClass.
 signal type_chosen(who: String, kind: int)
 ## Violence setting (job 6). level is BloodFx.Level.
@@ -11,8 +18,10 @@ signal violence_chosen(level: int)
 
 var _title_screen: Control
 var _result_screen: Control
+var _ludus_screen: LudusScreen
 var _result_label: Label
 var _start_button: Button
+var _career_button: Button
 var _restart_button: Button
 var _player_kind := Fighter.GladiatorClass.MURMILLO
 var _opponent_kind := Fighter.GladiatorClass.THRAEX
@@ -25,12 +34,20 @@ func _ready() -> void:
 	layer = 10
 	_title_screen = _build_title_screen()
 	_result_screen = _build_result_screen()
+	_ludus_screen = LudusScreen.new()
+	add_child(_ludus_screen)
+	_ludus_screen.action_requested.connect(func(id: String) -> void: ludus_action_pressed.emit(id))
+	_ludus_screen.enter_arena_pressed.connect(func() -> void: career_enter_arena_pressed.emit())
+	_ludus_screen.return_to_ludus_pressed.connect(func() -> void: career_return_ludus_pressed.emit())
+	_ludus_screen.new_career_pressed.connect(func() -> void: career_new_pressed.emit())
+	_ludus_screen.back_to_title_pressed.connect(func() -> void: career_title_pressed.emit())
 	show_title()
 
 
 func show_title() -> void:
 	_title_screen.visible = true
 	_result_screen.visible = false
+	_ludus_screen.hide_screen()
 	_start_button.grab_focus()
 
 
@@ -40,12 +57,30 @@ func show_result(won: bool) -> void:
 		Color(1.0, 0.85, 0.35) if won else Color(0.85, 0.85, 0.9))
 	_title_screen.visible = false
 	_result_screen.visible = true
+	_ludus_screen.hide_screen()
 	_restart_button.grab_focus()
+
+
+func show_ludus(career: CareerState) -> void:
+	_title_screen.visible = false
+	_result_screen.visible = false
+	_ludus_screen.show_ludus(career)
+
+
+func refresh_ludus(career: CareerState) -> void:
+	_ludus_screen.refresh(career)
+
+
+func show_career_result(career: CareerState, outcome: Dictionary) -> void:
+	_title_screen.visible = false
+	_result_screen.visible = false
+	_ludus_screen.show_career_result(career, outcome)
 
 
 func hide_all() -> void:
 	_title_screen.visible = false
 	_result_screen.visible = false
+	_ludus_screen.hide_screen()
 
 
 func is_title_visible() -> bool:
@@ -54,6 +89,27 @@ func is_title_visible() -> bool:
 
 func is_result_visible() -> bool:
 	return _result_screen.visible
+
+
+func is_ludus_visible() -> bool:
+	return _ludus_screen.is_ludus_visible()
+
+
+func is_career_result_visible() -> bool:
+	return _ludus_screen.is_career_result_visible()
+
+
+func get_ludus_screen() -> LudusScreen:
+	return _ludus_screen
+
+
+func get_career_button() -> Button:
+	return _career_button
+
+
+func set_has_saved_career(has_save: bool) -> void:
+	if _career_button != null:
+		_career_button.text = "Continue Career (Capua)" if has_save else "Career (Capua 73 BC)"
 
 
 func get_result_text() -> String:
@@ -190,11 +246,28 @@ func _build_title_screen() -> Control:
 	column.add_child(_make_type_row("You", "player"))
 	column.add_child(_make_type_row("Opponent", "opponent"))
 	column.add_child(_make_violence_row())
+	var cta_row := HBoxContainer.new()
+	cta_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	cta_row.add_theme_constant_override("separation", 18)
 	_start_button = _make_button("Start")
 	_start_button.pressed.connect(func() -> void: start_pressed.emit())
-	column.add_child(_start_button)
+	cta_row.add_child(_start_button)
+	_career_button = _make_button("Career (Capua 73 BC)")
+	_career_button.custom_minimum_size = Vector2(400, 72)
+	_career_button.add_theme_font_size_override("font_size", 30)
+	for state in ["normal", "hover", "pressed", "focus"]:
+		var box := StyleBoxFlat.new()
+		box.bg_color = Color(0.45, 0.14, 0.09, 0.94) if state == "normal" else Color(0.56, 0.19, 0.11, 0.98)
+		box.border_color = Color(0.95, 0.78, 0.38, 0.98)
+		box.set_border_width_all(2)
+		box.set_corner_radius_all(6)
+		_career_button.add_theme_stylebox_override(state, box)
+	_career_button.pressed.connect(func() -> void: career_pressed.emit())
+	cta_row.add_child(_career_button)
+	column.add_child(cta_row)
 	column.add_child(_make_label(
-		"Move: A / D or arrows    High attack: J or Up    Low attack: K or Down\n" +
+		"Move: A / D or arrows    High attack: J or Up    Low attack: K or Down
+" +
 		"Block high (hold): L or Shift    Block low: hold L or Shift + K or Down    Dodge roll: Space", 20, Color(0.9, 0.9, 0.9)))
 	return screen
 

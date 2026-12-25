@@ -678,6 +678,7 @@ func apply_class(kind: GladiatorClass) -> void:
 	var legs: Dictionary = ARMOUR[lo["legs"]]
 	var arm: Dictionary = ARMOUR[lo["arm"]]
 
+	damage_multiplier = 1.0
 	weapon_mass_kg = float(primary["mass_kg"])
 	weapon_length_m = float(primary["length_m"])
 	reach = float(primary["reach"])
@@ -705,6 +706,33 @@ func apply_class(kind: GladiatorClass) -> void:
 	dodge_scale = float(style["dodge_scale"])
 
 	stamina = minf(stamina, max_stamina)
+	queue_redraw()
+
+
+## Applies optional Career Phase 1 modifiers (Job 9 & Job 18) on top of the
+## 3-layer model. Never called in Quick Duel, so Quick Duel defaults stay exact.
+func apply_career_modifiers(mods: Dictionary) -> void:
+	if mods.is_empty():
+		return
+	# Layer 1: human training deltas (strength, endurance, skill).
+	strength = maxf(0.5, strength + float(mods.get("strength_delta", 0.0)))
+	endurance = maxf(0.5, endurance + float(mods.get("endurance_delta", 0.0)))
+	skill = maxf(0.5, skill + float(mods.get("skill_delta", 0.0)))
+	stamina_regen_scale = endurance * helmet_stamina_regen_mult
+
+	# Layer 2: gear tier and wear durability (Job 18).
+	if mods.has("gear_tier") or mods.has("gear_condition"):
+		var tier := int(mods.get("gear_tier", CareerState.GearTier.STANDARD))
+		var cond := float(mods.get("gear_condition", 100.0))
+		var mults := CareerState.gear_multipliers(tier, cond)
+		damage_multiplier *= float(mults["weapon_mult"])
+		taken_scale *= float(mults["taken_mult"])
+		block_strength = clampf(block_strength * float(mults["block_mult"]), 0.20, 0.96)
+		block_strength_low = clampf(block_strength_low * float(mults["block_mult"]), 0.20, 0.96)
+
+	# Carried-over health from previous bouts in the Capua ludus.
+	if mods.has("start_health"):
+		health = clampf(float(mods["start_health"]), 1.0, max_health)
 	queue_redraw()
 
 

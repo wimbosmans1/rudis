@@ -1,12 +1,16 @@
 extends Node2D
 ## The "director" of the game. It connects all parts of the scene and runs
-## the flow: title screen -> fight -> Victory / Defeat -> restart.
+## both Quick Duel (title -> fight -> Victory / Defeat -> restart) and
+## Phase 1 Career (title -> Capua ludus -> arena bout -> post-bout / Rudis).
 
 ## Where the fighters start, in pixels from the left of the screen.
 const PLAYER_START_X := 400.0
 const OPPONENT_START_X := 880.0
 ## Wait this long after a knock-out before showing the result.
 const RESULT_DELAY := 1.2
+## Default AI settings for Quick Duel (restored whenever Quick Duel starts).
+const DEFAULT_AI_REACTION := 0.28
+const DEFAULT_AI_BLOCK := 0.8
 
 ## Sent when a round ends. player_won is true for a Victory.
 signal round_finished(player_won: bool)
@@ -25,6 +29,8 @@ signal round_finished(player_won: bool)
 const STRIP_COLOR := Color(0.13, 0.09, 0.07)
 
 var round_active := false
+var in_career_mode := false
+var career: CareerState = CareerState.new()
 
 
 func _ready() -> void:
@@ -44,9 +50,16 @@ func _ready() -> void:
 
 	menu.start_pressed.connect(_on_start_button)
 	menu.restart_pressed.connect(_on_start_button)
+	menu.career_pressed.connect(_on_career_button)
+	menu.ludus_action_pressed.connect(_on_ludus_action)
+	menu.career_enter_arena_pressed.connect(_on_career_enter_arena)
+	menu.career_return_ludus_pressed.connect(_on_career_return_ludus)
+	menu.career_new_pressed.connect(_on_career_new)
+	menu.career_title_pressed.connect(_on_career_back_to_title)
 	menu.type_chosen.connect(_on_type_chosen)
 	menu.violence_chosen.connect(_on_violence_chosen)
 	menu.set_violence_level(blood_fx.level)
+	menu.set_has_saved_career(CareerState.has_saved_career())
 	_apply_chosen_types()
 
 	# On phones the screen is used edge to edge: the arena plus big buttons
@@ -61,10 +74,53 @@ func _ready() -> void:
 	menu.show_title()
 
 
-## Starts a new duel from full health.
+## Starts a new Quick Duel from full health (unchanged behaviour).
 func start_round() -> void:
+	in_career_mode = false
+	ai_controller.reaction_time = DEFAULT_AI_REACTION
+	ai_controller.correct_block_chance = DEFAULT_AI_BLOCK
 	_apply_chosen_types()
 	_reset_fighters()
+	menu.hide_all()
+	round_active = true
+	_set_controls_enabled(true)
+
+
+## Opens the Capua Ludus career screen (loads active save unless force_new).
+func start_career_mode(force_new: bool = false) -> void:
+	if not force_new and CareerState.has_saved_career():
+		if not career.load_from_disk():
+			career.start_new(menu.get_player_kind())
+			career.save_to_disk()
+	else:
+		career.start_new(menu.get_player_kind())
+		career.save_to_disk()
+	in_career_mode = true
+	_preview_career_fighters()
+	_set_controls_enabled(false)
+	menu.set_has_saved_career(CareerState.has_saved_career())
+	menu.show_ludus(career)
+
+
+## Enters the arena for the current scheduled Capua career bout.
+func start_career_bout() -> void:
+	if not career.active:
+		return
+	in_career_mode = true
+	player.apply_class(career.player_kind)
+	opponent.apply_class(career.opponent_kind)
+	_reset_fighters()
+	player.apply_career_modifiers(career.player_modifiers())
+	opponent.apply_career_modifiers(career.opponent_modifiers())
+	var ai_prof := career.opponent_ai_profile()
+	ai_controller.reaction_time = float(ai_prof["reaction_time"])
+	ai_controller.correct_block_chance = float(ai_prof["correct_block_chance"])
+	player.display_name = "You - " + _class_name(career.player_kind)
+	opponent.display_name = "%s %s" % [career.opponent_rank, _class_name(career.opponent_kind)]
+	hud.refresh_names()
+	touch_controls.set_attack_labels(
+		player.attack_label(Fighter.AttackKind.HIGH),
+		player.attack_label(Fighter.AttackKind.LOW))
 	menu.hide_all()
 	round_active = true
 	_set_controls_enabled(true)
@@ -93,8 +149,64 @@ func _on_start_button() -> void:
 	start_round()
 
 
+func _on_career_button() -> void:
+	sfx.unlock()
+	start_career_mode(false)
+
+
+func _on_career_enter_arena() -> void:
+	sfx.unlock()
+	start_career_bout()
+
+
+func _on_career_return_ludus() -> void:
+	_preview_career_fighters()
+	menu.show_ludus(career)
+
+
+func _on_career_new() -> void:
+	start_career_mode(true)
+
+
+func _on_career_back_to_title() -> void:
+	in_career_mode = false
+	_apply_chosen_types()
+	_reset_fighters()
+	menu.set_has_saved_career(CareerState.has_saved_career())
+	menu.show_title()
+
+
+func _on_ludus_action(action_id: String) -> void:
+	match action_id:
+		"train_strength":
+			career.train("strength")
+		"train_endurance":
+			career.train("endurance")
+		"train_skill":
+			career.train("skill")
+		"rest":
+			career.rest_or_heal()
+		"repair":
+			career.repair_gear()
+		"upgrade":
+			career.upgrade_gear()
+	career.save_to_disk()
+	menu.refresh_ludus(career)
+
+
+func _preview_career_fighters() -> void:
+	player.apply_class(career.player_kind)
+	opponent.apply_class(career.opponent_kind)
+	_reset_fighters()
+	player.apply_career_modifiers(career.player_modifiers())
+	opponent.apply_career_modifiers(career.opponent_modifiers())
+	player.display_name = "You - " + _class_name(career.player_kind)
+	opponent.display_name = "%s %s" % [career.opponent_rank, _class_name(career.opponent_kind)]
+	hud.refresh_names()
+
+
 ## Puts the chosen types on the two fighters. Six types can be chosen, and
-## either side may be any type, including a mirror match.
+## either side may be any realistic pairing.
 func _apply_chosen_types() -> void:
 	var player_kind: int = menu.get_player_kind()
 	var opponent_kind: int = menu.get_opponent_kind()
@@ -148,5 +260,10 @@ func _on_fighter_died(fighter: Fighter) -> void:
 	var player_won := fighter != player
 	# A short pause so you can see the final blow, then the result.
 	await get_tree().create_timer(RESULT_DELAY).timeout
-	menu.show_result(player_won)
+	if in_career_mode:
+		var outcome := career.record_bout_result(player_won, player.health)
+		menu.set_has_saved_career(CareerState.has_saved_career())
+		menu.show_career_result(career, outcome)
+	else:
+		menu.show_result(player_won)
 	round_finished.emit(player_won)
