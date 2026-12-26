@@ -162,7 +162,7 @@ func _run() -> void:
 	var nc_buttons: Array = []
 	for b in menu._new_career_screen.find_children("*", "Button", true, false):
 		nc_buttons.append(b)
-	_check(nc_buttons.size() == 3 + 6 + 2, "New Career setup has Role (3), You (6), Back, Start Career; Violence moved to Options (%d)" % nc_buttons.size())
+	_check(nc_buttons.size() == 3 + 6 + 2 + 1, "New Career setup has Role (3), You (6), autosave slot, Back, Start Career; Violence moved to Options (%d)" % nc_buttons.size())
 	_check(menu.get_role_button(R.FREE_GLADIATOR).disabled and menu.get_role_button(R.FREE_GLADIATOR).text.contains("Locked"),
 		"New Career setup marks locked roles (Locked)")
 	_buttons_inside(nc_buttons, "New Career setup", 40.0)
@@ -335,54 +335,32 @@ func _run() -> void:
 	await _wait(3)
 	_check(menu.is_ludus_visible() and _main.in_career_mode, "Start Career opens the Ludus")
 	var ludus: LudusScreen = menu.get_ludus_screen()
-	var save_btn: Button = ludus.get_save_career_button()
-	_check(save_btn != null and save_btn.text == "Save Career" and save_btn.icon != null,
-		"Ludus has a Save Career button with the wax-tablet icon")
+	var save_btn: Control = ludus.get_save_career_button()
+	_check(save_btn is Label and not (save_btn is Button) and (save_btn as Label).text.begins_with("Autosaved"),
+		"Sprint 1: Ludus has no manual Save Career button, only an autosave indicator (%s)" % (save_btn as Label).text)
+	_check(_main.career.current_slot >= 1 and CareerState.slot_occupied(_main.career.current_slot),
+		"new career is autosaved into its slot (%d)" % _main.career.current_slot)
+	_check((save_btn as Label).text == "Autosaved · Slot %d" % _main.career.current_slot, "indicator names the active slot")
 	await _wait(2)
-	_fits(ludus.get_ludus_root(), "Slave Ludus with Save Career")
+	_fits(ludus.get_ludus_root(), "Slave Ludus with autosave indicator")
 	var ludus_buttons: Array = []
 	for b in ludus.get_ludus_root().find_children("*", "Button", true, false):
 		ludus_buttons.append(b)
+	var has_save_button := false
+	for b in ludus_buttons:
+		if (b as Button).text == "Save Career":
+			has_save_button = true
+	_check(not has_save_button, "no Save Career button among the Ludus buttons")
 	_buttons_inside(ludus_buttons, "Slave Ludus", 40.0)
 	_no_overlap(ludus_buttons, "Slave Ludus")
-
-	save_btn.pressed.emit()
+	# A ludus action autosaves into the active slot.
+	var slot_now: int = _main.career.current_slot
+	_main.career.denarii = 77
+	ludus.get_action_button("rest").pressed.emit()
 	await _wait(2)
-	_check(menu.is_slots_visible() and not menu.is_ludus_visible(), "Save Career opens the 10-slot screen")
-	_check(slots.mode == SaveSlotsScreen.Mode.SAVE and slots.get_title_text() == "SAVE CAREER", "slot screen opens in Save mode")
-	_check(slots.get_back_button().text == "Back to Ludus", "Save mode offers Back to Ludus")
-	_check(not slots.get_slot_button(1).disabled and slots.get_slot_button(1).text.contains("Empty Slot"),
-		"empty slots are tappable in Save mode")
-	_check(not slots.get_clear_button(10).visible, "Save mode hides the Clear buttons")
-	await _wait(2)
-	_fits(slots, "10-slot Save Career screen")
-	var save_buttons: Array = [slots.get_back_button()]
-	for i in range(1, 11):
-		save_buttons.append(slots.get_slot_button(i))
-	_buttons_inside(save_buttons, "10-slot Save screen", 80.0)
-	_no_overlap(save_buttons, "10-slot Save screen")
-
-	slots.get_slot_button(1).pressed.emit()
-	await _wait(1)
-	_check(CareerState.slot_occupied(1) and slots.get_status_text() == "Saved to Slot 1", "tapping empty Slot 1 saves and confirms")
-	_check(slots.get_slot_button(1).text.contains("Slave") and _main.career.current_slot == 1,
-		"Slot 1 card updates and the career links to Slot 1")
-	# Slot 10 holds the other Lanista career: first tap asks, second tap overwrites.
-	slots.get_slot_button(10).pressed.emit()
-	await _wait(1)
-	var still_lan := CareerState.new()
-	still_lan.load_from_slot(10)
-	_check(slots.get_slot_button(10).text.contains("Tap again to overwrite Slot 10") and still_lan.role == R.LANISTA,
-		"first tap on an occupied slot asks to overwrite and does not overwrite yet")
-	slots.get_slot_button(10).pressed.emit()
-	await _wait(1)
-	var over := CareerState.new()
-	over.load_from_slot(10)
-	_check(over.role == R.SLAVE and slots.get_status_text() == "Saved to Slot 10" and _main.career.current_slot == 10,
-		"second tap overwrites Slot 10 and confirms")
-	slots.get_back_button().pressed.emit()
-	await _wait(2)
-	_check(menu.is_ludus_visible() and not menu.is_slots_visible(), "Back to Ludus returns to the Ludus")
+	var autos := CareerState.new()
+	autos.load_from_slot(slot_now)
+	_check(autos.denarii == _main.career.denarii, "ludus action autosaves the active slot")
 
 	# Load from Main Menu.
 	menu.career_title_pressed.emit()
@@ -414,7 +392,7 @@ func _run() -> void:
 	slots.get_slot_button(10).pressed.emit()
 	await _wait(3)
 	_check(menu.is_ludus_visible() and _main.in_career_mode and _main.career.current_slot == 10
-		and _main.career.role == R.SLAVE, "tapping an occupied slot loads that career into the Ludus")
+		and _main.career.role == R.LANISTA, "tapping an occupied slot loads that career into the Ludus")
 
 	# ------------------------------------------------------------------
 	# 4. Free Gladiator and Lanista Ludus screens with Save Career.

@@ -209,7 +209,7 @@ func _run() -> void:
 	_main.round_active = true
 	_main._on_fighter_died(o)
 	var frames := 0
-	while not _main.menu.is_result_visible() and frames < 180:
+	while not _main.menu.is_result_visible() and frames < 600:
 		await physics_frame
 		frames += 1
 	_check(_main.menu.is_result_visible(), "result screen is showing")

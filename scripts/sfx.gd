@@ -157,6 +157,9 @@ func watch(fighter: Fighter) -> void:
 	fighter.net_landed.connect(func() -> void:
 		if fight_active:
 			play_crowd("hit"))
+	# Sprint 1: the 3rd cut breaks the net (the cuts themselves swing).
+	fighter.net_broken.connect(func() -> void:
+		play("clang"))
 	fighter.clean_weapon_hit.connect(func(_i: Vector2, _a: float, damage: float, _f: bool) -> void:
 		_last_damage[fighter] = damage)
 	# main.gd marks the fight as over in its own died handler, which may run

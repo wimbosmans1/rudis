@@ -129,8 +129,13 @@ func _run() -> void:
 	_check(p.is_tangled(), "net hit: player is tangled")
 	dmg = p.max_health - p.health
 	_check(dmg <= 2.01, "net does small damage (%.1f)" % dmg)
-	_check(not p.try_attack(Fighter.AttackKind.HIGH) and not p.try_attack(Fighter.AttackKind.LOW), "tangled: cannot attack")
-	_check(not p.try_signature(), "tangled: cannot use the signature move")
+	# Sprint 1: attack buttons cut the net instead of attacking the opponent.
+	var opp_hp_before := o.health
+	_check(p.try_attack(Fighter.AttackKind.HIGH) and p.net_hits_left() == 2 and p.is_tangled(), "tangled: attack cuts the net (3 -> 2)")
+	_check(not p.try_attack(Fighter.AttackKind.LOW), "tangled: cut recovery stops mashing")
+	await _wait(24)
+	_check(p.try_signature() and p.net_hits_left() == 1, "tangled: signature cuts the net (2 -> 1)")
+	_check(is_equal_approx(o.health, opp_hp_before), "tangled: cutting the net does not hit the opponent")
 	# Step speed while tangled: measure distance after holding forward for 30 frames.
 	var x0 := p.position.x
 	p.move_input = -1.0
@@ -139,7 +144,8 @@ func _run() -> void:
 	p.move_input = 0.0
 	var tangle_left_then := p.is_tangled()
 	await _wait(80)
-	_check(not p.is_tangled(), "tangle ends after about 1.3 seconds")
+	_check(p.is_tangled() and p.net_hits_left() == 1, "Sprint 1: the net does not fall off by itself")
+	_check(p.try_attack(Fighter.AttackKind.LOW) and not p.is_tangled(), "the 3rd cut breaks the net")
 	await _setup(200.0, false)
 	x0 = p.position.x
 	p.move_input = -1.0

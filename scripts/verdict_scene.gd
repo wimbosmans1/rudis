@@ -1,0 +1,235 @@
+class_name VerdictScene
+extends Node2D
+## Sprint 1 (Job 29): visible missio verdict in the arena, drawn over the fight.
+##
+## Sequence (seconds, ASSUMED pacing):
+##   0.0  the defeated fighter lies on the sand and raises a finger (ad digitum);
+##   0.9  the summa rudis (umpire with his long wooden staff) steps in between;
+##   1.8  the crowd and the editor in the pulvinar signal the verdict:
+##        MITTE (spared: waving cloths, thumbs tucked, cheering) or
+##        IUGULA (death: hostile crowd and verdict signal);
+##   draws: STANTES MISSI with a standing ovation when both fought bravely.
+## A tap after the verdict is revealed skips / fast-forwards to the result.
+## Family-Friendly violence never shows blood: an Iugula verdict is shown as
+## the condemned fighter being led / carried out of the arena.
+
+signal finished
+
+const T_UMPIRE := 0.9
+const T_VERDICT := 1.8
+const T_END := 4.6
+const T_END_AFTER_SKIP := 0.35
+
+var active := false
+var verdict := ""            # "mitte", "iugula", "stantes_missi", "draw"
+var verdict_revealed := false
+var skipped := false
+var violence_level := 0
+var family_friendly := true
+var loser: Fighter = null
+var victor: Fighter = null
+var time := 0.0
+var caption := ""
+var sub_caption := ""
+var _umpire_x := 0.0
+var _cloth_phase := 0.0
+
+
+func _ready() -> void:
+	z_index = 20
+	visible = false
+	set_process(false)
+
+
+## verdict_kind: mitte / iugula / stantes_missi / draw.
+func start(verdict_kind: String, defeated: Fighter, winner: Fighter, level: int, note: String = "") -> void:
+	verdict = verdict_kind
+	loser = defeated
+	victor = winner
+	violence_level = level
+	family_friendly = level == BloodFx.Level.FAMILY_FRIENDLY
+	time = 0.0
+	_cloth_phase = 0.0
+	verdict_revealed = false
+	skipped = false
+	active = true
+	visible = true
+	set_process(true)
+	sub_caption = note
+	if loser != null and victor != null:
+		_umpire_x = (loser.position.x + victor.position.x) * 0.5
+	elif loser != null:
+		_umpire_x = loser.position.x + 90.0
+	else:
+		_umpire_x = 640.0
+	if loser != null and verdict != "stantes_missi" and verdict != "draw":
+		loser.appeal_pose = true
+		loser.victory_pose = false
+	queue_redraw()
+
+
+func is_active() -> bool:
+	return active
+
+
+func stop() -> void:
+	active = false
+	visible = false
+	set_process(false)
+	if loser != null:
+		loser.appeal_pose = false
+
+
+## Tap / key after the verdict is revealed: fast-forward to the result.
+func request_skip() -> bool:
+	if not active or not verdict_revealed:
+		return false
+	if not skipped:
+		skipped = true
+		time = maxf(time, T_END - T_END_AFTER_SKIP)
+	return true
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not active:
+		return
+	if (event is InputEventScreenTouch and event.pressed) \
+			or (event is InputEventMouseButton and event.pressed) \
+			or (event is InputEventKey and event.pressed):
+		if request_skip():
+			get_viewport().set_input_as_handled()
+
+
+func _process(delta: float) -> void:
+	if not active:
+		return
+	time += delta
+	_cloth_phase += delta
+	if time >= T_VERDICT:
+		verdict_revealed = true
+	if victor != null and verdict != "iugula" and time >= T_UMPIRE:
+		victor.victory_pose = true
+	if victor != null and verdict == "iugula" and time >= T_UMPIRE:
+		# The victor stands ready until the verdict; raises his helmet after it only if spared.
+		victor.victory_pose = time >= T_VERDICT
+	queue_redraw()
+	if time >= T_END:
+		active = false
+		visible = false
+		set_process(false)
+		finished.emit()
+
+
+func verdict_banner_text() -> String:
+	match verdict:
+		"mitte":
+			return "MITTE"
+		"iugula":
+			return "IUGULA"
+		"stantes_missi":
+			return "STANTES MISSI"
+		_:
+			return "DRAW"
+
+
+func _draw() -> void:
+	if not active:
+		return
+	var font := ThemeDB.fallback_font
+	# Umpire steps in from the right gate.
+	if time >= T_UMPIRE * 0.4:
+		var u := clampf((time - T_UMPIRE * 0.4) / T_UMPIRE, 0.0, 1.0)
+		var x := lerpf(1240.0, _umpire_x, u)
+		_draw_umpire(x)
+	# Crowd and editor reaction once the verdict is revealed.
+	if verdict_revealed:
+		_draw_crowd_reaction()
+		_draw_pulvinar_signal()
+		var text := verdict_banner_text()
+		var col := Color(0.95, 0.85, 0.45)
+		if verdict == "iugula":
+			col = Color(0.92, 0.36, 0.30)
+		elif verdict == "stantes_missi":
+			col = Color(0.98, 0.92, 0.62)
+		draw_rect(Rect2(340, 150, 600, 96), Color(0.08, 0.04, 0.03, 0.78))
+		draw_rect(Rect2(340, 150, 600, 96), col, false, 4.0)
+		draw_string(font, Vector2(340, 216), text, HORIZONTAL_ALIGNMENT_CENTER, 600, 58, col)
+		var sub := _subtitle()
+		if not sub.is_empty():
+			draw_string(font, Vector2(240, 276), sub, HORIZONTAL_ALIGNMENT_CENTER, 800, 24, Color(0.98, 0.94, 0.84))
+		draw_string(font, Vector2(340, 690), "Tap to continue", HORIZONTAL_ALIGNMENT_CENTER, 600, 20, Color(1, 1, 1, 0.7))
+	elif loser != null and verdict != "stantes_missi" and verdict != "draw":
+		draw_string(font, Vector2(240, 150), "AD DIGITUM - the fallen fighter appeals for mercy", HORIZONTAL_ALIGNMENT_CENTER, 800, 26, Color(0.98, 0.92, 0.75))
+	if time >= T_UMPIRE and not verdict_revealed:
+		draw_string(font, Vector2(240, 186), "The summa rudis steps in", HORIZONTAL_ALIGNMENT_CENTER, 800, 24, Color(0.95, 0.9, 0.8))
+
+
+func _subtitle() -> String:
+	if not sub_caption.is_empty():
+		return sub_caption
+	match verdict:
+		"mitte":
+			return "MISSUM - spared by the editor and the crowd"
+		"iugula":
+			if family_friendly:
+				return "The condemned fighter is carried out of the arena"
+			return "The crowd turns against the fallen fighter"
+		"stantes_missi":
+			return "Both fought bravely and leave standing, to a standing ovation"
+		_:
+			return "The bout ends without a winner"
+
+
+## Summa rudis: tunic, long wooden staff (rudis).
+func _draw_umpire(x: float) -> void:
+	var floor_y := Arena.FLOOR_Y
+	# legs
+	draw_rect(Rect2(x - 12, floor_y - 70, 9, 70), Color(0.80, 0.62, 0.46))
+	draw_rect(Rect2(x + 3, floor_y - 70, 9, 70), Color(0.72, 0.54, 0.40))
+	# white tunic
+	draw_rect(Rect2(x - 20, floor_y - 150, 40, 84), Color(0.92, 0.90, 0.84))
+	draw_rect(Rect2(x - 20, floor_y - 80, 40, 6), Color(0.55, 0.25, 0.18))
+	# head
+	draw_circle(Vector2(x, floor_y - 166), 15, Color(0.86, 0.66, 0.50))
+	draw_rect(Rect2(x - 15, floor_y - 182, 30, 8), Color(0.25, 0.16, 0.10))
+	# arm holding the staff
+	draw_line(Vector2(x + 14, floor_y - 136), Vector2(x + 30, floor_y - 120), Color(0.86, 0.66, 0.50), 8.0)
+	# long wooden staff planted on the sand, held out toward the victor
+	draw_line(Vector2(x + 32, floor_y - 250), Vector2(x + 32, floor_y - 2), Color(0.62, 0.42, 0.22), 6.0)
+	draw_line(Vector2(x + 30, floor_y - 250), Vector2(x + 30, floor_y - 2), Color(0.80, 0.60, 0.34), 2.0)
+
+
+## Crowd: waving white cloths (mappae) for MITTE / ovation, hostile raised
+## arms and turned thumbs for IUGULA. Drawn along the stands.
+func _draw_crowd_reaction() -> void:
+	var spared := verdict != "iugula"
+	for i in 22:
+		var x := 70.0 + float(i) * 54.0
+		var y := 318.0 + float((i * 7) % 3) * 10.0
+		var wave := sin(_cloth_phase * 7.0 + float(i)) * 8.0
+		if spared:
+			# waving cloth
+			draw_line(Vector2(x, y + 16), Vector2(x + wave * 0.3, y - 6), Color(0.80, 0.62, 0.46), 4.0)
+			draw_rect(Rect2(x + wave * 0.3 - 9, y - 26 + wave * 0.4, 20, 20), Color(0.96, 0.95, 0.90))
+		else:
+			# hostile: arm thrust out, thumb turned
+			draw_line(Vector2(x, y + 16), Vector2(x + 14, y - 4), Color(0.80, 0.62, 0.46), 5.0)
+			draw_line(Vector2(x + 14, y - 4), Vector2(x + 26, y + 2 + wave * 0.2), Color(0.86, 0.66, 0.50), 4.0)
+
+
+## The editor / emperor in the pulvinar gives the verdict signal.
+func _draw_pulvinar_signal() -> void:
+	var px := 640.0
+	var py := 372.0
+	var spared := verdict != "iugula"
+	draw_rect(Rect2(px - 70, py - 10, 140, 62), Color(0.45, 0.12, 0.12, 0.0))
+	# editor figure
+	draw_rect(Rect2(px - 12, py + 6, 24, 40), Color(0.70, 0.18, 0.20) if not spared else Color(0.85, 0.80, 0.70))
+	draw_circle(Vector2(px, py), 11, Color(0.86, 0.66, 0.50))
+	if spared:
+		# thumb tucked into the fist / cloth raised: mercy
+		draw_circle(Vector2(px + 22, py + 8), 7, Color(0.86, 0.66, 0.50))
+		draw_rect(Rect2(px - 40, py - 26, 22, 18), Color(0.96, 0.95, 0.90))
+	else:
+		# turned thumb / verdict signal
+		draw_line(Vector2(px + 16, py + 10), Vector2(px + 34, py + 22), Color(0.86, 0.66, 0.50), 6.0)

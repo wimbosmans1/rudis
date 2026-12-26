@@ -28,11 +28,15 @@ signal slot_save_requested(slot_index: int)
 signal slot_delete_requested(slot_index: int)
 signal save_career_requested
 signal slots_back_to_ludus_pressed
+## Sprint 1: slot chosen for a new career (all slots full, or player changed it).
+signal slot_pick_requested(slot_index: int)
+signal new_career_slot_pressed
+signal new_career_shown
 ## Sprint 4: Amphitheatres Atlas & Free Play arena selector.
 signal arena_chosen(arena_id: String)
 signal ludus_amphitheatres_requested
 
-enum Page { MAIN, FREE_PLAY, NEW_CAREER, LOAD_SLOTS, SAVE_SLOTS, OPTIONS, AMPHITHEATRES }
+enum Page { MAIN, FREE_PLAY, NEW_CAREER, LOAD_SLOTS, SAVE_SLOTS, OPTIONS, AMPHITHEATRES, PICK_SLOTS }
 
 var _title_screen: Control
 var _result_screen: Control
@@ -112,6 +116,7 @@ func _ready() -> void:
 	_slots_screen.slot_save_requested.connect(func(i: int) -> void: slot_save_requested.emit(i))
 	_slots_screen.slot_delete_requested.connect(func(i: int) -> void: slot_delete_requested.emit(i))
 	_slots_screen.back_pressed.connect(_on_slots_back)
+	_slots_screen.slot_pick_requested.connect(func(i: int) -> void: slot_pick_requested.emit(i))
 	_options_screen = _build_options_screen()
 	_amphitheatres_screen = AmphitheatresScreen.new()
 	add_child(_amphitheatres_screen)
@@ -168,6 +173,7 @@ func show_new_career() -> void:
 	_ludus_screen.hide_screen()
 	_new_career_screen.visible = true
 	_page = Page.NEW_CAREER
+	new_career_shown.emit()
 	_refresh_role_buttons()
 	_start_career_button.grab_focus()
 
@@ -186,6 +192,17 @@ func show_save_slots(career: CareerState) -> void:
 	_ludus_screen.hide_screen()
 	_slots_screen.open(SaveSlotsScreen.Mode.SAVE, career)
 	_page = Page.SAVE_SLOTS
+
+
+## Sprint 1: pick the slot a new career will autosave into.
+func show_pick_slots(selected_slot: int) -> void:
+	_hide_pages()
+	_result_screen.visible = false
+	_ludus_screen.hide_screen()
+	_slots_screen.open(SaveSlotsScreen.Mode.PICK)
+	_slots_screen.current_slot = selected_slot
+	_slots_screen.refresh()
+	_page = Page.PICK_SLOTS
 
 
 func show_options() -> void:
@@ -322,6 +339,8 @@ func _on_save_career_pressed() -> void:
 func _on_slots_back() -> void:
 	if _page == Page.SAVE_SLOTS:
 		slots_back_to_ludus_pressed.emit()
+	elif _page == Page.PICK_SLOTS:
+		show_new_career()
 	else:
 		show_title()
 
@@ -380,6 +399,10 @@ func get_new_career_screen() -> Control:
 
 func get_main_menu_screen() -> Control:
 	return _title_screen
+
+
+func set_result_text_override(text: String) -> void:
+	_result_label.text = text
 
 
 func show_result(won: bool) -> void:
@@ -787,6 +810,13 @@ func _build_new_career_screen() -> Control:
 	column.add_child(_make_label("Capua, 73 BC", 22, Color.WHITE))
 	column.add_child(_make_role_row())
 	column.add_child(_make_career_type_row())
+	# Sprint 1: show (and allow changing) the slot the new career autosaves into.
+	var slot_row := HBoxContainer.new()
+	slot_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	column.add_child(slot_row)
+	_new_career_slot_button = UiArt.make_button("Autosave slot: 1", Vector2(420, 96), 22)
+	_new_career_slot_button.pressed.connect(func() -> void: new_career_slot_pressed.emit())
+	slot_row.add_child(_new_career_slot_button)
 	var cta := HBoxContainer.new()
 	cta.alignment = BoxContainer.ALIGNMENT_CENTER
 	cta.add_theme_constant_override("separation", 24)
@@ -799,6 +829,18 @@ func _build_new_career_screen() -> Control:
 	cta.add_child(_start_career_button)
 	screen.visible = false
 	return screen
+
+
+var _new_career_slot_button: Button
+
+
+func get_new_career_slot_button() -> Button:
+	return _new_career_slot_button
+
+
+func set_new_career_slot_text(text: String) -> void:
+	if _new_career_slot_button != null:
+		_new_career_slot_button.text = text
 
 
 func _make_toggle_row(caption: String, store: Dictionary, is_music: bool) -> HBoxContainer:

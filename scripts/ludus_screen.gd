@@ -33,7 +33,7 @@ var _log_label: Label
 var _action_buttons: Dictionary = {}
 var _enter_arena_button: Button
 var _title_button: Button
-var _save_button: Button
+var _save_button: Label  ## Sprint 1: subtle "Autosaved · Slot N" indicator (no manual save).
 var _arenas_button: Button
 
 # Phase 2: Free Gladiator contracts.
@@ -119,6 +119,35 @@ func show_career_result(career: CareerState, outcome: Dictionary) -> void:
 			]
 			_res_primary_button.text = "Return to Ludus"
 			_res_secondary_button.visible = false
+		"draw":
+			var ovation := bool(outcome.get("ovation", true))
+			_res_title_label.text = "STANTES MISSI — DRAW" if ovation else "DRAW — NO WINNER"
+			_res_title_label.add_theme_color_override("font_color", Color(0.98, 0.90, 0.55))
+			_res_body_label.text = (
+				"Time ran out with both fighters still standing against %s.\n\n" +
+				("%s\n" % ("Both fought bravely and left to a standing ovation." if ovation else "Neither side earned the crowd's ovation.")) +
+				"Fame: +%d   |   Gear Wear: -%d%% (now %d%%)\n\n" +
+				"No win and no loss: return to the ludus and prepare for the next bout."
+			) % [opp_name, int(outcome.get("fame_gain", 0)), int(outcome.get("gear_wear", 0)), int(round(career.gear_condition))]
+			_res_primary_button.text = "Return to Ludus"
+			_res_secondary_button.visible = false
+		"missus_periit":
+			_res_title_label.text = "MISSUS PERIIT — SPARED, THEN DIED OF WOUNDS"
+			_res_title_label.add_theme_color_override("font_color", Color(0.90, 0.45, 0.36))
+			var ends := bool(outcome.get("periit_ends_career", true))
+			_res_body_label.text = (
+				"%s\n\n" +
+				"The editor and crowd granted missio, but the wounds were too severe. " +
+				"He died later in the infirmary.\n\n" +
+				("Your unlocked legacy roles remain saved for future lives." if ends else "Your ludus endures: choose another fighter or recruit.")
+			) % [str(outcome.get("cause_of_death", "Died of wounds after being spared."))]
+			if ends:
+				_res_primary_button.text = "New Career"
+				_res_secondary_button.text = "Title"
+				_res_secondary_button.visible = true
+			else:
+				_res_primary_button.text = "Return to Ludus"
+				_res_secondary_button.visible = false
 		"missio":
 			_res_title_label.text = "MISSIO — SPARED BY THE CROWD"
 			_res_title_label.add_theme_color_override("font_color", Color(0.95, 0.72, 0.42))
@@ -311,7 +340,12 @@ func get_recruit_button() -> Button:
 	return _recruit_button
 
 
-func get_save_career_button() -> Button:
+## Sprint 1: the manual Save Career button is gone; returns the autosave indicator.
+func get_save_career_button() -> Control:
+	return _save_button
+
+
+func get_autosave_label() -> Label:
 	return _save_button
 
 
@@ -328,6 +362,8 @@ func get_result_secondary_button() -> Button:
 
 
 func refresh(career: CareerState) -> void:
+	if _save_button != null:
+		_save_button.text = "Autosaved · Slot %d" % career.current_slot if career.current_slot >= 1 else "Autosave"
 	var spec := career.current_bout_spec()
 	var is_free := career.role == CareerState.Role.FREE_GLADIATOR
 	var is_lanista := career.role == CareerState.Role.LANISTA
@@ -510,11 +546,12 @@ func _build_ludus_view() -> Control:
 	_arenas_button.pressed.connect(func() -> void: amphitheatres_pressed.emit())
 	top_bar.add_child(_arenas_button)
 
-	_save_button = _make_styled_button("Save Career", Vector2(190, 54), 19)
-	_save_button.icon = UiArt.tex(UiArt.ICON_SAVE)
-	_save_button.add_theme_constant_override("icon_max_width", 32)
-	_save_button.add_theme_constant_override("h_separation", 8)
-	_save_button.pressed.connect(func() -> void: save_career_pressed.emit())
+	# Sprint 1: careers autosave into their slot; only a subtle indicator remains.
+	_save_button = _make_label("Autosaved", 17, Color(0.80, 0.74, 0.58, 0.85))
+	_save_button.custom_minimum_size = Vector2(190, 54)
+	_save_button.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_save_button.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_save_button.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top_bar.add_child(_save_button)
 
 	_title_button = _make_styled_button("Title", Vector2(110, 54), 19)
@@ -674,7 +711,8 @@ func _build_result_view() -> Control:
 func _on_result_primary() -> void:
 	if _last_outcome == "freed" or _last_outcome == "free_champion":
 		promote_career_pressed.emit()
-	elif _last_outcome == "dead" or _last_outcome == "bankrupt":
+	elif _last_outcome == "dead" or _last_outcome == "bankrupt" \
+			or (_last_outcome == "missus_periit" and _res_primary_button.text == "New Career"):
 		new_career_pressed.emit()
 	else:
 		return_to_ludus_pressed.emit()

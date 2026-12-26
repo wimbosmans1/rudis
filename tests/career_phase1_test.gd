@@ -245,7 +245,7 @@ func _run() -> void:
 	_main.opponent.health = 0.0
 	_main._on_fighter_died(_main.opponent)
 	var frames := 0
-	while not _main.menu.is_career_result_visible() and frames < 180:
+	while not _main.menu.is_career_result_visible() and frames < 600:
 		await physics_frame
 		frames += 1
 	_check(_main.menu.is_career_result_visible(), "winning a career bout shows the Career Result screen")

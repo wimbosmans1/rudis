@@ -6,12 +6,13 @@ extends Control
 ## Save mode (from Ludus > Save Career): tapping a slot saves the active career;
 ## overwriting a different career needs a second tap on the same slot.
 
-enum Mode { LOAD, SAVE }
+enum Mode { LOAD, SAVE, PICK }  ## PICK: Sprint 1 new-career slot choice.
 
 signal slot_load_requested(slot_index: int)
 signal slot_save_requested(slot_index: int)
 signal slot_delete_requested(slot_index: int)
 signal back_pressed
+signal slot_pick_requested(slot_index: int)
 
 var mode: int = Mode.LOAD
 var current_slot := 0
@@ -112,11 +113,13 @@ func open(new_mode: int, career: CareerState = null) -> void:
 	_pending_overwrite = 0
 	_pending_delete = 0
 	visible = true
-	_title.text = "SAVE CAREER" if mode == Mode.SAVE else "LOAD CAREER"
+	_title.text = "SAVE CAREER" if mode == Mode.SAVE else ("CHOOSE A SAVE SLOT" if mode == Mode.PICK else "LOAD CAREER")
 	_back_button.text = "Back to Ludus" if mode == Mode.SAVE else "Back"
 	_back_button.custom_minimum_size = Vector2(270 if mode == Mode.SAVE else 190, 80)
 	if mode == Mode.SAVE:
 		_status.text = "Tap a slot to save your career."
+	elif mode == Mode.PICK:
+		_status.text = "Tap the slot your new career will autosave into."
 	else:
 		_status.text = "Tap a saved slot to continue that career."
 	refresh()
@@ -137,6 +140,8 @@ func refresh() -> void:
 		var occupied := bool(e["occupied"])
 		var slot := i + 1
 		var linked := occupied and slot == current_slot and mode == Mode.SAVE
+		if mode == Mode.PICK and slot == current_slot:
+			linked = occupied
 		if occupied:
 			# Two compact lines keep every row the same height, so all 10 slots stay on screen.
 			btn.text = "Slot %d%s · %s · %s\nWk %d / Bout %d · %d Denarii · Fame %d" % [
@@ -165,6 +170,10 @@ func refresh() -> void:
 		else:
 			btn.modulate = Color(0.7, 0.7, 0.72)
 		clear.visible = mode == Mode.LOAD
+		if mode == Mode.PICK and not occupied and slot == current_slot:
+			btn.text = "Slot %d (selected)
+Empty Slot" % slot
+			btn.modulate = Color(1.0, 0.88, 0.42)
 		clear.disabled = not occupied
 		if _pending_delete == slot:
 			clear.text = "Sure?"
@@ -212,6 +221,15 @@ func _on_slot_pressed(slot_index: int) -> void:
 	if mode == Mode.LOAD:
 		if occupied:
 			slot_load_requested.emit(slot_index)
+		return
+	if mode == Mode.PICK:
+		if occupied and _pending_overwrite != slot_index:
+			_pending_overwrite = slot_index
+			_status.text = "Slot %d holds another career. Tap again to use Slot %d for the new career." % [slot_index, slot_index]
+			refresh()
+			return
+		_pending_overwrite = 0
+		slot_pick_requested.emit(slot_index)
 		return
 	if occupied and slot_index != current_slot and _pending_overwrite != slot_index:
 		_pending_overwrite = slot_index

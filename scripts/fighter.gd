@@ -26,6 +26,10 @@ signal clean_weapon_hit(impact: Vector2, away: float, damage: float, finishing: 
 signal attack_missed
 ## Job 25: the thrown net caught the opponent.
 signal net_landed
+## Sprint 1: the tangled fighter struck / cut the net (hits_left afterwards).
+signal net_cut(hits_left: int)
+## Sprint 1: the tangled fighter broke free of the net on the 3rd cut.
+signal net_broken
 
 ## The gladiator types in this prototype: the six well-attested foot fighters.
 enum GladiatorClass { MURMILLO, RETIARIUS, SECUTOR, THRAEX, HOPLOMACHUS, PROVOCATOR }
@@ -228,7 +232,11 @@ const NET_RANGE := 340.0
 const NET_DAMAGE := 2.0
 const NET_RETRACT_DURATION := 0.35    ## ASSUMED: visual pull of the net back to the retiarius, seconds.
 const KNOCKBACK_DECEL := 1400.0       ## Pixels per second squared; existing knockback decay.
-const TANGLE_TIME := 1.3              ## ASSUMED: 1.2-1.4 s finishing window while tangled.
+const TANGLE_TIME := 1.3              ## Legacy value (job 22); Sprint 1 replaced the timer with the 3-hit escape.
+## Sprint 1: a fighter caught in the net must cut / hit the net this many times to break free.
+const NET_ESCAPE_HITS := 3
+const NET_CUT_RECOVERY := 0.30        ## ASSUMED: brief swing/cut recovery after each net cut, seconds.
+const NET_CUT_STAMINA := 4.0          ## ASSUMED: stamina per net cut (half the cheapest low attack, 8).
 const TANGLE_STEP_SLOW := 1.6         ## ASSUMED: tangled steps take 1.6x as long.
 const TANGLE_BLOCK_MULT := 0.40       ## ASSUMED: tangled fighter cannot raise a clean full block.
 
@@ -630,6 +638,19 @@ var _chain_dir := 0.0
 var _signature_cooldown := 0.0
 var _special_connected := false
 var _tangle := 0.0
+## Sprint 1: bout-end poses (set by main.gd, cleared by reset()).
+var victory_pose := false
+## Sprint 1 bravery statistics for the missio verdict (reset each bout).
+var stat_damage_dealt := 0.0
+var stat_blocks := 0
+var stat_attacks := 0
+## Sprint 1: defeated fighter appealing for mercy (ad digitum).
+var appeal_pose := false
+## Sprint 1: cuts still needed to break free of the net (3 -> 2 -> 1 -> 0 free).
+var _net_hits_left := 0
+var _net_cut_timer := 0.0             # recovery left after a net cut
+var _net_cut_anim := 0.0              # visual tug / slash timer
+var _net_break_fx := 0.0              # net-breaking particle timer
 var _net_flying := false
 var _net_x := 0.0
 var _net_dir := 1.0
@@ -838,10 +859,19 @@ func reset(start_x: float, start_facing: int) -> void:
 	_pace = 0.0
 	_signature_cooldown = 0.0
 	_tangle = 0.0
+	_net_hits_left = 0
+	_net_cut_timer = 0.0
+	_net_cut_anim = 0.0
+	_net_break_fx = 0.0
 	_net_flying = false
 	_net_caught = false
 	_net_retracting = false
 	_net_retract_time = 0.0
+	victory_pose = false
+	appeal_pose = false
+	stat_damage_dealt = 0.0
+	stat_blocks = 0
+	stat_attacks = 0
 	_enter_state(State.IDLE)
 
 
@@ -949,7 +979,10 @@ func attack_timing(kind: AttackKind) -> Dictionary:
 
 
 func try_attack(kind: AttackKind) -> bool:
-	if not _can_act() or is_tangled():
+	if is_tangled():
+		# Sprint 1: any attack button strikes / cuts the net instead of the opponent.
+		return try_cut_net()
+	if not _can_act():
 		return false
 	var cost: float = attack_timing(kind)["stamina"]
 	if stamina < cost:
@@ -959,12 +992,15 @@ func try_attack(kind: AttackKind) -> bool:
 	_attack_has_hit = false
 	_miss_reported = false
 	_enter_state(State.ATTACK)
+	stat_attacks += 1
 	attack_started.emit(kind)
 	return true
 
 
 func try_signature() -> bool:
-	if not _can_act() or is_tangled():
+	if is_tangled():
+		return try_cut_net()
+	if not _can_act():
 		return false
 	if _signature_cooldown > 0.0 or stamina < action_cost(SIGNATURE_COST):
 		return false
@@ -1023,7 +1059,37 @@ func is_blocking() -> bool:
 	return state == State.BLOCK
 
 func is_tangled() -> bool:
-	return _tangle > 0.0
+	return _tangle > 0.0 and _net_hits_left > 0
+
+
+## Sprint 1: cuts still needed to break free (0 when not tangled).
+func net_hits_left() -> int:
+	return _net_hits_left if is_tangled() else 0
+
+
+## Sprint 1: strike / cut the net once. Needs a free stance (not hurt, rolling
+## or mid-swing), the short cut recovery to be over, and enough stamina.
+## Returns true when the cut counted.
+func try_cut_net() -> bool:
+	if not is_tangled() or not _can_act() or _net_cut_timer > 0.0:
+		return false
+	var cost := action_cost(NET_CUT_STAMINA)
+	if stamina < cost:
+		return false
+	_spend_stamina(cost)
+	_net_cut_timer = NET_CUT_RECOVERY
+	_net_cut_anim = NET_CUT_RECOVERY
+	_net_hits_left -= 1
+	attack_started.emit(_current_attack)
+	if _net_hits_left <= 0:
+		_net_hits_left = 0
+		_tangle = 0.0
+		_net_break_fx = 0.45
+		net_cut.emit(0)
+		net_broken.emit()
+	else:
+		net_cut.emit(_net_hits_left)
+	return true
 
 func is_using_signature() -> bool:
 	return state == State.SPECIAL
@@ -1051,7 +1117,14 @@ func _physics_process(delta: float) -> void:
 	_spark_time = maxf(_spark_time - delta, 0.0)
 
 	_signature_cooldown = maxf(_signature_cooldown - delta, 0.0)
-	_tangle = maxf(_tangle - delta, 0.0)
+	# Sprint 1: the net no longer falls off by itself; it holds until cut 3 times
+	# (or the bout is reset / a fighter falls).
+	_net_cut_timer = maxf(_net_cut_timer - delta, 0.0)
+	_net_cut_anim = maxf(_net_cut_anim - delta, 0.0)
+	_net_break_fx = maxf(_net_break_fx - delta, 0.0)
+	if _tangle > 0.0 and (state == State.DEAD or (opponent != null and opponent.is_dead())):
+		_tangle = 0.0
+		_net_hits_left = 0
 	if _net_flying:
 		_update_net(delta)
 	_update_net_return(delta)
@@ -1256,6 +1329,7 @@ func receive_signature_strike(attacker: Fighter, damage: float, is_around_shield
 			_hurt_duration = GUARD_BREAK_TIME
 			_enter_state(State.HURT)
 		got_hit.emit("blocked")
+		stat_blocks += 1
 		return "blocked"
 	_spark_was_blocked = false
 	_flash = FLASH_TIME
@@ -1297,6 +1371,7 @@ func receive_bash(attacker: Fighter, damage: float) -> String:
 			_hurt_duration = GUARD_BREAK_TIME
 			_enter_state(State.HURT)
 		got_hit.emit("blocked")
+		stat_blocks += 1
 		return "blocked"
 	_spark_was_blocked = false
 	_flash = FLASH_TIME
@@ -1336,6 +1411,7 @@ func receive_charge(attacker: Fighter, damage: float) -> String:
 			_hurt_duration = GUARD_BREAK_TIME
 			_enter_state(State.HURT)
 		got_hit.emit("blocked")
+		stat_blocks += 1
 		return "blocked"
 	_spark_was_blocked = false
 	_flash = FLASH_TIME
@@ -1451,8 +1527,11 @@ func receive_net(attacker: Fighter, damage: float) -> String:
 			_hurt_duration = GUARD_BREAK_TIME
 			_enter_state(State.HURT)
 		got_hit.emit("blocked")
+		stat_blocks += 1
 		return "blocked"
-	_tangle = TANGLE_TIME
+	_tangle = 1.0
+	_net_hits_left = NET_ESCAPE_HITS
+	_net_cut_timer = 0.0
 	_flash = FLASH_TIME
 	_take_damage(damage)
 	if state == State.ATTACK or state == State.SPECIAL:
@@ -1519,6 +1598,7 @@ func receive_hit(attacker: Fighter, damage: float, kind: AttackKind) -> String:
 			_hurt_duration = GUARD_BREAK_TIME
 			_enter_state(State.HURT)
 		got_hit.emit("blocked")
+		stat_blocks += 1
 		return "blocked"
 
 	_spark_was_blocked = false
@@ -1635,6 +1715,8 @@ func _report_weapon_hit(away: float, local_spark: Vector2, dealt: float) -> void
 
 
 func _take_damage(amount: float) -> void:
+	if opponent != null and amount > 0.0:
+		opponent.stat_damage_dealt += minf(amount, health)
 	health = maxf(health - amount, 0.0)
 	if health <= 0.0 and state != State.DEAD:
 		_enter_state(State.DEAD)
@@ -1999,6 +2081,109 @@ func set_armor_tier(tier: int) -> void:
 	queue_redraw()
 
 
+## Sprint 1: victory helmet-off pose layers (tools/make_victory_sprites.py),
+## 4 rows = gear tiers, one frame.
+const VICTORY_SHEETS := {
+	GladiatorClass.MURMILLO: {
+		"body": preload("res://assets/art/layers/murmillo_victory_body.png"),
+		"armour": preload("res://assets/art/layers/murmillo_victory_armour.png"),
+		"shield": preload("res://assets/art/layers/murmillo_victory_shield.png"),
+		"weapon": preload("res://assets/art/layers/murmillo_victory_weapon.png"),
+	},
+	GladiatorClass.RETIARIUS: {
+		"body": preload("res://assets/art/layers/retiarius_victory_body.png"),
+		"armour": preload("res://assets/art/layers/retiarius_victory_armour.png"),
+		"shield": preload("res://assets/art/layers/retiarius_victory_shield.png"),
+		"weapon": preload("res://assets/art/layers/retiarius_victory_weapon.png"),
+	},
+	GladiatorClass.SECUTOR: {
+		"body": preload("res://assets/art/layers/secutor_victory_body.png"),
+		"armour": preload("res://assets/art/layers/secutor_victory_armour.png"),
+		"shield": preload("res://assets/art/layers/secutor_victory_shield.png"),
+		"weapon": preload("res://assets/art/layers/secutor_victory_weapon.png"),
+	},
+	GladiatorClass.THRAEX: {
+		"body": preload("res://assets/art/layers/thraex_victory_body.png"),
+		"armour": preload("res://assets/art/layers/thraex_victory_armour.png"),
+		"shield": preload("res://assets/art/layers/thraex_victory_shield.png"),
+		"weapon": preload("res://assets/art/layers/thraex_victory_weapon.png"),
+	},
+	GladiatorClass.HOPLOMACHUS: {
+		"body": preload("res://assets/art/layers/hoplomachus_victory_body.png"),
+		"armour": preload("res://assets/art/layers/hoplomachus_victory_armour.png"),
+		"shield": preload("res://assets/art/layers/hoplomachus_victory_shield.png"),
+		"weapon": preload("res://assets/art/layers/hoplomachus_victory_weapon.png"),
+	},
+	GladiatorClass.PROVOCATOR: {
+		"body": preload("res://assets/art/layers/provocator_victory_body.png"),
+		"armour": preload("res://assets/art/layers/provocator_victory_armour.png"),
+		"shield": preload("res://assets/art/layers/provocator_victory_shield.png"),
+		"weapon": preload("res://assets/art/layers/provocator_victory_weapon.png"),
+	},
+}
+static var _victory_cache: Dictionary = {}
+
+
+## One victory-pose layer row for a gear tier.
+func victory_layer_image(kind: int, layer: String, tier: int) -> Image:
+	var sheet: Texture2D = VICTORY_SHEETS[kind][layer]
+	var img := sheet.get_image()
+	var fh := sprite_frame_size(kind).y
+	var row := img.get_region(Rect2i(0, _clamp_tier(tier) * fh, img.get_width(), fh))
+	row.convert(Image.FORMAT_RGBA8)
+	return row
+
+
+## Victory pose stacked from its 4 layers with this fighter's gear tiers.
+func victory_composite_image(kind: int, color: Color) -> Image:
+	var fs := sprite_frame_size(kind)
+	var out := Image.create(fs.x, fs.y, false, Image.FORMAT_RGBA8)
+	out.fill(Color(0, 0, 0, 0))
+	for layer in SPRITE_LAYERS:
+		var img := victory_layer_image(kind, layer, layer_tier(layer))
+		var tinted := _team_recolour(img, color)
+		out.blend_rect(tinted, Rect2i(0, 0, tinted.get_width(), tinted.get_height()), Vector2i.ZERO)
+	return out
+
+
+func _victory_texture() -> Texture2D:
+	var key := "%d:%d:%d:%d:%d" % [gladiator_class, body_color.to_rgba32(), weapon_tier, armor_tier, shield_tier]
+	if _victory_cache.has(key):
+		return _victory_cache[key]
+	var tex := ImageTexture.create_from_image(victory_composite_image(gladiator_class, body_color))
+	_victory_cache[key] = tex
+	return tex
+
+
+## Sprint 1: the defeated fighter lies on the sand and raises a finger
+## (ad digitum) to appeal for mercy. Uses the fallen frame of the layered
+## sheet plus a raised forearm and index finger.
+func _draw_appeal_pose() -> void:
+	var fs := sprite_frame_size(gladiator_class)
+	var anchor := MURMILLO_ANCHOR if gladiator_class == GladiatorClass.MURMILLO else TYPE_ANCHOR
+	var dead_idx := 12
+	var src := Rect2(dead_idx * fs.x, 0, fs.x, fs.y)
+	var dest := Rect2(-anchor.x * MURMILLO_SCALE, -anchor.y * MURMILLO_SCALE,
+		fs.x * MURMILLO_SCALE, fs.y * MURMILLO_SCALE)
+	draw_texture_rect_region(_layered_texture_for(gladiator_class, body_color), dest, src, Color.WHITE)
+	# Raised forearm from the fallen body, index finger pointing up.
+	var base := Vector2(10, -22)
+	var elbow := Vector2(16, -58)
+	var tip := Vector2(18, -92)
+	draw_line(base, elbow, Color(0.85, 0.65, 0.48), 11.0)
+	draw_line(elbow, Vector2(18, -78), Color(0.85, 0.65, 0.48), 9.0)
+	draw_line(Vector2(18, -78), tip, Color(0.95, 0.78, 0.62), 5.0)
+	draw_circle(Vector2(12, -76), 5.0, Color(0.85, 0.65, 0.48))
+
+
+func _draw_victory_pose() -> void:
+	var fs := sprite_frame_size(gladiator_class)
+	var anchor := MURMILLO_ANCHOR if gladiator_class == GladiatorClass.MURMILLO else TYPE_ANCHOR
+	var dest := Rect2(-anchor.x * MURMILLO_SCALE, -anchor.y * MURMILLO_SCALE,
+		fs.x * MURMILLO_SCALE, fs.y * MURMILLO_SCALE)
+	draw_texture_rect(_victory_texture(), dest, false)
+
+
 func set_shield_tier(tier: int) -> void:
 	shield_tier = _clamp_tier(tier)
 	queue_redraw()
@@ -2130,7 +2315,11 @@ func _draw() -> void:
 	_draw_shadow()
 	if gladiator_class == GladiatorClass.MURMILLO or TYPE_SHEETS.has(gladiator_class):
 		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-		if gladiator_class == GladiatorClass.MURMILLO:
+		if victory_pose and state != State.DEAD:
+			_draw_victory_pose()
+		elif appeal_pose:
+			_draw_appeal_pose()
+		elif gladiator_class == GladiatorClass.MURMILLO:
 			_draw_pixel_murmillo()
 		else:
 			_draw_pixel_type()
@@ -2138,6 +2327,7 @@ func _draw() -> void:
 		_draw_flying_net()
 		if is_tangled() and state != State.DEAD:
 			_draw_tangle_net()
+		_draw_net_break_particles()
 		return
 	if state == State.DEAD:
 		# Lying on the sand: turn the whole drawing a quarter turn.
@@ -2151,6 +2341,7 @@ func _draw() -> void:
 	_draw_flying_net()
 	if is_tangled() and state != State.DEAD:
 		_draw_tangle_net()
+	_draw_net_break_particles()
 
 
 ## Colours turn white during the hit flash and see-through while rolling.
@@ -2165,6 +2356,18 @@ func _tint(color: Color) -> Color:
 ## that follows the fighter: it slides forward with a thrust lunge, spreads
 ## out low and wide during a roll, and stretches along the body of a fallen
 ## gladiator. Drawn in local space, so it mirrors with the facing.
+## Sprint 1: torn net cords flying off when the 3rd cut breaks the net.
+func _draw_net_break_particles() -> void:
+	if _net_break_fx <= 0.0:
+		return
+	var t := 1.0 - _net_break_fx / 0.45
+	for i in 8:
+		var ang := -PI * 0.9 + float(i) * PI * 0.8 / 7.0
+		var dist := 20.0 + t * 70.0
+		var pos := Vector2(cos(ang) * dist, -100.0 + sin(ang) * dist + t * t * 60.0)
+		draw_line(pos, pos + Vector2(6, -4), Color(0.92, 0.87, 0.7, 1.0 - t), 2.5)
+
+
 func _draw_shadow() -> void:
 	var half_w := 42.0
 	var half_h := 8.0
@@ -2656,7 +2859,39 @@ func _draw_net_cord(world_x: float) -> void:
 	draw_line(hand, Vector2(local_x, -88.0), Color(0.78, 0.72, 0.55, 0.9), 1.6)
 
 
-## The net lying over a tangled fighter.
+## The net lying over a tangled fighter. Sprint 1: the net frays as it is cut
+## (3 -> 2 -> 1 hits left), tugs on each cut, and shows the cuts still needed.
 func _draw_tangle_net() -> void:
-	var fade := clampf(_tangle / 0.25, 0.0, 1.0)
-	_draw_net_shape(Vector2(0, -85.0 + _drop()), Vector2(34.0, 78.0), Color(0.9, 0.86, 0.7, 0.85 * fade))
+	var fade := 1.0
+	var left := net_hits_left()
+	var fray := float(NET_ESCAPE_HITS - left) / float(NET_ESCAPE_HITS)
+	var tug := 0.0
+	if _net_cut_anim > 0.0:
+		tug = sin(_net_cut_anim / NET_CUT_RECOVERY * PI) * 5.0
+	var col := Color(0.9, 0.86, 0.7, 0.85 * fade * (1.0 - 0.35 * fray))
+	_draw_net_shape(Vector2(tug * float(facing) * 0.0, -85.0 + _drop() + tug), Vector2(34.0 + fray * 6.0, 78.0 - fray * 10.0), col)
+	# Torn strands: gaps cut into the mesh grow with each cut.
+	var cuts := NET_ESCAPE_HITS - left
+	for i in cuts:
+		var y := -120.0 + float(i) * 34.0 + _drop()
+		draw_line(Vector2(-30, y), Vector2(30, y + 14.0), Color(0.08, 0.05, 0.03, 0.0), 1.0)
+		draw_line(Vector2(-26 + i * 6, y - 6), Vector2(-10 + i * 6, y + 12), Color(0.95, 0.92, 0.8, 0.9), 2.0)
+	if _net_cut_anim > 0.0:
+		# Slash streak across the net.
+		var a := _net_cut_anim / NET_CUT_RECOVERY
+		draw_line(Vector2(-34, -120), Vector2(34, -50), Color(1.0, 1.0, 0.9, 0.85 * a), 3.0)
+	if left > 0 and state != State.DEAD:
+		# Remaining-hits indicator above the head: that many cord marks + number.
+		var top := -196.0
+		for i in NET_ESCAPE_HITS:
+			var x := -24.0 + float(i) * 16.0
+			var on := i < left
+			draw_rect(Rect2(x, top, 10, 10), Color(0.95, 0.85, 0.45, 0.95) if on else Color(0.3, 0.25, 0.2, 0.7))
+		# Keep the text readable when this fighter faces left (mirrored local space).
+		var font := ThemeDB.fallback_font
+		var mirror := -1.0 if facing < 0 else 1.0
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2(mirror, 1.0))
+		draw_string(font, Vector2(-60, top - 6), "NET x%d" % left, HORIZONTAL_ALIGNMENT_CENTER, 120, 22, Color(1.0, 0.92, 0.6))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+

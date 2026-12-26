@@ -112,13 +112,12 @@ func _run() -> void:
 	_check(o.net_is_caught() and not o.net_is_retracting(), "caught net stays on the opponent while tangled")
 
 	# ---------------- Retraction when the tangle ends ----------------
-	var ended := false
-	for i in 120:
-		await _wait(1)
-		if not p.is_tangled():
-			ended = true
-			break
-	_check(ended, "tangle effect ends")
+	# Sprint 1: the tangle ends when the caught fighter cuts the net 3 times.
+	for i in 3:
+		p.try_cut_net()
+		await _wait(24 if i < 2 else 1)
+	var ended := not p.is_tangled()
+	_check(ended, "tangle effect ends after 3 cuts of the net")
 	await _wait(1)
 	_check(o.net_is_retracting(), "net retraction starts when the tangle effect ends")
 	var mid_away := false

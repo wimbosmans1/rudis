@@ -35,6 +35,17 @@ var in_career_mode := false
 var career: CareerState = CareerState.new()
 var legacy: LegacyState = LegacyState.new()
 
+## Sprint 1: visible missio verdict scene.
+var verdict_scene: VerdictScene = null
+## Sprint 1: bout clock for draws (stantes missi).
+const BOUT_TIME_LIMIT := 90.0   ## ASSUMED: seconds before an undecided bout is stopped by the umpire.
+var bout_time := 0.0
+const DRAW_BRAVERY_MIN := 0.35   ## ASSUMED: bravery both fighters need for a stantes missi ovation.
+var last_verdict := ""
+## Sprint 1: slot chosen for the next new career (0 = auto: first empty slot).
+var new_career_slot := 0
+var _pending_new_career := false
+
 
 func _ready() -> void:
 	# Tell every part who it works with.
@@ -86,6 +97,13 @@ func _ready() -> void:
 	menu.ludus_amphitheatres_requested.connect(_on_ludus_amphitheatres_requested)
 	_apply_chosen_types()
 
+	# Sprint 1: verdict scene and new-career slot choice.
+	verdict_scene = VerdictScene.new()
+	add_child(verdict_scene)
+	menu.slot_pick_requested.connect(_on_slot_pick)
+	menu.new_career_slot_pressed.connect(_on_new_career_slot_pressed)
+	menu.new_career_shown.connect(refresh_new_career_slot_text)
+
 	# On phones the screen is used edge to edge: the arena plus big buttons
 	# beside it (phone sideways) or below it (phone upright). On a PC the picture stays exactly as it was.
 	if touch_controls.is_wanted():
@@ -101,6 +119,9 @@ func _ready() -> void:
 ## Starts a new Quick Duel from full health (unchanged behaviour).
 func start_round() -> void:
 	in_career_mode = false
+	bout_time = 0.0
+	if verdict_scene != null:
+		verdict_scene.stop()
 	ai_controller.reaction_time = DEFAULT_AI_REACTION
 	ai_controller.correct_block_chance = DEFAULT_AI_BLOCK
 	_apply_arena(menu.get_selected_arena_id())
@@ -138,12 +159,55 @@ func _start_fresh_career() -> void:
 	legacy.record_run_started(chosen_role)
 	legacy.save_to_disk(career.legacy_path)
 	career.save_to_disk()
+	# Sprint 1: the new career is linked to its slot once and autosaves there.
+	var slot := new_career_slot
+	if slot < 1:
+		slot = CareerState.first_empty_slot()
+	if slot >= 1:
+		career.current_slot = slot
+		career.autosave()
+	new_career_slot = 0
+
+
+## Slot a new career would use now: the chosen one, else the first empty slot.
+func planned_new_career_slot() -> int:
+	if new_career_slot >= 1:
+		return new_career_slot
+	return CareerState.first_empty_slot()
+
+
+func refresh_new_career_slot_text() -> void:
+	var slot := planned_new_career_slot()
+	if slot < 1:
+		menu.set_new_career_slot_text("All 10 slots full - choose one")
+	elif CareerState.slot_occupied(slot):
+		menu.set_new_career_slot_text("Autosave slot: %d (replaces old)" % slot)
+	else:
+		menu.set_new_career_slot_text("Autosave slot: %d (empty)" % slot)
+
+
+func _on_new_career_slot_pressed() -> void:
+	sfx.unlock()
+	var sel := planned_new_career_slot()
+	menu.show_pick_slots(sel if sel >= 1 else 1)
+
+
+func _on_slot_pick(slot_index: int) -> void:
+	new_career_slot = slot_index
+	refresh_new_career_slot_text()
+	menu.show_new_career()
+	if _pending_new_career:
+		_pending_new_career = false
+		start_career_mode(true)
 
 
 ## Enters the arena for the current scheduled Capua career bout.
 func start_career_bout() -> void:
 	if not career.can_enter_arena():
 		return
+	bout_time = 0.0
+	if verdict_scene != null:
+		verdict_scene.stop()
 	in_career_mode = true
 	_apply_arena(career.current_arena_id)
 	player.apply_class(career.player_kind)
@@ -191,6 +255,11 @@ func _on_career_button() -> void:
 	sfx.unlock()
 	# Job 24: "Start Career" on the New Career setup always begins a fresh career.
 	# Older careers are reached through Main Menu > Load Career.
+	# Sprint 1: if every slot is full and none was chosen, pick one first.
+	if planned_new_career_slot() < 1:
+		_pending_new_career = true
+		menu.show_pick_slots(1)
+		return
 	start_career_mode(true)
 
 
@@ -239,6 +308,12 @@ func _on_slot_load(slot_index: int) -> void:
 	menu.set_legacy(legacy)
 	_preview_career_fighters()
 	_set_controls_enabled(false)
+	# Sprint 1: a career autosaved at retirement (rudis earned / circuit done)
+	# returns to its promotion choice.
+	if career.status == "freed" or career.status == "free_champion":
+		career.active = false
+		menu.show_career_result(career, {"outcome": career.status, "opponent_name": "your rival"})
+		return
 	menu.show_ludus(career)
 
 
@@ -276,6 +351,7 @@ func _on_career_promote() -> void:
 		promoted = career.promote_to_lanista()
 	if not promoted:
 		return
+	career.autosave()
 	legacy.load_from_disk(career.legacy_path)
 	menu.set_legacy(legacy)
 	menu.set_has_saved_career(CareerState.has_saved_career())
@@ -299,6 +375,7 @@ func _on_career_back_to_title() -> void:
 func _on_career_contract_selected(index: int) -> void:
 	if career.select_contract(index):
 		career.save_to_disk()
+		career.autosave()
 		_preview_career_fighters()
 		menu.refresh_ludus(career)
 
@@ -306,6 +383,7 @@ func _on_career_contract_selected(index: int) -> void:
 func _on_career_fighter_selected(index: int) -> void:
 	if career.select_fighter(index):
 		career.save_to_disk()
+		career.autosave()
 		_preview_career_fighters()
 		menu.refresh_ludus(career)
 
@@ -314,6 +392,7 @@ func _on_career_recruit() -> void:
 	var res := career.recruit_gladiator()
 	if bool(res.get("ok", false)):
 		career.save_to_disk()
+		career.autosave()
 		_preview_career_fighters()
 		menu.refresh_ludus(career)
 
@@ -333,6 +412,7 @@ func _on_ludus_action(action_id: String) -> void:
 		"upgrade":
 			career.upgrade_gear()
 	career.save_to_disk()
+	career.autosave()
 	menu.refresh_ludus(career)
 
 
@@ -397,6 +477,49 @@ func _set_controls_enabled(on: bool) -> void:
 	touch_controls.visible = on and touch_controls.is_wanted()
 
 
+func _physics_process(delta: float) -> void:
+	# Sprint 1: undecided bout stopped by the umpire when time expires.
+	if not round_active:
+		return
+	bout_time += delta
+	if bout_time >= BOUT_TIME_LIMIT and not player.is_dead() and not opponent.is_dead():
+		_on_bout_timeout()
+
+
+## Bravery 0..1 of one fighter in this bout (damage dealt, blocks, engagement, duration).
+func _bravery_of(f: Fighter) -> float:
+	return CareerState.bravery_score(f.stat_damage_dealt, f.stat_blocks, f.stat_attacks, bout_time)
+
+
+func _violence_level() -> int:
+	return blood_fx.level
+
+
+func _play_verdict(kind: String, defeated: Fighter, winner: Fighter, note: String = "") -> void:
+	last_verdict = kind
+	verdict_scene.start(kind, defeated, winner, _violence_level(), note)
+	await verdict_scene.finished
+	verdict_scene.stop()
+
+
+func _on_bout_timeout() -> void:
+	round_active = false
+	_set_controls_enabled(false)
+	sfx.set_fight_active(false)
+	var both_brave := _bravery_of(player) >= DRAW_BRAVERY_MIN and _bravery_of(opponent) >= DRAW_BRAVERY_MIN
+	await _play_verdict("stantes_missi" if both_brave else "draw", null, null)
+	if in_career_mode:
+		var outcome := career.record_draw(both_brave)
+		career.autosave()
+		legacy.load_from_disk(career.legacy_path)
+		menu.set_legacy(legacy)
+		menu.show_career_result(career, outcome)
+	else:
+		menu.show_result(true)
+		menu.set_result_text_override("STANTES MISSI - DRAW" if both_brave else "DRAW")
+	round_finished.emit(false)
+
+
 func _on_fighter_died(fighter: Fighter) -> void:
 	if not round_active:
 		return
@@ -404,14 +527,38 @@ func _on_fighter_died(fighter: Fighter) -> void:
 	_set_controls_enabled(false)
 	sfx.set_fight_active(false)
 	var player_won := fighter != player
-	# A short pause so you can see the final blow, then the result.
+	var winner: Fighter = player if player_won else opponent
+	var loser: Fighter = fighter
+	# A short pause so you can see the final blow, then the verdict in the arena.
 	await get_tree().create_timer(RESULT_DELAY).timeout
+	var bravery := _bravery_of(loser)
 	if in_career_mode:
+		career.last_bout_stats = {
+			"loser_damage": loser.stat_damage_dealt,
+			"loser_blocks": loser.stat_blocks,
+			"loser_attacks": loser.stat_attacks,
+			"loser_hp": loser.health,
+			"duration": bout_time,
+		}
 		var outcome := career.record_bout_result(player_won, player.health)
+		career.autosave()
+		var kind := "mitte"
+		if not player_won:
+			var oc := str(outcome.get("outcome", ""))
+			kind = "mitte" if (oc == "missio" or oc == "missus_periit") else "iugula"
+		var note := ""
+		if str(outcome.get("outcome", "")) == "missus_periit":
+			note = "Spared in the arena, but he later died of his wounds in the infirmary"
+		await _play_verdict(kind, loser, winner, note)
 		legacy.load_from_disk(career.legacy_path)
 		menu.set_legacy(legacy)
 		menu.set_has_saved_career(CareerState.has_saved_career())
 		menu.show_career_result(career, outcome)
 	else:
+		# Free Play: the verdict follows the same bravery rule (no fame), shown only.
+		var chance := clampf(0.30 + 0.45 * bravery + 0.20 * 0.0, 0.15, 0.90)
+		var kind_fp := "mitte" if randf() < chance else "iugula"
+		await _play_verdict(kind_fp, loser, winner)
+		winner.victory_pose = true
 		menu.show_result(player_won)
 	round_finished.emit(player_won)

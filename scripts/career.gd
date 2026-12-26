@@ -797,13 +797,64 @@ func upgrade_gear() -> Dictionary:
 # Bout outcome, missio / permadeath, Rudis & Legacy unlocks
 # ---------------------------------------------------------------------------
 
+## Sprint 1 bravery of the defeated fighter, 0..1, from the bout itself:
+## damage dealt to the victor, blocks / parries, active engagement (attacks
+## started) and fight duration. Weights and scales are ASSUMED.
+const BRAVERY_DAMAGE_FULL := 60.0     ## ASSUMED: damage dealt that counts as a full damage share.
+const BRAVERY_BLOCKS_FULL := 6.0      ## ASSUMED: blocks / parries that count as a full defence share.
+const BRAVERY_ATTACKS_FULL := 12.0    ## ASSUMED: attacks started that count as full engagement.
+const BRAVERY_TIME_FULL := 40.0       ## ASSUMED: seconds of fighting that count as a full duration share.
+
+
+static func bravery_score(damage_dealt: float, blocks: int, attacks: int, duration: float) -> float:
+	var d := clampf(damage_dealt / BRAVERY_DAMAGE_FULL, 0.0, 1.0)
+	var b := clampf(float(blocks) / BRAVERY_BLOCKS_FULL, 0.0, 1.0)
+	var a := clampf(float(attacks) / BRAVERY_ATTACKS_FULL, 0.0, 1.0)
+	var t := clampf(duration / BRAVERY_TIME_FULL, 0.0, 1.0)
+	return clampf(0.40 * d + 0.25 * b + 0.20 * a + 0.15 * t, 0.0, 1.0)
+
+
+## Bout statistics of the last finished bout, set by main.gd before
+## record_bout_result. Empty = unknown (older callers / tests).
+var last_bout_stats: Dictionary = {}
+## Verdict of the last defeat: "mitte", "iugula" or "".
+var last_verdict := ""
+
+
 ## Chance of receiving missio (being spared after defeat).
-## Famous Free Gladiators receive higher crowd mercy; ASSUMED curve.
-func missio_survival_chance() -> float:
-	var base := 0.45 + float(fame) * 0.0045 - float(bout_number - 1) * 0.05
-	if role == Role.FREE_GLADIATOR:
-		base += 0.08  # ASSUMED: famous free fighters draw stronger crowd mercy.
-	return clampf(base, 0.20, 0.85 if role == Role.FREE_GLADIATOR else 0.80)
+## Sprint 1: driven by bravery and fame / popularity only, never by free vs.
+## slave status (freed gladiators get no special protection). ASSUMED curve.
+func missio_survival_chance(bravery: float = -1.0) -> float:
+	var base := 0.30 + float(fame) * 0.004
+	if bravery >= 0.0:
+		base += 0.45 * clampf(bravery, 0.0, 1.0)
+	else:
+		base += 0.20  # ASSUMED: average bravery when the bout was not measured.
+	return clampf(base, 0.15, 0.90)
+
+
+## Bravery of the player (the loser) from last_bout_stats, or -1 if unknown.
+func last_loser_bravery() -> float:
+	if last_bout_stats.is_empty() or not last_bout_stats.has("loser_damage"):
+		return -1.0
+	return bravery_score(
+		float(last_bout_stats.get("loser_damage", 0.0)),
+		int(last_bout_stats.get("loser_blocks", 0)),
+		int(last_bout_stats.get("loser_attacks", 0)),
+		float(last_bout_stats.get("duration", 0.0)))
+
+
+## missus periit: a spared loser with extreme trauma may die of his wounds in
+## the infirmary. ASSUMED rare probability, rising with trauma.
+const MISSUS_PERIIT_TRAUMA_HP := 12.0   ## ASSUMED: loser HP at defeat at or below this = extreme trauma.
+const MISSUS_PERIIT_CHANCE := 0.18      ## ASSUMED: rare chance given extreme trauma.
+var forced_periit_roll := -1.0
+
+
+func missus_periit_chance(loser_hp_at_defeat: float) -> float:
+	if loser_hp_at_defeat > MISSUS_PERIIT_TRAUMA_HP:
+		return 0.0
+	return MISSUS_PERIIT_CHANCE
 
 
 func record_bout_result(player_won: bool, remaining_health: float) -> Dictionary:
@@ -941,9 +992,15 @@ func record_bout_result(player_won: bool, remaining_health: float) -> Dictionary
 	losses += 1
 	if role == Role.LANISTA and selected_fighter_index >= 0 and selected_fighter_index < roster.size():
 		roster[selected_fighter_index]["losses"] = int(roster[selected_fighter_index]["losses"]) + 1
-	var chance := missio_survival_chance()
+	var chance := missio_survival_chance(last_loser_bravery())
 	var roll := forced_missio_roll if forced_missio_roll >= 0.0 else _rng.randf()
 	if roll < chance:
+		last_verdict = "mitte"
+		var trauma := float(last_bout_stats.get("loser_hp", 0.0))
+		var periit_chance := missus_periit_chance(trauma)
+		var periit_roll := forced_periit_roll if forced_periit_roll >= 0.0 else _rng.randf()
+		if periit_chance > 0.0 and periit_roll < periit_chance:
+			return _record_missus_periit(opp_name, chance, wear)
 		missio_count += 1
 		health = MISSIO_RECOVERY_HP
 		fame += MISSIO_CONSOLATION_FAME
@@ -964,6 +1021,7 @@ func record_bout_result(player_won: bool, remaining_health: float) -> Dictionary
 		}
 
 	# Permadeath for the fighter!
+	last_verdict = "iugula"
 	health = 0.0
 	if role == Role.LANISTA:
 		var fallen_name := active_fighter_display_name()
@@ -1023,6 +1081,74 @@ func record_bout_result(player_won: bool, remaining_health: float) -> Dictionary
 		"gear_wear": int(round(wear)),
 		"remaining_hp": 0,
 	}
+
+
+## missus periit: spared in the arena (MITTE), then died of his wounds in the
+## infirmary. Career consequences are those of a death, reported separately.
+func _record_missus_periit(opp_name: String, chance: float, wear: float) -> Dictionary:
+	missio_count += 1
+	health = 0.0
+	if role == Role.LANISTA:
+		var fallen_name := active_fighter_display_name()
+		if selected_fighter_index >= 0 and selected_fighter_index < roster.size():
+			roster[selected_fighter_index]["alive"] = false
+			roster[selected_fighter_index]["health"] = 0.0
+		var living := living_roster_indices()
+		if not living.is_empty() or denarii >= RECRUIT_COST:
+			if not living.is_empty():
+				selected_fighter_index = living[0]
+				_sync_from_selected_fighter()
+			week += 1
+			actions_left = ACTIONS_PER_WEEK
+			schedule_next_bout()
+			cause_of_death = "%s was spared, but died of his wounds in the infirmary (Week %d)" % [fallen_name, week - 1]
+			last_log = "%s died of his wounds after being spared. Your ludus endures." % fallen_name
+			return {"outcome": "missus_periit", "periit_ends_career": false, "opponent_name": opp_name,
+				"fighter_name": fallen_name, "missio_chance": chance, "cause_of_death": cause_of_death,
+				"gear_wear": int(round(wear)), "remaining_hp": 0, "living_count": living.size()}
+		status = "bankrupt"
+		active = false
+		cause_of_death = "%s was spared, but died of his wounds; with %dd left, your Capua ludus closed its doors." % [fallen_name, denarii]
+		last_log = cause_of_death
+		clear_save()
+		return {"outcome": "missus_periit", "periit_ends_career": true, "opponent_name": opp_name,
+			"fighter_name": fallen_name, "missio_chance": chance, "cause_of_death": cause_of_death,
+			"gear_wear": int(round(wear)), "remaining_hp": 0}
+	status = "dead"
+	active = false
+	cause_of_death = "Spared by missio, but died of his wounds in the infirmary (Bout %d, Week %d)" % [bout_number, week]
+	last_log = cause_of_death
+	clear_save()
+	return {"outcome": "missus_periit", "periit_ends_career": true, "opponent_name": opp_name,
+		"missio_chance": chance, "cause_of_death": cause_of_death,
+		"gear_wear": int(round(wear)), "remaining_hp": 0}
+
+
+## Stantes missi: time expired with both standing. Both are spared; the career
+## continues without a win or a loss. ASSUMED: small fame for a brave draw.
+const DRAW_FAME := 3  ## ASSUMED
+
+
+func record_draw(ovation: bool) -> Dictionary:
+	var opp_name := "%s %s" % [opponent_rank, Fighter.class_name_of(opponent_kind)]
+	var wear := _rng.randf_range(BOUT_WEAR_MIN, BOUT_WEAR_MAX)
+	gear_condition = maxf(0.0, gear_condition - wear)
+	var fame_gain := DRAW_FAME if ovation else 0
+	fame += fame_gain
+	week += 1
+	actions_left = ACTIONS_PER_WEEK
+	if role == Role.FREE_GLADIATOR:
+		generate_contracts()
+	else:
+		schedule_next_bout()
+	if ovation:
+		last_log = "Stantes missi: neither beat %s, and both left standing to an ovation. +%d Fame." % [opp_name, fame_gain]
+	else:
+		last_log = "The bout with %s ended without a winner. Both left the sand." % opp_name
+	save_to_disk()
+	return {"outcome": "draw", "ovation": ovation, "opponent_name": opp_name, "fame_gain": fame_gain,
+		"gear_wear": int(round(wear)), "remaining_hp": int(round(health)),
+		"fighter_name": active_fighter_display_name()}
 
 
 # ---------------------------------------------------------------------------
@@ -1200,6 +1326,33 @@ func save_to_slot(slot_index: int) -> bool:
 	cfg.set_value("meta", "saved_at", Time.get_datetime_string_from_system(false, true))
 	cfg.set_value("meta", "saved_unix", int(Time.get_unix_time_from_system()))
 	return cfg.save(path) == OK
+
+
+## Sprint 1 autosave: writes the career into its active slot (and the legacy
+## autosave user://career.cfg while the career is active). Careers that ended
+## (death, bankruptcy) clear their slot so a finished life cannot be reloaded;
+## a retirement (rudis earned / circuit completed) stays saved until promotion.
+func autosave() -> bool:
+	if current_slot < 1 or not is_valid_slot(current_slot):
+		return false
+	if not active and (status == "dead" or status == "bankrupt"):
+		delete_slot(current_slot)
+		return true
+	var was_active := active
+	active = true
+	var ok := save_to_slot(current_slot)
+	active = was_active
+	if was_active:
+		save_to_disk()
+	return ok
+
+
+## First empty slot 1..10, or 0 when all are occupied.
+static func first_empty_slot() -> int:
+	for i in range(1, SLOT_COUNT + 1):
+		if not slot_occupied(i):
+			return i
+	return 0
 
 
 ## Loads slot 1..10 into this career and links it to that slot.

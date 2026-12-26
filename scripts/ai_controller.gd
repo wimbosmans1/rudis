@@ -58,6 +58,20 @@ func _decide() -> void:
 	var pursue_fresh: bool = bool(doc["pursue_when_fresh"])
 	fighter.wants_block = false
 
+	# 0. Sprint 1: caught in the net. Defend when the enemy swings, otherwise
+	# strike / cut the net (any attack cuts it) until free after 3 cuts.
+	if fighter.is_tangled():
+		if target.is_attacking() and distance <= target.attack_reach(target.current_attack()) + 30.0 \
+				and _rng.randf() < maxf(block_chance, 0.5):
+			_block_timer = _rng.randf_range(0.35, 0.55)
+			fighter.wants_block = true
+			fighter.block_height = _pick_block_height()
+			fighter.move_input = 0.0
+			return
+		fighter.move_input = 0.0
+		fighter.try_cut_net()
+		return
+
 	# 1. Defend when the enemy swings and could reach us.
 	# Unshielded styles (Retiarius) strongly prefer rolling/dodging over blocking.
 	if target.is_attacking() and distance <= target.attack_reach(target.current_attack()) + 30.0:
