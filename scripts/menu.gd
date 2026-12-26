@@ -40,7 +40,7 @@ signal new_career_shown
 signal arena_chosen(arena_id: String)
 signal ludus_amphitheatres_requested
 
-enum Page { MAIN, FREE_PLAY, NEW_CAREER, LOAD_SLOTS, SAVE_SLOTS, OPTIONS, AMPHITHEATRES, PICK_SLOTS }
+enum Page { MAIN, FREE_PLAY, NEW_CAREER, LOAD_SLOTS, SAVE_SLOTS, OPTIONS, AMPHITHEATRES, PICK_SLOTS, ABOUT }
 
 var _title_screen: Control
 var _result_screen: Control
@@ -93,6 +93,13 @@ var _arena_prev_button: Button
 var _arena_next_button: Button
 var _arena_value_label: Button
 var _arena_value_button: Button
+
+# Job 43: Main Menu About section (Amphitheatres Atlas + Latin Vocabulary).
+# Built lazily on first open so startup node counts stay unchanged.
+var _about_screen: AboutScreen
+var _about_button: Button
+var _amphitheatres_in_about := false
+const ABOUT_CONTENT_TOP := 84.0
 
 
 func _ready() -> void:
@@ -156,6 +163,9 @@ func _hide_pages() -> void:
 		_options_screen.visible = false
 	if _amphitheatres_screen != null:
 		_amphitheatres_screen.close()
+		_set_amphitheatres_embedded(false)
+	if _about_screen != null:
+		_about_screen.close()
 
 
 ## Main Menu (the 3-option hub).
@@ -231,16 +241,82 @@ func show_amphitheatres(career: CareerState = null, return_to_ludus: bool = fals
 	_result_screen.visible = false
 	_ludus_screen.hide_screen()
 	_amphitheatres_return_to_ludus = return_to_ludus
+	_amphitheatres_in_about = false
+	_set_amphitheatres_embedded(false)
 	_amphitheatres_screen.open(career)
 	_page = Page.AMPHITHEATRES
+
+
+## Job 43: backwards-compatible alias for older callers and tests.
+func open_amphitheatres(career: CareerState = null, return_to_ludus: bool = false) -> void:
+	show_amphitheatres(career, return_to_ludus)
 
 
 func _on_amphitheatres_back() -> void:
 	if _amphitheatres_return_to_ludus:
 		_amphitheatres_return_to_ludus = false
 		slots_back_to_ludus_pressed.emit()
+	elif _amphitheatres_in_about:
+		show_title()
 	else:
 		show_title()
+
+
+func _ensure_about_screen() -> void:
+	if _about_screen != null:
+		return
+	_about_screen = AboutScreen.new()
+	add_child(_about_screen)
+	_about_screen.back_pressed.connect(show_title)
+	_about_screen.tab_selected.connect(func(tab: int) -> void: show_about(tab))
+
+
+## Job 43: About section. Amphitheatres view shows the existing atlas below
+## the About tab bar; Latin Vocabulary shows the glossary.
+func show_about(tab: int = AboutScreen.Tab.AMPHITHEATRES) -> void:
+	_ensure_about_screen()
+	_hide_pages()
+	_result_screen.visible = false
+	_ludus_screen.hide_screen()
+	_amphitheatres_return_to_ludus = false
+	_about_screen.open(tab)
+	if tab == AboutScreen.Tab.AMPHITHEATRES:
+		_amphitheatres_in_about = true
+		_set_amphitheatres_embedded(true)
+		_amphitheatres_screen.open(null)
+		# Draw the About tab bar above the atlas.
+		move_child(_about_screen, get_child_count() - 1)
+	else:
+		_amphitheatres_in_about = false
+	_page = Page.ABOUT
+	_about_screen.get_back_button().grab_focus()
+
+
+func open_about(tab: int = AboutScreen.Tab.AMPHITHEATRES) -> void:
+	show_about(tab)
+
+
+## Places the atlas under the About tab bar (embedded) or full screen (Ludus / direct).
+func _set_amphitheatres_embedded(embedded: bool) -> void:
+	if _amphitheatres_screen == null:
+		return
+	_amphitheatres_screen.offset_top = ABOUT_CONTENT_TOP if embedded else 0.0
+	var back := _amphitheatres_screen.get_back_button()
+	if back != null:
+		# Inside About the About Back button leaves the section.
+		back.visible = not embedded
+
+
+func is_about_visible() -> bool:
+	return _about_screen != null and _about_screen.visible
+
+
+func get_about_screen() -> AboutScreen:
+	return _about_screen
+
+
+func get_about_button() -> Button:
+	return _about_button
 
 
 func is_amphitheatres_visible() -> bool:
@@ -732,9 +808,11 @@ func _build_title_screen() -> Control:
 	bottom_row.add_theme_constant_override("separation", 12)
 	column.add_child(bottom_row)
 
-	_amphitheatres_button = UiArt.make_button("Amphitheatres", Vector2(254, 64), 24, UiArt.ICON_ARENAS)
+	# Job 43: the Amphitheatres Atlas now lives inside About, keeping the menu clean.
+	_amphitheatres_button = UiArt.make_button("About", Vector2(254, 64), 24, UiArt.ICON_ARENAS)
+	_about_button = _amphitheatres_button
 	_amphitheatres_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_amphitheatres_button.pressed.connect(func() -> void: show_amphitheatres(null, false))
+	_amphitheatres_button.pressed.connect(func() -> void: show_about())
 	bottom_row.add_child(_amphitheatres_button)
 
 	_options_button = UiArt.make_button("Options", Vector2(254, 64), 24, UiArt.ICON_OPTIONS)
