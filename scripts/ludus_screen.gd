@@ -116,6 +116,7 @@ func _ready() -> void:
 	content_stack.add_child(_result_view)
 	_ludus_view.visible = false
 	_result_view.visible = false
+	# Built on first open, so screens that never open it keep their node tree.
 
 
 func show_ludus(career: CareerState) -> void:
@@ -407,6 +408,7 @@ func show_career_result(career: CareerState, outcome: Dictionary) -> void:
 
 
 func hide_screen() -> void:
+	close_gear()
 	visible = false
 	_ludus_view.visible = false
 	_result_view.visible = false
@@ -532,6 +534,9 @@ func _refresh_status_bar(career: CareerState) -> void:
 
 
 func refresh(career: CareerState) -> void:
+	_gear_career = career
+	if is_gear_visible():
+		_refresh_gear()
 	_refresh_status_bar(career)
 	if _save_button != null:
 		_save_button.text = "Autosaved · Slot %d" % career.current_slot if career.current_slot >= 1 else "Autosave"
@@ -793,6 +798,12 @@ func _build_ludus_view() -> Control:
 	_header_label.clip_text = true
 	top_bar.add_child(_header_label)
 
+	_gear_button = _make_styled_button("Equipment", Vector2(160, 48), 18)
+	_gear_button.pressed.connect(func() -> void:
+		if _gear_career != null:
+			open_gear(_gear_career))
+	top_bar.add_child(_gear_button)
+
 	_arenas_button = _make_styled_button("Arenas", Vector2(140, 48), 18)
 	_arenas_button.icon = UiArt.tex(UiArt.ICON_ARENAS)
 	_arenas_button.add_theme_constant_override("icon_max_width", 28)
@@ -1040,3 +1051,294 @@ func _make_styled_button(
 	btn.add_theme_color_override("font_disabled_color", Color(0.55, 0.52, 0.48, 0.75))
 	UiArt.style_button(btn, bg.r > 0.4)
 	return btn
+
+# ---------------------------------------------------------------------------
+# Sprint 2B (Job 37): Equipment screen (5 slots, buy / equip single pieces)
+# ---------------------------------------------------------------------------
+signal gear_buy_requested(item_id: String)
+signal gear_equip_requested(item_id: String)
+
+var _gear_button: Button
+var _gear_view: Control
+var _gear_title: Label
+var _gear_money: Label
+var _gear_slot_buttons: Dictionary = {}
+var _gear_list: VBoxContainer
+var _gear_scroll: ScrollContainer
+var _gear_touch: TouchScroll
+var _gear_totals: Label
+var _gear_close: Button
+var _gear_slot := "helmet"
+var _gear_career: CareerState
+var _gear_rows: Array[Control] = []
+
+
+func get_gear_button() -> Button:
+	return _gear_button
+
+
+func get_gear_close_button() -> Button:
+	return _gear_close
+
+
+func get_gear_slot_button(slot: String) -> Button:
+	return _gear_slot_buttons.get(slot)
+
+
+func get_gear_scroll() -> ScrollContainer:
+	return _gear_scroll
+
+
+func get_gear_touch_scroll() -> TouchScroll:
+	return _gear_touch
+
+
+func is_gear_visible() -> bool:
+	return _gear_view != null and _gear_view.visible
+
+
+func gear_rows() -> Array[Control]:
+	return _gear_rows
+
+
+func current_gear_slot() -> String:
+	return _gear_slot
+
+
+func open_gear(career: CareerState) -> void:
+	if _gear_view == null:
+		_gear_view = _build_gear_view()
+		add_child(_gear_view)
+	_gear_career = career
+	if not GearItems.slot_available(career.player_kind, _gear_slot):
+		_gear_slot = "armour"
+	_gear_view.visible = true
+	_refresh_gear()
+
+
+func close_gear() -> void:
+	if _gear_view != null:
+		_gear_view.visible = false
+
+
+func select_gear_slot(slot: String) -> void:
+	if _gear_career != null and GearItems.slot_available(_gear_career.player_kind, slot):
+		_gear_slot = slot
+	_refresh_gear()
+
+
+func _pct(mult: float) -> String:
+	var v := int(round((mult - 1.0) * 100.0))
+	return "%+d%%" % v
+
+
+## Beginner-friendly effect lines for one piece, compared with the piece
+## currently worn in its slot.
+func gear_item_effect_text(career: CareerState, id: String) -> String:
+	var kind := career.player_kind
+	var p := GearItems.parse_id(id)
+	if p.is_empty():
+		return ""
+	var slot := str(p["slot"])
+	var now := career.gear_equipped.duplicate(true)
+	var alt := now.duplicate(true)
+	var cur_id := str(now.get(slot, ""))
+	var mass := GearItems.item_mass(kind, id)
+	var lines: Array[String] = []
+	lines.append("Weight %.1f kg" % mass)
+	if cur_id == id:
+		alt = now
+	else:
+		alt[slot] = id
+	var a := Fighter.gear_slot_effects(kind, alt, career.gear_condition)
+	var c := Fighter.gear_slot_effects(kind, now, career.gear_condition)
+	var bits: Array[String] = []
+	if cur_id != id:
+		var dm := GearItems.item_mass(kind, id) - GearItems.item_mass(kind, cur_id)
+		bits.append("vs worn: %+.1f kg" % dm)
+		if not is_equal_approx(float(a["speed_mult"]), float(c["speed_mult"])):
+			bits.append("Move speed %s" % _pct(float(a["speed_mult"]) / float(c["speed_mult"])))
+		if slot == "weapon":
+			bits.append("Damage %s" % _pct(float(a["weapon_mult"]) / float(c["weapon_mult"])))
+			if not is_equal_approx(float(a["reach_mult"]), float(c["reach_mult"])):
+				bits.append("Reach %s" % _pct(float(a["reach_mult"]) / float(c["reach_mult"])))
+			if not is_equal_approx(float(a["weapon_mass_mult"]), float(c["weapon_mass_mult"])):
+				bits.append("Swing %s" % ("slower" if float(a["weapon_mass_mult"]) > float(c["weapon_mass_mult"]) else "quicker"))
+		elif slot == "shield":
+			if kind == Fighter.GladiatorClass.RETIARIUS:
+				bits.append("Net hold %s" % _pct(float(a["net_mult"]) / float(c["net_mult"])))
+			else:
+				bits.append("Block %s" % _pct(float(a["block_mult"]) / float(c["block_mult"])))
+		else:
+			var key := "low_taken_mult" if slot == "limbs" else "high_taken_mult"
+			var where := "Leg/arm hits taken" if slot == "limbs" else "Head/body hits taken"
+			bits.append("%s %s" % [where, _pct(float(a[key]) / float(c[key]))])
+	else:
+		bits.append("Currently worn")
+	lines.append("  ·  ".join(bits))
+	return "\n".join(lines)
+
+
+func _refresh_gear() -> void:
+	var career := _gear_career
+	if career == null or _gear_view == null:
+		return
+	var kind := career.player_kind
+	_gear_title.text = "EQUIPMENT · %s" % career.active_fighter_display_name()
+	_gear_money.text = "%d Denarii" % career.denarii
+	for slot in GearItems.SLOTS:
+		var b: Button = _gear_slot_buttons[slot]
+		if not GearItems.slot_available(kind, slot):
+			b.text = "Helmet\nN/A · bare head"
+			b.disabled = true
+			b.modulate = Color(0.6, 0.6, 0.62, 0.8)
+			continue
+		b.disabled = false
+		var label := GearItems.slot_label(slot)
+		if slot == "shield" and kind == Fighter.GladiatorClass.RETIARIUS:
+			label = "Net"
+		b.text = "%s\n%s" % [label, GearItems.item_name(kind, career.equipped_item(slot))]
+		b.modulate = Color(1.0, 0.88, 0.42) if slot == _gear_slot else Color(0.84, 0.84, 0.86)
+
+	for row in _gear_rows:
+		row.queue_free()
+	_gear_rows.clear()
+	for id in GearItems.catalog(kind, _gear_slot):
+		var row := _make_gear_row(career, id)
+		_gear_list.add_child(row)
+		_gear_rows.append(row)
+	if _gear_touch != null:
+		_gear_touch.call_deferred("_make_children_pass", _gear_scroll)
+
+	var fx := Fighter.gear_slot_effects(kind, career.gear_equipped, career.gear_condition)
+	_gear_totals.text = "Worn kit: %.1f kg (%+.1f kg vs Standard)  ·  Move speed %s  ·  Acceleration %s  ·  Stamina recovery %s  ·  Damage %s  ·  Block %s  ·  Condition %d%%" % [
+		float(fx["mass_kg"]), float(fx["mass_delta_kg"]), _pct(float(fx["speed_mult"])),
+		_pct(float(fx["accel_mult"])), _pct(float(fx["regen_mult"])), _pct(float(fx["weapon_mult"])),
+		_pct(float(fx["block_mult"])), int(round(career.gear_condition))]
+
+
+func _make_gear_row(career: CareerState, id: String) -> Control:
+	var kind := career.player_kind
+	var panel := PanelContainer.new()
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 10)
+	panel.add_child(hb)
+	var vb := VBoxContainer.new()
+	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vb.add_theme_constant_override("separation", 2)
+	hb.add_child(vb)
+	var worn := career.equipped_item(str(GearItems.parse_id(id)["slot"])) == id
+	var owned := career.owns_item(id)
+	var name_lbl := _make_left_label(GearItems.item_name(kind, id) + ("   [WORN]" if worn else ("   [owned]" if owned else "")), 18,
+		Color(1.0, 0.88, 0.42) if worn else Color.WHITE)
+	vb.add_child(name_lbl)
+	var eff := _make_left_label(gear_item_effect_text(career, id), 14, Color(0.86, 0.90, 0.94))
+	vb.add_child(eff)
+	var btn: Button
+	if worn:
+		btn = _make_styled_button("Worn", Vector2(150, 56), 17)
+		btn.disabled = true
+	elif owned:
+		btn = _make_styled_button("Equip", Vector2(150, 56), 18, Color(0.16, 0.24, 0.14, 0.94))
+		btn.pressed.connect(func() -> void:
+			gear_equip_requested.emit(id)
+			_on_gear_equip(id))
+	else:
+		var tier := GearItems.tier_of(id)
+		btn = _make_styled_button("Buy %dd" % GearItems.price(id), Vector2(150, 56), 18)
+		btn.disabled = not career.can_buy_item(id)
+		if tier > career.max_gear_tier_for_role():
+			btn.text = "Locked\n(Slave)"
+		btn.pressed.connect(func() -> void:
+			gear_buy_requested.emit(id)
+			_on_gear_buy(id))
+	btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hb.add_child(btn)
+	panel.set_meta("item_id", id)
+	panel.set_meta("action_button", btn)
+	return panel
+
+
+func _build_gear_view() -> Control:
+	var root := Control.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	var dim := ColorRect.new()
+	dim.color = Color(0.04, 0.025, 0.015, 0.97)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.add_child(dim)
+	var margin := MarginContainer.new()
+	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	margin.add_theme_constant_override("margin_left", 24)
+	margin.add_theme_constant_override("margin_right", 24)
+	margin.add_theme_constant_override("margin_top", 14)
+	margin.add_theme_constant_override("margin_bottom", 14)
+	root.add_child(margin)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 8)
+	margin.add_child(col)
+
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 10)
+	col.add_child(top)
+	_gear_title = _make_label("EQUIPMENT", 22, Color(0.96, 0.82, 0.42))
+	_gear_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_gear_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(_gear_title)
+	_gear_money = _make_label("", 20, Color(0.96, 0.90, 0.70))
+	top.add_child(_gear_money)
+	_gear_close = _make_styled_button("Back to Ludus", Vector2(190, 48), 18)
+	_gear_close.pressed.connect(func() -> void: close_gear())
+	top.add_child(_gear_close)
+
+	var body := HBoxContainer.new()
+	body.add_theme_constant_override("separation", 12)
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	col.add_child(body)
+
+	var slots := VBoxContainer.new()
+	slots.add_theme_constant_override("separation", 6)
+	slots.custom_minimum_size = Vector2(300, 0)
+	body.add_child(slots)
+	for slot in GearItems.SLOTS:
+		var b := _make_styled_button(slot, Vector2(300, 64), 16)
+		b.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		b.pressed.connect(func() -> void: select_gear_slot(slot))
+		_gear_slot_buttons[slot] = b
+		slots.add_child(b)
+
+	_gear_scroll = ScrollContainer.new()
+	_gear_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_gear_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_gear_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	body.add_child(_gear_scroll)
+	_gear_list = VBoxContainer.new()
+	_gear_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_gear_list.add_theme_constant_override("separation", 6)
+	_gear_scroll.add_child(_gear_list)
+	_gear_touch = TouchScroll.attach(_gear_scroll)
+
+	_gear_totals = _make_left_label("", 15, Color(0.95, 0.88, 0.68))
+	_gear_totals.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(_gear_totals)
+	root.visible = false
+	return root
+
+
+## Buy / equip one piece and autosave straight into the active career slot.
+func _on_gear_buy(id: String) -> void:
+	if _gear_career == null:
+		return
+	var res := _gear_career.buy_item(id)
+	if bool(res.get("ok", false)):
+		_gear_career.autosave()
+	refresh(_gear_career)
+
+
+func _on_gear_equip(id: String) -> void:
+	if _gear_career == null:
+		return
+	var res := _gear_career.equip_item(id)
+	if bool(res.get("ok", false)):
+		_gear_career.autosave()
+	refresh(_gear_career)

@@ -691,6 +691,11 @@ func apply_class(kind: GladiatorClass) -> void:
 	weapon_tier = STANDARD_GEAR_TIER
 	armor_tier = STANDARD_GEAR_TIER
 	shield_tier = STANDARD_GEAR_TIER
+	helmet_tier = -1
+	limbs_tier = -1
+	gear_slots = {}
+	net_hold_mult = 1.0
+	gear_reach_mult = 1.0
 	# Layer 1: human fighter physiology & training
 	var prof: Dictionary = FIGHTER_PROFILES[kind]
 	body_mass_kg = float(prof["body_mass_kg"])
@@ -761,15 +766,166 @@ func apply_career_modifiers(mods: Dictionary) -> void:
 		var mults := CareerState.gear_multipliers(tier, cond)
 		# Job 26: the career gear tier is also shown on the sprite.
 		set_gear_tier(tier)
-		damage_multiplier *= float(mults["weapon_mult"])
-		taken_scale *= float(mults["taken_mult"])
-		block_strength = clampf(block_strength * float(mults["block_mult"]), 0.20, 0.96)
-		block_strength_low = clampf(block_strength_low * float(mults["block_mult"]), 0.20, 0.96)
+		if mods.has("gear_slots") and mods["gear_slots"] is Dictionary and not (mods["gear_slots"] as Dictionary).is_empty():
+			# Sprint 2B: each equipped piece acts on its own.
+			_apply_gear_slots(mods["gear_slots"], cond)
+		else:
+			damage_multiplier *= float(mults["weapon_mult"])
+			taken_scale *= float(mults["taken_mult"])
+			block_strength = clampf(block_strength * float(mults["block_mult"]), 0.20, 0.96)
+			block_strength_low = clampf(block_strength_low * float(mults["block_mult"]), 0.20, 0.96)
 
 	# Carried-over health from previous bouts in the Capua ludus.
 	if mods.has("start_health"):
 		health = clampf(float(mods["start_health"]), 1.0, max_health)
 	queue_redraw()
+
+
+## Sprint 2B (Job 37): per-slot equipment effects in the shared combat model.
+## slots: slot -> item id. Standard plain pieces in every slot leave every
+## combat value exactly as it was before Job 37.
+var gear_slots: Dictionary = {}
+## Multiplier on how strongly this fighter's net holds a caught opponent.
+var net_hold_mult := 1.0
+## Reach multiplier from the equipped weapon build.
+var gear_reach_mult := 1.0
+## Last applied slot effects (tests / debugging).
+var gear_effects: Dictionary = {}
+
+## ASSUMED: Light weapons trade 3% reach for speed, Heavy weapons gain 4% reach.
+const WEAPON_REACH_LIGHT := 0.97
+const WEAPON_REACH_HEAVY := 1.04
+
+
+static func _slot_item(kind: int, slots: Dictionary, slot: String) -> Dictionary:
+	var id := str(slots.get(slot, ""))
+	if not GearItems.is_valid_for(kind, slot, id):
+		id = GearItems.make_id(slot, GearItems.TIER_STANDARD)
+	var p := GearItems.parse_id(id)
+	p["id"] = id
+	return p
+
+
+## Combat effect of a set of equipped pieces for a class, as multipliers on the
+## class baseline (Standard in every slot = all 1.0, mass_delta 0).
+## Shared by apply_career_modifiers and the Ludus gear screen.
+static func gear_slot_effects(kind: int, slots: Dictionary, condition: float = 100.0) -> Dictionary:
+	var mass_now := 0.0
+	var mass_std := 0.0
+	var weapon_mult := 1.0
+	var reach_mult := 1.0
+	var weapon_mass_mult := 1.0
+	var block_mult := 1.0
+	var net_mult := 1.0
+	var tiers := {}
+	var helmet_prot := 1.0
+	var armour_prot := 1.0
+	var limbs_prot := 1.0
+	var has_helmet := GearItems.has_helmet(kind)
+	for slot in GearItems.SLOTS:
+		if not GearItems.slot_available(kind, slot):
+			continue
+		var it := _slot_item(kind, slots, slot)
+		var tier := int(it["tier"])
+		var build := str(it["build"])
+		var q: Dictionary = GearItems.TIER_QUALITY[tier]
+		var b: Dictionary = GearItems.BUILDS[build]
+		tiers[slot] = tier
+		mass_now += GearItems.item_mass(kind, str(it["id"]))
+		mass_std += GearItems.base_mass(kind, slot)
+		match slot:
+			"weapon":
+				weapon_mult = float(q["weapon"]) * float(b["damage"])
+				weapon_mass_mult = float(b["mass"])
+				if build == "light":
+					reach_mult = WEAPON_REACH_LIGHT
+				elif build == "heavy":
+					reach_mult = WEAPON_REACH_HEAVY
+			"shield":
+				if kind == GladiatorClass.RETIARIUS:
+					# Net: tier and build change how strongly it holds a caught foe.
+					net_mult = float(q["block"]) * float(b["net"])
+				else:
+					block_mult = float(q["block"]) * float(b["block"])
+			"helmet":
+				# Helmet protects the head: high blows.
+				helmet_prot = float(q["taken"]) * float(b["protect"])
+			"armour":
+				# Torso / shoulder guard (galerus, cardiophylax, padded wrap).
+				armour_prot = float(q["taken"]) * float(b["protect"])
+			"limbs":
+				# Greaves and manica: low blows.
+				limbs_prot = float(q["taken"]) * float(b["protect"])
+	# Hit-zone mitigation: high blows meet helmet + armour, low blows meet
+	# limbs + armour. Each zone takes the geometric mean of its two pieces, so
+	# a uniform set reproduces the old full-set "damage taken" multiplier.
+	var high_taken := sqrt(helmet_prot * armour_prot) if has_helmet else armour_prot
+	var low_taken := sqrt(limbs_prot * armour_prot)
+	var body_taken := 1.0
+	# Shared gear condition wear (Job 18), unchanged formula.
+	var wear := CareerState.gear_multipliers(CareerState.GearTier.STANDARD, condition)
+	var dm := mass_now - mass_std
+	return {
+		"mass_delta_kg": dm,
+		"mass_kg": mass_now,
+		"weapon_mult": weapon_mult * float(wear["weapon_mult"]),
+		"reach_mult": reach_mult,
+		"weapon_mass_mult": weapon_mass_mult,
+		"block_mult": block_mult * float(wear["block_mult"]),
+		"high_taken_mult": high_taken * float(wear["taken_mult"]),
+		"low_taken_mult": low_taken * float(wear["taken_mult"]),
+		"body_taken_mult": body_taken * float(wear["taken_mult"]),
+		"net_mult": net_mult,
+		"speed_mult": clampf(1.0 - GearItems.SPEED_PER_KG * dm, GearItems.SPEED_MIN, GearItems.SPEED_MAX),
+		"accel_mult": clampf(1.0 - GearItems.ACCEL_PER_KG * dm, GearItems.ACCEL_MIN, GearItems.ACCEL_MAX),
+		"regen_mult": clampf(1.0 - GearItems.REGEN_PER_KG * dm, GearItems.REGEN_MIN, GearItems.REGEN_MAX),
+		"tiers": tiers,
+	}
+
+
+func _apply_gear_slots(slots: Dictionary, condition: float) -> void:
+	var kind := gladiator_class
+	var fx := gear_slot_effects(kind, slots, condition)
+	gear_slots = slots.duplicate(true)
+	gear_effects = fx
+	damage_multiplier *= float(fx["weapon_mult"])
+	weapon_mass_kg *= float(fx["weapon_mass_mult"])
+	gear_reach_mult = float(fx["reach_mult"])
+	reach *= gear_reach_mult
+	block_strength = clampf(block_strength * float(fx["block_mult"]), 0.20, 0.96)
+	block_strength_low = clampf(block_strength_low * float(fx["block_mult"]), 0.20, 0.96)
+	high_taken_scale *= float(fx["high_taken_mult"])
+	low_taken_scale *= float(fx["low_taken_mult"])
+	taken_scale *= float(fx["body_taken_mult"])
+	net_hold_mult = float(fx["net_mult"])
+	gear_mass_kg = maxf(0.0, gear_mass_kg + float(fx["mass_delta_kg"]) - GearItems.base_mass(kind, "weapon") * (float(fx["weapon_mass_mult"]) - 1.0))
+	speed *= float(fx["speed_mult"])
+	move_speed = speed
+	acceleration *= float(fx["accel_mult"])
+	stamina_regen_scale *= float(fx["regen_mult"])
+	var tiers: Dictionary = fx["tiers"]
+	set_slot_tiers(
+		int(tiers.get("helmet", STANDARD_GEAR_TIER)),
+		int(tiers.get("armour", STANDARD_GEAR_TIER)),
+		int(tiers.get("limbs", STANDARD_GEAR_TIER)),
+		int(tiers.get("shield", STANDARD_GEAR_TIER)),
+		int(tiers.get("weapon", STANDARD_GEAR_TIER)))
+
+
+## Sprint 2B: the net that holds a tangled fighter is the opponent's net, so
+## its hold depends on the opponent's equipped net (1.0 for a Standard net).
+func _net_holder_mult() -> float:
+	if opponent != null and is_instance_valid(opponent):
+		return opponent.net_hold_mult
+	return 1.0
+
+
+func _tangle_step_slow() -> float:
+	return 1.0 + (TANGLE_STEP_SLOW - 1.0) * _net_holder_mult()
+
+
+func _tangle_block_mult() -> float:
+	return clampf(1.0 - (1.0 - TANGLE_BLOCK_MULT) * _net_holder_mult(), 0.05, 1.0)
 
 
 ## Part of a high attack that gets through a matching high block.
@@ -901,8 +1057,8 @@ func attack_label(kind: AttackKind) -> String:
 func attack_reach(kind: AttackKind) -> float:
 	var spec := attack_spec(kind)
 	if spec.has("reach"):
-		return float(spec["reach"])
-	return float(attack_weapon(kind)["reach"])
+		return float(spec["reach"]) * gear_reach_mult
+	return float(attack_weapon(kind)["reach"]) * gear_reach_mult
 
 
 ## How this slot's attack moves: THRUST or SWING.
@@ -1227,7 +1383,7 @@ func _start_step(direction: float) -> void:
 		_step_duration = STEP_FORWARD_TIME
 		_step_distance = cur_speed * STEP_FORWARD_LENGTH * forward_step_scale * _step_pace
 	if is_tangled():
-		_step_duration *= TANGLE_STEP_SLOW
+		_step_duration *= _tangle_step_slow()
 
 
 func _update_signature(delta: float) -> void:
@@ -1305,7 +1461,7 @@ func _effective_block_strength(kind: AttackKind) -> float:
 	if is_exhausted():
 		s *= 0.5
 	if is_tangled():
-		s *= TANGLE_BLOCK_MULT
+		s *= _tangle_block_mult()
 	return s
 
 
@@ -2048,6 +2204,10 @@ const LAYER_SHEETS := {
 var weapon_tier := STANDARD_GEAR_TIER
 var armor_tier := STANDARD_GEAR_TIER
 var shield_tier := STANDARD_GEAR_TIER
+## Sprint 2B: the armour layer holds helmet, torso/shoulder armour and limbs.
+## -1 means "same as armor_tier" (Job 26 behaviour, used by Free Play and old callers).
+var helmet_tier := -1
+var limbs_tier := -1
 
 static var _layered_cache: Dictionary = {}
 static var _layered_flash_cache: Dictionary = {}
@@ -2068,7 +2228,27 @@ func set_equipment(weapon: int, armor: int, shield: int) -> void:
 	weapon_tier = _clamp_tier(weapon)
 	armor_tier = _clamp_tier(armor)
 	shield_tier = _clamp_tier(shield)
+	helmet_tier = -1
+	limbs_tier = -1
 	queue_redraw()
+
+
+## Sprint 2B: sets the five visible slots independently (0 Worn .. 3 Masterwork).
+func set_slot_tiers(helmet: int, armour: int, limbs: int, shield: int, weapon: int) -> void:
+	helmet_tier = _clamp_tier(helmet)
+	armor_tier = _clamp_tier(armour)
+	limbs_tier = _clamp_tier(limbs)
+	shield_tier = _clamp_tier(shield)
+	weapon_tier = _clamp_tier(weapon)
+	queue_redraw()
+
+
+func visible_helmet_tier() -> int:
+	return armor_tier if helmet_tier < 0 else helmet_tier
+
+
+func visible_limbs_tier() -> int:
+	return armor_tier if limbs_tier < 0 else limbs_tier
 
 
 func set_weapon_tier(tier: int) -> void:
@@ -2078,6 +2258,8 @@ func set_weapon_tier(tier: int) -> void:
 
 func set_armor_tier(tier: int) -> void:
 	armor_tier = _clamp_tier(tier)
+	helmet_tier = -1
+	limbs_tier = -1
 	queue_redraw()
 
 
@@ -2140,14 +2322,14 @@ func victory_composite_image(kind: int, color: Color) -> Image:
 	var out := Image.create(fs.x, fs.y, false, Image.FORMAT_RGBA8)
 	out.fill(Color(0, 0, 0, 0))
 	for layer in SPRITE_LAYERS:
-		var img := victory_layer_image(kind, layer, layer_tier(layer))
+		var img := armour_slot_layer_image(kind, true) if layer == "armour" else victory_layer_image(kind, layer, layer_tier(layer))
 		var tinted := _team_recolour(img, color)
 		out.blend_rect(tinted, Rect2i(0, 0, tinted.get_width(), tinted.get_height()), Vector2i.ZERO)
 	return out
 
 
 func _victory_texture() -> Texture2D:
-	var key := "%d:%d:%d:%d:%d" % [gladiator_class, body_color.to_rgba32(), weapon_tier, armor_tier, shield_tier]
+	var key := "%d:%d:%d:%d:%d:%d:%d" % [gladiator_class, body_color.to_rgba32(), weapon_tier, armor_tier, shield_tier, visible_helmet_tier(), visible_limbs_tier()]
 	if _victory_cache.has(key):
 		return _victory_cache[key]
 	var tex := ImageTexture.create_from_image(victory_composite_image(gladiator_class, body_color))
@@ -2273,7 +2455,7 @@ func layered_composite_image(kind: int, color: Color) -> Image:
 	var out := Image.create(body.get_width(), body.get_height(), false, Image.FORMAT_RGBA8)
 	out.fill(Color(0, 0, 0, 0))
 	for layer in SPRITE_LAYERS:
-		var img := layer_image(kind, layer, layer_tier(layer))
+		var img := armour_slot_layer_image(kind, false) if layer == "armour" else layer_image(kind, layer, layer_tier(layer))
 		if img == null:
 			continue
 		var tinted := _team_recolour(img, color)
@@ -2282,7 +2464,7 @@ func layered_composite_image(kind: int, color: Color) -> Image:
 
 
 func _layered_texture_for(kind: int, color: Color) -> Texture2D:
-	var key := "%d:%d:%d:%d:%d" % [kind, color.to_rgba32(), weapon_tier, armor_tier, shield_tier]
+	var key := "%d:%d:%d:%d:%d:%d:%d" % [kind, color.to_rgba32(), weapon_tier, armor_tier, shield_tier, visible_helmet_tier(), visible_limbs_tier()]
 	if _layered_cache.has(key):
 		return _layered_cache[key]
 	var img := layered_composite_image(kind, color)
@@ -2294,7 +2476,7 @@ func _layered_texture_for(kind: int, color: Color) -> Texture2D:
 
 
 func _layered_flash_texture(kind: int) -> Texture2D:
-	var key := "%d:%d:%d:%d" % [kind, weapon_tier, armor_tier, shield_tier]
+	var key := "%d:%d:%d:%d:%d:%d" % [kind, weapon_tier, armor_tier, shield_tier, visible_helmet_tier(), visible_limbs_tier()]
 	if _layered_flash_cache.has(key):
 		return _layered_flash_cache[key]
 	var img := layered_composite_image(kind, Color(0.8, 0.1, 0.1))
@@ -2895,3 +3077,76 @@ func _draw_tangle_net() -> void:
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
+
+
+# ---------------------------------------------------------------------------
+# Sprint 2B (Job 37): mix-and-match helmet / armour / limbs inside the Job 26
+# armour layer. GearParts says which slot painted each armour pixel; each
+# pixel is taken from the tier row of its own slot. No new art is drawn.
+# ---------------------------------------------------------------------------
+static var _slot_part_cache: Dictionary = {}
+static var _armour_slot_cache: Dictionary = {}
+
+
+## Part ('H', 'A' or 'L') of every opaque Standard-tier armour pixel of one
+## frame, keyed by pixel index (y * frame width + x).
+static func _frame_parts(kind: int, frame: int, victory: bool) -> Dictionary:
+	var key := "%d:%d:%s" % [kind, frame, victory]
+	if _slot_part_cache.has(key):
+		return _slot_part_cache[key]
+	var out := {}
+	if GearParts.PARTS.has(kind):
+		var frames: Array = GearParts.PARTS[kind]
+		var idx := frames.size() - 1 if victory else frame
+		if idx >= 0 and idx < frames.size():
+			for run in str(frames[idx]).split(",", false):
+				var bits := run.split("-")
+				if bits.size() != 3:
+					continue
+				var start := int(bits[0])
+				var length := int(bits[1])
+				for i in length:
+					out[start + i] = bits[2]
+	_slot_part_cache[key] = out
+	return out
+
+
+## The armour layer row for this fighter, composed from the helmet, armour
+## and limbs tiers. Identical to the plain armour row when all three match.
+func armour_slot_layer_image(kind: int, victory: bool) -> Image:
+	var h := visible_helmet_tier()
+	var a := armor_tier
+	var l := visible_limbs_tier()
+	if h == a and l == a:
+		return victory_layer_image(kind, "armour", a) if victory else layer_image(kind, "armour", a)
+	var key := "%d:%s:%d:%d:%d" % [kind, victory, h, a, l]
+	if _armour_slot_cache.has(key):
+		return _armour_slot_cache[key]
+	var sheets: Dictionary = VICTORY_SHEETS[kind] if victory else LAYER_SHEETS[kind]
+	var sheet: Texture2D = sheets["armour"]
+	var full := sheet.get_image()
+	full.convert(Image.FORMAT_RGBA8)
+	var fs := sprite_frame_size(kind)
+	var frames := 1 if victory else full.get_width() / fs.x
+	var out := Image.create(full.get_width(), fs.y, false, Image.FORMAT_RGBA8)
+	out.fill(Color(0, 0, 0, 0))
+	for f in frames:
+		var parts := _frame_parts(kind, f, victory)
+		for y in fs.y:
+			for x in fs.x:
+				var gx := f * fs.x + x
+				var idx := y * fs.x + x
+				var part := str(parts.get(idx, ""))
+				var tier := a
+				if part == "H":
+					tier = h
+				elif part == "L":
+					tier = l
+				elif part == "":
+					# Only on the Fine Forged row: grown crest pixels are helmet.
+					tier = h
+				var p := full.get_pixel(gx, tier * fs.y + y)
+				if p.a > 0.0:
+					out.set_pixel(gx, y, p)
+	_armour_slot_cache[key] = out
+	return out

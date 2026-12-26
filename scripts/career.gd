@@ -172,8 +172,24 @@ var missio_count := 0
 var fame := 0
 var denarii := START_DENARII
 var health := START_HEALTH
-var gear_tier: int = GearTier.WORN
+## Old full-set tier. Sprint 2B: kept as a mirror of the equipped pieces (the
+## lowest equipped tier) so older code and tests keep working. Assigning it
+## (gear_tier = x) re-equips every slot with that tier's plain piece.
+var gear_tier: int = GearTier.WORN:
+	get:
+		return gear_tier
+	set(value):
+		gear_tier = value
+		if not _gear_sync_lock:
+			_set_all_slots_to_tier(value)
 var gear_condition := 100.0
+
+## Sprint 2B (Job 37): individual equipment.
+## gear_equipped: slot -> item id of the piece worn now.
+## gear_owned: item ids owned by the active fighter.
+var gear_equipped: Dictionary = {}
+var gear_owned: Array = []
+var _gear_sync_lock := false
 var strength_bonus := START_STRENGTH_DELTA
 var endurance_bonus := START_ENDURANCE_DELTA
 var skill_bonus := START_SKILL_DELTA
@@ -366,6 +382,7 @@ func set_player_class(new_kind: int) -> bool:
 	if is_class_locked_by_contract():
 		return false
 	player_kind = new_kind
+	adapt_gear_to_class()
 	return true
 
 
@@ -537,6 +554,8 @@ func promote_to_lanista() -> bool:
 	)
 	champ["health"] = health
 	champ["gear_condition"] = gear_condition
+	champ["gear_equipped"] = gear_equipped.duplicate(true)
+	champ["gear_owned"] = gear_owned.duplicate()
 	champ["wins"] = wins
 	champ["losses"] = losses
 	champ["missio_count"] = missio_count
@@ -660,6 +679,7 @@ func sign_auctoramentum(offer_index: int) -> Dictionary:
 	var chosen: Dictionary = contract_offers[offer_index].duplicate(true)
 	active_contract = chosen
 	player_kind = int(chosen["locked_class"])
+	adapt_gear_to_class()
 	var fee := int(chosen.get("signing_fee", 0))
 	denarii += fee
 	bout_number = 1
@@ -812,6 +832,7 @@ func player_modifiers() -> Dictionary:
 		"skill_delta": float(eff["skill"]),
 		"gear_tier": gear_tier,
 		"gear_condition": gear_condition,
+		"gear_slots": gear_equipped.duplicate(true),
 		"start_health": health,
 	}
 
@@ -825,6 +846,7 @@ func opponent_modifiers() -> Dictionary:
 		"skill_delta": d,
 		"gear_tier": int(spec["gear_tier"]),
 		"gear_condition": 100.0,
+		"gear_slots": GearItems.default_equipped(opponent_kind, int(spec["gear_tier"])),
 	}
 
 
@@ -854,6 +876,8 @@ func _make_roster_fighter(
 		"health": START_HEALTH,
 		"gear_tier": tier,
 		"gear_condition": 100.0,
+		"gear_equipped": GearItems.default_equipped(kind, tier),
+		"gear_owned": GearItems.default_owned(kind, tier),
 		"strength_bonus": str_b,
 		"endurance_bonus": end_b,
 		"skill_bonus": skl_b,
@@ -915,8 +939,11 @@ func _sync_from_selected_fighter() -> void:
 		return
 	player_kind = int(f["kind"])
 	health = float(f["health"])
+	_gear_sync_lock = true
 	gear_tier = int(f["gear_tier"])
+	_gear_sync_lock = false
 	gear_condition = float(f["gear_condition"])
+	_load_fighter_gear(f)
 	strength_bonus = float(f["strength_bonus"])
 	endurance_bonus = float(f["endurance_bonus"])
 	skill_bonus = float(f["skill_bonus"])
@@ -932,6 +959,8 @@ func _sync_to_selected_fighter() -> void:
 	f["health"] = health
 	f["gear_tier"] = gear_tier
 	f["gear_condition"] = gear_condition
+	f["gear_equipped"] = gear_equipped.duplicate(true)
+	f["gear_owned"] = gear_owned.duplicate()
 	f["strength_bonus"] = strength_bonus
 	f["endurance_bonus"] = endurance_bonus
 	f["skill_bonus"] = skill_bonus
@@ -1169,7 +1198,18 @@ func upgrade_gear() -> Dictionary:
 	var cost := next_upgrade_cost()
 	actions_left -= 1
 	denarii -= cost
-	gear_tier += 1
+	# Sprint 2B: the old full-set upgrade raises every slot one tier.
+	var next_tier := mini(gear_tier + 1, GearTier.MASTERWORK)
+	for slot in GearItems.SLOTS:
+		if not GearItems.slot_available(player_kind, slot):
+			continue
+		var cur := GearItems.tier_of(str(gear_equipped.get(slot, "")))
+		if cur < next_tier:
+			var id := GearItems.make_id(slot, cur + 1)
+			if not gear_owned.has(id):
+				gear_owned.append(id)
+			gear_equipped[slot] = id
+	_refresh_gear_tier_mirror()
 	gear_condition = 100.0
 	_sync_to_selected_fighter()
 	last_log = "Forged %s gear (-%dd). Condition 100%%." % [gear_tier_name(), cost]
@@ -1608,6 +1648,9 @@ func save_to_disk(path: String = SAVE_PATH) -> bool:
 	cfg.set_value("career", "health", health)
 	cfg.set_value("career", "gear_tier", gear_tier)
 	cfg.set_value("career", "gear_condition", gear_condition)
+	cfg.set_value("career", "gear_slots_version", 1)
+	cfg.set_value("career", "gear_equipped", gear_equipped)
+	cfg.set_value("career", "gear_owned", gear_owned)
 	cfg.set_value("career", "strength_bonus", strength_bonus)
 	cfg.set_value("career", "endurance_bonus", endurance_bonus)
 	cfg.set_value("career", "skill_bonus", skill_bonus)
@@ -1657,7 +1700,9 @@ func load_from_disk(path: String = SAVE_PATH) -> bool:
 	fame = int(cfg.get_value("career", "fame", 0))
 	denarii = int(cfg.get_value("career", "denarii", START_DENARII))
 	health = clampf(float(cfg.get_value("career", "health", START_HEALTH)), 1.0, START_HEALTH)
+	_gear_sync_lock = true
 	gear_tier = clampi(int(cfg.get_value("career", "gear_tier", GearTier.WORN)), GearTier.WORN, GearTier.MASTERWORK)
+	_gear_sync_lock = false
 	gear_condition = clampf(float(cfg.get_value("career", "gear_condition", 100.0)), 0.0, 100.0)
 	var cap := train_cap_for_role()
 	strength_bonus = clampf(float(cfg.get_value("career", "strength_bonus", START_STRENGTH_DELTA)), -0.20, cap)
@@ -1693,6 +1738,12 @@ func load_from_disk(path: String = SAVE_PATH) -> bool:
 	selected_fighter_index = clampi(int(cfg.get_value("career", "selected_fighter_index", 0)), 0, maxi(0, roster.size() - 1))
 	lanista_wins = maxi(0, int(cfg.get_value("career", "lanista_wins", 0)))
 	lanista_milestone_reached = bool(cfg.get_value("career", "lanista_milestone_reached", false))
+	# Sprint 2B: per-slot equipment, migrating older full-set saves.
+	roster_migrate_gear()
+	if cfg.has_section_key("career", "gear_equipped"):
+		_load_gear_fields(cfg.get_value("career", "gear_equipped", {}), cfg.get_value("career", "gear_owned", []), player_kind, gear_tier)
+	else:
+		_set_all_slots_to_tier(gear_tier)
 	if role == Role.LANISTA and not roster.is_empty():
 		_sync_from_selected_fighter()
 	# Sprint 4: load arena & timeline with safe backwards-compatible defaults for older saves.
@@ -1814,6 +1865,202 @@ static func first_empty_slot() -> int:
 			return i
 	return 0
 
+
+# ---------------------------------------------------------------------------
+# Sprint 2B (Job 37): individual equipment items per slot
+# ---------------------------------------------------------------------------
+
+## Equips every available slot with the plain piece of `tier` and makes sure
+## those pieces are owned. Used by legacy gear_tier assignment and migration.
+func _set_all_slots_to_tier(tier: int) -> void:
+	var t := clampi(tier, GearTier.WORN, GearTier.MASTERWORK)
+	gear_equipped = GearItems.default_equipped(player_kind, t)
+	for id in GearItems.default_owned(player_kind, t):
+		if not gear_owned.has(id):
+			gear_owned.append(id)
+	_clean_owned()
+
+
+func _clean_owned() -> void:
+	var kept: Array = []
+	for id in gear_owned:
+		var sid := str(id)
+		var p := GearItems.parse_id(sid)
+		if p.is_empty() or not GearItems.slot_available(player_kind, str(p["slot"])):
+			continue
+		if not kept.has(sid):
+			kept.append(sid)
+	gear_owned = kept
+
+
+## Loads saved per-slot gear, falling back to the old full-set tier for any
+## missing or invalid slot.
+func _load_gear_fields(equipped_raw, owned_raw, kind: int, fallback_tier: int) -> void:
+	gear_equipped = GearItems.default_equipped(kind, fallback_tier)
+	if equipped_raw is Dictionary:
+		for slot in GearItems.SLOTS:
+			if not equipped_raw.has(slot):
+				continue
+			var id := str(equipped_raw[slot])
+			if GearItems.is_valid_for(kind, slot, id):
+				gear_equipped[slot] = id
+	gear_owned = []
+	if owned_raw is Array:
+		for id in owned_raw:
+			gear_owned.append(str(id))
+	for slot in gear_equipped.keys():
+		var id := str(gear_equipped[slot])
+		if not gear_owned.has(id):
+			gear_owned.append(id)
+	_clean_owned()
+	_refresh_gear_tier_mirror()
+
+
+func _load_fighter_gear(f: Dictionary) -> void:
+	var kind := int(f.get("kind", player_kind))
+	var tier := clampi(int(f.get("gear_tier", GearTier.WORN)), GearTier.WORN, GearTier.MASTERWORK)
+	if f.has("gear_equipped") and _roster_tier_overridden(f, tier):
+		# Legacy code set this roster fighter's gear_tier directly: follow it.
+		gear_owned = []
+		var owned_raw = f.get("gear_owned", [])
+		if owned_raw is Array:
+			for id in owned_raw:
+				gear_owned.append(str(id))
+		_set_all_slots_to_tier(tier)
+		_refresh_gear_tier_mirror()
+	elif f.has("gear_equipped"):
+		_load_gear_fields(f.get("gear_equipped", {}), f.get("gear_owned", []), kind, tier)
+	else:
+		gear_owned = []
+		_set_all_slots_to_tier(tier)
+		_refresh_gear_tier_mirror()
+
+
+## True when a roster entry's gear_tier was changed directly (legacy callers)
+## while its stored pieces still form one uniform, different tier.
+func _roster_tier_overridden(f: Dictionary, tier: int) -> bool:
+	var ge = f.get("gear_equipped", {})
+	if not (ge is Dictionary) or (ge as Dictionary).is_empty():
+		return false
+	var seen := -1
+	for slot in (ge as Dictionary).keys():
+		var t := GearItems.tier_of(str(ge[slot]))
+		if GearItems.build_of(str(ge[slot])) != "normal":
+			return false
+		if seen < 0:
+			seen = t
+		elif seen != t:
+			return false
+	return seen >= 0 and seen != tier
+
+
+## Old Lanista roster entries only had gear_tier: give each one matching pieces.
+func roster_migrate_gear() -> void:
+	for i in roster.size():
+		var f: Dictionary = roster[i]
+		var kind := int(f.get("kind", 0))
+		var tier := clampi(int(f.get("gear_tier", GearTier.WORN)), GearTier.WORN, GearTier.MASTERWORK)
+		if not f.has("gear_equipped") or not (f["gear_equipped"] is Dictionary):
+			f["gear_equipped"] = GearItems.default_equipped(kind, tier)
+			f["gear_owned"] = GearItems.default_owned(kind, tier)
+		roster[i] = f
+
+
+## gear_tier mirrors the lowest equipped tier (the old set was uniform).
+func _refresh_gear_tier_mirror() -> void:
+	var lowest := GearTier.MASTERWORK
+	var any := false
+	for slot in gear_equipped.keys():
+		lowest = mini(lowest, GearItems.tier_of(str(gear_equipped[slot])))
+		any = true
+	_gear_sync_lock = true
+	if any:
+		gear_tier = lowest
+	_gear_sync_lock = false
+
+
+## Class changed: drop pieces the new class cannot wear (Retiarius helmet)
+## and give it its own starting piece for any slot that became available.
+func adapt_gear_to_class() -> void:
+	for slot in GearItems.SLOTS:
+		if not GearItems.slot_available(player_kind, slot):
+			gear_equipped.erase(slot)
+		elif not GearItems.is_valid_for(player_kind, slot, str(gear_equipped.get(slot, ""))):
+			var id := GearItems.make_id(slot, GearTier.WORN if role == Role.SLAVE else GearTier.STANDARD)
+			gear_equipped[slot] = id
+			if not gear_owned.has(id):
+				gear_owned.append(id)
+	_clean_owned()
+	_refresh_gear_tier_mirror()
+
+
+func equipped_item(slot: String) -> String:
+	return str(gear_equipped.get(slot, ""))
+
+
+func owns_item(id: String) -> bool:
+	return gear_owned.has(id)
+
+
+func can_buy_item(id: String) -> bool:
+	var p := GearItems.parse_id(id)
+	if p.is_empty() or not active or not _has_living_active_fighter():
+		return false
+	if not GearItems.slot_available(player_kind, str(p["slot"])):
+		return false
+	if owns_item(id):
+		return false
+	if int(p["tier"]) > max_gear_tier_for_role():
+		return false
+	return denarii >= GearItems.price(id)
+
+
+## Buys one piece (does not equip it). Autosave is done by the Ludus screen.
+func buy_item(id: String) -> Dictionary:
+	if not can_buy_item(id):
+		var p := GearItems.parse_id(id)
+		if not p.is_empty() and owns_item(id):
+			return {"ok": false, "message": "You already own that piece."}
+		if not p.is_empty() and int(p["tier"]) > max_gear_tier_for_role():
+			return {"ok": false, "message": "Slaves may not buy Masterwork gear."}
+		return {"ok": false, "message": "Not enough denarii for that piece."}
+	var cost := GearItems.price(id)
+	denarii -= cost
+	gear_owned.append(id)
+	_sync_to_selected_fighter()
+	last_log = "Bought %s (-%dd). Tap Equip to wear it." % [GearItems.item_name(player_kind, id), cost]
+	return {"ok": true, "message": last_log}
+
+
+func can_equip_item(id: String) -> bool:
+	var p := GearItems.parse_id(id)
+	if p.is_empty() or not active or not _has_living_active_fighter():
+		return false
+	var slot := str(p["slot"])
+	if not GearItems.slot_available(player_kind, slot) or not owns_item(id):
+		return false
+	return str(gear_equipped.get(slot, "")) != id
+
+
+func equip_item(id: String) -> Dictionary:
+	if not can_equip_item(id):
+		return {"ok": false, "message": "That piece cannot be equipped right now."}
+	var slot := str(GearItems.parse_id(id)["slot"])
+	gear_equipped[slot] = id
+	_refresh_gear_tier_mirror()
+	_sync_to_selected_fighter()
+	last_log = "Equipped %s." % GearItems.item_name(player_kind, id)
+	return {"ok": true, "message": last_log}
+
+
+## Short summary of what is worn, e.g. "Helmet: Standard Galea".
+func gear_slots_summary() -> String:
+	var bits: Array[String] = []
+	for slot in GearItems.SLOTS:
+		if not GearItems.slot_available(player_kind, slot):
+			continue
+		bits.append("%s: %s" % [GearItems.slot_label(slot), GearItems.item_name(player_kind, equipped_item(slot))])
+	return " · ".join(bits)
 
 ## Loads slot 1..10 into this career and links it to that slot.
 func load_from_slot(slot_index: int) -> bool:
