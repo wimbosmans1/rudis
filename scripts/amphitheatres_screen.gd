@@ -21,6 +21,11 @@ var _atlas_body: Control
 var _timeline_body: Control
 
 var _list_buttons: Dictionary = {} # id -> Button
+var _list_scroll: ScrollContainer
+var _region_button: Button
+var _list_header: Label
+var _region_filter: String = "All"
+var _picture_note_label: Label
 var _picture_rect: TextureRect
 var _name_label: Label
 var _latin_label: Label
@@ -69,7 +74,7 @@ func _ready() -> void:
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top_bar.add_child(title)
 
-	_atlas_tab_button = UiArt.make_button("Amphitheatres (8)", Vector2(230, 56), 20)
+	_atlas_tab_button = UiArt.make_button("Amphitheatres (%d)" % HistoricalData.AMPHITHEATRE_ORDER.size(), Vector2(230, 56), 20)
 	_atlas_tab_button.pressed.connect(func() -> void: show_tab(Tab.ATLAS))
 	top_bar.add_child(_atlas_tab_button)
 
@@ -136,6 +141,8 @@ func select_amphitheatre(id: String) -> void:
 	_picture_rect.texture = UiArt.tex(str(data["picture_path"]))
 	_name_label.text = str(data["name"]).to_upper()
 	_latin_label.text = str(data["latin_name"])
+	if _picture_note_label != null:
+		_picture_note_label.visible = bool(data.get("picture_placeholder", false))
 	_location_label.text = "Location: %s" % str(data["location"])
 	_dimensions_label.text = "Dimensions: %s" % str(data["dimensions"])
 	_capacity_label.text = "Crowd Capacity: %s" % str(data["capacity"])
@@ -158,6 +165,9 @@ func select_amphitheatre(id: String) -> void:
 	else:
 		_career_badge_label.visible = false
 	_refresh_list_buttons()
+	var sel_btn: Button = _list_buttons.get(_selected_id)
+	if sel_btn != null and sel_btn.visible and _list_scroll != null and is_inside_tree():
+		_list_scroll.ensure_control_visible.call_deferred(sel_btn)
 
 
 func get_selected_id() -> String:
@@ -201,10 +211,15 @@ func get_timeline_row_count() -> int:
 
 
 func _refresh_list_buttons() -> void:
+	var shown := 0
 	for id in HistoricalData.AMPHITHEATRE_ORDER:
 		var btn: Button = _list_buttons.get(id)
 		if btn == null:
 			continue
+		var in_region := _region_filter == "All" or HistoricalData.region_of(id) == _region_filter
+		btn.visible = in_region
+		if in_region:
+			shown += 1
 		var data := HistoricalData.get_amphitheatre(id)
 		var suffix := ""
 		if not _career_active_id.is_empty():
@@ -214,6 +229,48 @@ func _refresh_list_buttons() -> void:
 				suffix = " +"
 		btn.text = "%s%s" % [str(data["name"]), suffix]
 		btn.modulate = Color(1.0, 0.88, 0.42) if id == _selected_id else Color(0.80, 0.80, 0.84)
+	if _list_header != null:
+		_list_header.text = "AMPHITHEATRES (%d)" % shown
+	if _region_button != null:
+		_region_button.text = "Region: %s" % _region_filter
+
+
+## Cycles the Atlas list filter: All -> Italy -> ... -> Istria & Dalmatia -> All.
+func cycle_region_filter(step: int = 1) -> void:
+	var regions: Array[String] = ["All"]
+	regions.append_array(HistoricalData.REGIONS)
+	var idx := regions.find(_region_filter)
+	if idx < 0:
+		idx = 0
+	idx = (idx + step + regions.size()) % regions.size()
+	set_region_filter(regions[idx])
+
+
+func set_region_filter(region: String) -> void:
+	_region_filter = region
+	_refresh_list_buttons()
+	if _list_scroll != null:
+		_list_scroll.scroll_vertical = 0
+
+
+func get_region_filter() -> String:
+	return _region_filter
+
+
+func get_region_button() -> Button:
+	return _region_button
+
+
+func get_list_scroll() -> ScrollContainer:
+	return _list_scroll
+
+
+func visible_list_count() -> int:
+	var n := 0
+	for id in _list_buttons:
+		if (_list_buttons[id] as Button).visible:
+			n += 1
+	return n
 
 
 func _build_atlas_body() -> Control:
@@ -230,7 +287,21 @@ func _build_atlas_body() -> Control:
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	list_panel.add_child(scroll)
+	var list_outer := VBoxContainer.new()
+	list_outer.add_theme_constant_override("separation", 6)
+	list_panel.add_child(list_outer)
+
+	_list_header = _make_label("AMPHITHEATRES (%d)" % HistoricalData.AMPHITHEATRE_ORDER.size(), 19, Color(0.96, 0.82, 0.42))
+	list_outer.add_child(_list_header)
+
+	_region_button = UiArt.make_button("Region: All", Vector2(246, 52), 18)
+	_region_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_region_button.pressed.connect(func() -> void: cycle_region_filter(1))
+	list_outer.add_child(_region_button)
+
+	list_outer.add_child(scroll)
+	scroll.scroll_deadzone = 12
+	_list_scroll = scroll
 
 	var list_col := VBoxContainer.new()
 	list_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -284,7 +355,13 @@ func _build_atlas_body() -> Control:
 	_picture_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_picture_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_picture_rect.custom_minimum_size = Vector2(384, 216)
-	mid_row.add_child(_picture_rect)
+	var pic_col := VBoxContainer.new()
+	pic_col.add_theme_constant_override("separation", 2)
+	mid_row.add_child(pic_col)
+	pic_col.add_child(_picture_rect)
+	_picture_note_label = _make_label("Stand-in picture (regional postcard)", 14, Color(0.78, 0.74, 0.66))
+	_picture_note_label.visible = false
+	pic_col.add_child(_picture_note_label)
 
 	var specs_col := VBoxContainer.new()
 	specs_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL

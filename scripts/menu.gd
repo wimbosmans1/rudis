@@ -83,7 +83,8 @@ var _amphitheatres_return_to_ludus := false
 var _selected_arena_id: String = HistoricalData.DEFAULT_ARENA_ID
 var _arena_prev_button: Button
 var _arena_next_button: Button
-var _arena_value_label: Label
+var _arena_value_label: Button
+var _arena_value_button: Button
 
 
 func _ready() -> void:
@@ -246,6 +247,33 @@ func cycle_arena(step: int) -> void:
 	_selected_arena_id = ids[idx]
 	_refresh_arena_selector()
 	arena_chosen.emit(_selected_arena_id)
+
+
+## Quick pick across the full amphitheatre roster: jumps to the first venue of
+## the next (or previous) region, while < and > step venue by venue.
+func cycle_arena_region(step: int) -> void:
+	var ids := HistoricalData.AMPHITHEATRE_ORDER
+	var regions: Array[String] = []
+	for id in ids:
+		var r := HistoricalData.region_of(id)
+		if not regions.has(r):
+			regions.append(r)
+	if regions.is_empty():
+		return
+	var cur := regions.find(HistoricalData.region_of(_selected_arena_id))
+	if cur < 0:
+		cur = 0
+	var target := regions[(cur + step + regions.size()) % regions.size()]
+	for id in ids:
+		if HistoricalData.region_of(id) == target:
+			_selected_arena_id = id
+			break
+	_refresh_arena_selector()
+	arena_chosen.emit(_selected_arena_id)
+
+
+func get_arena_value_button() -> Button:
+	return _arena_value_button
 
 
 func get_arena_prev_button() -> Button:
@@ -731,10 +759,10 @@ func _make_arena_row() -> HBoxContainer:
 	_arena_prev_button = UiArt.make_button("<", Vector2(72, 56), 26)
 	_arena_prev_button.pressed.connect(cycle_arena.bind(-1))
 	row.add_child(_arena_prev_button)
-	_arena_value_label = _make_label("", 22, Color(0.98, 0.86, 0.44))
-	_arena_value_label.custom_minimum_size = Vector2(430, 56)
-	_arena_value_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	row.add_child(_arena_value_label)
+	_arena_value_button = UiArt.make_button("", Vector2(430, 56), 20)
+	_arena_value_button.pressed.connect(cycle_arena_region.bind(1))
+	row.add_child(_arena_value_button)
+	_arena_value_label = _arena_value_button
 	_arena_next_button = UiArt.make_button(">", Vector2(72, 56), 26)
 	_arena_next_button.pressed.connect(cycle_arena.bind(1))
 	row.add_child(_arena_next_button)
@@ -747,7 +775,9 @@ func _refresh_arena_selector() -> void:
 		return
 	var data := HistoricalData.get_amphitheatre(_selected_arena_id)
 	var period := str(data["games_period"]).split(" (")[0]
-	_arena_value_label.text = "%s  (%s)" % [str(data["name"]), period]
+	var ids := HistoricalData.AMPHITHEATRE_ORDER
+	var idx := ids.find(_selected_arena_id)
+	_arena_value_label.text = "%s  (%s)   %d/%d" % [str(data["name"]), period, idx + 1, ids.size()]
 
 
 func _build_new_career_screen() -> Control:

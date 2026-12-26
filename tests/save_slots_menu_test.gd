@@ -136,7 +136,7 @@ func _run() -> void:
 	var fp_buttons: Array = []
 	for b in menu._free_play_screen.find_children("*", "Button", true, false):
 		fp_buttons.append(b)
-	_check(fp_buttons.size() == 6 + 6 + 2 + 2, "Free Play setup has You (6), Opponent (6), Arena (< >), Back, Start Fight (%d)" % fp_buttons.size())
+	_check(fp_buttons.size() == 6 + 6 + 3 + 2, "Free Play setup has You (6), Opponent (6), Arena (<, name = next region, >), Back, Start Fight (%d)" % fp_buttons.size())
 	_check(menu.get_start_fight_button().text == "Start Fight", "Free Play setup has Start Fight")
 	_buttons_inside(fp_buttons, "Free Play setup", 40.0)
 	_no_overlap(fp_buttons, "Free Play setup")
