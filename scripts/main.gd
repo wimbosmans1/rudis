@@ -707,6 +707,12 @@ func _on_fighter_died(fighter: Fighter) -> void:
 		if not player_won:
 			var oc := str(outcome.get("outcome", ""))
 			kind = "mitte" if (oc == "missio" or oc == "missus_periit") else "iugula"
+		else:
+			# Job 52: a defeated opponent gets a real verdict from his bravery and
+			# the crowd's faction lean (was hardcoded "mitte", so every opponent lived).
+			var opp_sentiment := FactionsRituals.opponent_missio_sentiment(
+				bout_player_kind, bout_opponent_kind, bout_scutarii_share)
+			kind = FactionsRituals.roll_opponent_verdict(bravery, opp_sentiment)
 		var note := ""
 		if str(outcome.get("outcome", "")) == "missus_periit":
 			note = "Spared in the arena, but he later died of his wounds in the infirmary"

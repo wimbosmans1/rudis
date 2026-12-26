@@ -27,6 +27,13 @@ var _stands_tex: Texture2D = null
 var _podium_tex: Texture2D = null
 var _hovered_id: String = ""
 
+## Job 52: high-contrast caption plaque colours (dark Roman stone backing).
+const PLAQUE_BG := Color(0.05, 0.03, 0.02, 0.94)
+const PLAQUE_BORDER := Color(0.86, 0.70, 0.38, 0.95)
+const PLAQUE_TEXT := Color(1.0, 0.95, 0.78)
+const PLAQUE_FONT := 17
+const PLAQUE_H := 28.0
+
 
 func _init() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -44,7 +51,15 @@ func _ready() -> void:
 	_stands_tex = _load_tex(STANDS_TEX)
 	_podium_tex = _load_tex(PODIUM_TEX)
 	_reload_custom_bg()
+	var fit_settings := get_node_or_null("/root/Settings")
+	if fit_settings != null and fit_settings.has_signal("terms_changed"):
+		fit_settings.terms_changed.connect(func(_l: bool) -> void: _refit_all_labels.call_deferred())
 	queue_redraw()
+
+
+func _refit_all_labels() -> void:
+	for id in _hotspot_order:
+		_fit_button_text(_hotspots[id]["button"])
 
 
 static func _load_tex(path: String) -> Texture2D:
@@ -81,6 +96,9 @@ func register_hotspot(id: String, btn: Button, rect: Rect2, subtitle: String = "
 	btn.clip_text = true
 	btn.focus_mode = Control.FOCUS_ALL
 	UiArt.style_button(btn, accent)
+	if not btn.has_meta("hotspot_base_font"):
+		btn.set_meta("hotspot_base_font", btn.get_theme_font_size("font_size"))
+	_fit_button_text(btn)
 	if not btn.has_meta("hotspot_connected"):
 		btn.set_meta("hotspot_connected", true)
 		btn.mouse_entered.connect(_on_hotspot_hover.bind(id, true))
@@ -121,6 +139,7 @@ func update_hotspot(id: String, rect: Rect2, subtitle: String = "", motif: Strin
 	btn.custom_minimum_size = rect.size
 	btn.size = rect.size
 	btn.visible = visible_flag
+	_fit_button_text(btn)
 	queue_redraw()
 
 
@@ -169,13 +188,14 @@ func _draw() -> void:
 	else:
 		_draw_architectural_backdrop(w, h)
 
-	# Draw diegetic Roman object silhouettes & plaques around each visible hotspot.
+	# Draw diegetic Roman object silhouettes & frames around each visible hotspot.
 	var font := ThemeDB.fallback_font
 	for id in _hotspot_order:
 		var entry: Dictionary = _hotspots[id]
 		var btn: Button = entry["button"]
 		if btn == null or not btn.visible:
 			continue
+		_fit_button_text(btn)  # Job 52: keep long / translated labels unclipped.
 		var r := Rect2(btn.position, btn.size)
 		var hovered := (_hovered_id == id) or btn.has_focus()
 		var accent := bool(entry.get("accent", false))
@@ -187,19 +207,35 @@ func _draw() -> void:
 		draw_rect(r.grow(3.0), Color(0.06, 0.03, 0.02, 0.55))
 		draw_rect(r.grow(3.0), frame_col, false, 3.0 if hovered else 2.0)
 
-		var sub := Terminology.display(str(entry.get("subtitle", "")))
-		if not sub.is_empty():
-			var pill := Rect2(r.position.x + 4.0, r.end.y + 4.0, r.size.x - 8.0, 22.0)
-			draw_rect(pill, Color(0.07, 0.04, 0.03, 0.82))
-			draw_rect(pill, Color(0.58, 0.46, 0.28, 0.65), false, 1.0)
-			draw_string(font, Vector2(pill.position.x, pill.position.y + 16.0), sub,
-				HORIZONTAL_ALIGNMENT_CENTER, pill.size.x, 13, Color(0.95, 0.89, 0.72))
+	# Job 52: caption plaques are drawn LAST, on top of every motif, so the
+	# motif of a hotspot below can never cover the words of the one above.
+	for id in _hotspot_order:
+		var entry2: Dictionary = _hotspots[id]
+		var btn2: Button = entry2["button"]
+		if btn2 == null or not btn2.visible:
+			continue
+		var sub := Terminology.display(str(entry2.get("subtitle", "")))
+		if sub.is_empty():
+			continue
+		var pill := _plaque_rect(id)
+		draw_rect(pill.grow(2.0), Color(0.0, 0.0, 0.0, 0.55))
+		draw_rect(pill, PLAQUE_BG)
+		draw_rect(pill, PLAQUE_BORDER, false, 2.0)
+		var fs := _fit_font_size(font, sub, pill.size.x - 10.0, PLAQUE_FONT, 12)
+		var base_y := pill.position.y + (pill.size.y + font.get_ascent(fs) - font.get_descent(fs)) * 0.5
+		draw_string_outline(font, Vector2(pill.position.x + 5.0, base_y), sub,
+			HORIZONTAL_ALIGNMENT_CENTER, pill.size.x - 10.0, fs, 4, Color(0.0, 0.0, 0.0, 0.95))
+		draw_string(font, Vector2(pill.position.x + 5.0, base_y), sub,
+			HORIZONTAL_ALIGNMENT_CENTER, pill.size.x - 10.0, fs, PLAQUE_TEXT)
 
 	if not scene_subtitle.is_empty():
-		var bar := Rect2(w * 0.5 - 320.0, h - 32.0, 640.0, 26.0)
-		draw_rect(bar, Color(0.06, 0.03, 0.02, 0.72))
-		draw_string(font, Vector2(bar.position.x, bar.position.y + 18.0), Terminology.display(scene_subtitle),
-			HORIZONTAL_ALIGNMENT_CENTER, bar.size.x, 14, Color(0.90, 0.82, 0.64))
+		# Job 52: full-width bar and fitted text so the hint is never cut off.
+		var hint := Terminology.display(scene_subtitle)
+		var bar := Rect2(8.0, h - 34.0, w - 16.0, 28.0)
+		draw_rect(bar, Color(0.04, 0.02, 0.02, 0.88))
+		var hfs := _fit_font_size(font, hint, bar.size.x - 16.0, 16, 11)
+		draw_string(font, Vector2(bar.position.x + 8.0, bar.position.y + 20.0), hint,
+			HORIZONTAL_ALIGNMENT_CENTER, bar.size.x - 16.0, hfs, Color(0.97, 0.91, 0.74))
 
 
 func _draw_architectural_backdrop(w: float, h: float) -> void:
@@ -351,3 +387,85 @@ func get_hotspot_subtitle(id: String) -> String:
 
 func get_scene_subtitle() -> String:
 	return Terminology.display(scene_subtitle)
+
+
+## Job 52: largest font size (<= start) at which text fits max_w, down to min_size.
+static func _fit_font_size(font: Font, text: String, max_w: float, start: int, min_size: int) -> int:
+	var fs := start
+	while fs > min_size and font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > max_w:
+		fs -= 1
+	return fs
+
+
+## Job 52: shrink a hotspot button's label so the whole action word stays visible
+## (e.g. the Emperor's "ASSEMBLE GAMES CARD (SENATE)" no longer ends in "...").
+func _fit_button_text(btn: Button) -> void:
+	if btn == null:
+		return
+	var base := int(btn.get_meta("hotspot_base_font", btn.get_theme_font_size("font_size")))
+	var font := btn.get_theme_font("font")
+	if font == null:
+		font = ThemeDB.fallback_font
+	var avail := btn.size.x - 24.0
+	if btn.icon != null:
+		var icon_w := float(btn.get_theme_constant("icon_max_width"))
+		if icon_w <= 0.0:
+			icon_w = btn.icon.get_width()
+		avail -= icon_w + float(btn.get_theme_constant("h_separation"))
+	var fs := _fit_font_size(font, btn.text, maxf(avail, 20.0), base, 12)
+	btn.add_theme_font_size_override("font_size", fs)
+	if not btn.has_meta("hotspot_fit_connected"):
+		btn.set_meta("hotspot_fit_connected", true)
+		btn.resized.connect(_fit_button_text.bind(btn))
+
+
+## Job 52: caption plaque rect of a hotspot in local scene coordinates.
+func _plaque_rect(id: String) -> Rect2:
+	var btn: Button = _hotspots[id]["button"]
+	var r := Rect2(btn.position, btn.size)
+	return Rect2(r.position.x + 4.0, r.end.y + 5.0, r.size.x - 8.0, PLAQUE_H)
+
+
+## Job 52: caption plaque rects { id: Rect2 } in global coordinates (visible only).
+func get_visible_plaque_rects() -> Dictionary:
+	var out := {}
+	for id in _hotspot_order:
+		var btn: Button = _hotspots[id]["button"]
+		if btn != null and btn.visible and not Terminology.display(str(_hotspots[id]["subtitle"])).is_empty():
+			var pr := _plaque_rect(id)
+			out[id] = Rect2(pr.position + get_global_rect().position, pr.size)
+	return out
+
+
+## Job 52: backing alpha of the caption plaques (readability contract).
+func get_plaque_backing_alpha() -> float:
+	return PLAQUE_BG.a
+
+
+## Job 52: true when the hotspot button label fits inside the button at its
+## current (auto-fitted) font size, i.e. nothing is clipped with "...".
+func hotspot_label_fits(id: String) -> bool:
+	if not _hotspots.has(id):
+		return false
+	var btn: Button = _hotspots[id]["button"]
+	var font := btn.get_theme_font("font")
+	if font == null:
+		font = ThemeDB.fallback_font
+	var avail := btn.size.x - 24.0
+	if btn.icon != null:
+		var icon_w := float(btn.get_theme_constant("icon_max_width"))
+		if icon_w <= 0.0:
+			icon_w = btn.icon.get_width()
+		avail -= icon_w + float(btn.get_theme_constant("h_separation"))
+	return font.get_string_size(btn.text, HORIZONTAL_ALIGNMENT_LEFT, -1, btn.get_theme_font_size("font_size")).x <= maxf(avail, 20.0) + 0.5
+
+
+## Job 52: true when the caption plaque text fits inside its plaque.
+func hotspot_plaque_fits(id: String) -> bool:
+	if not _hotspots.has(id):
+		return false
+	var sub := Terminology.display(str(_hotspots[id]["subtitle"]))
+	var pill := _plaque_rect(id)
+	var font := ThemeDB.fallback_font
+	var fs := _fit_font_size(font, sub, pill.size.x - 10.0, PLAQUE_FONT, 12)
+	return font.get_string_size(sub, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x <= pill.size.x - 10.0 + 0.5

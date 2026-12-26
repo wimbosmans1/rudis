@@ -49,6 +49,48 @@ func _check_hotspots_clean(view: SceneHotspotView, expected_count: int, label: S
 	_check(not any_overlap, "%s: zero pairwise hotspot overlap" % label)
 
 
+
+## Job 52: every visible hotspot shows readable words: non-empty button label
+## and caption plaque, both fitting without clipping, dark backing, and no
+## plaque overlapping another hotspot button or plaque.
+func _check_hotspot_words(view: SceneHotspotView, label: String) -> void:
+	var rects: Dictionary = view.get_visible_hotspot_rects()
+	var plaques: Dictionary = view.get_visible_plaque_rects()
+	var words_ok := true
+	var fits_ok := true
+	var overlap := false
+	var detail := ""
+	for id in rects.keys():
+		var btn: Button = view.get_hotspot_button(id)
+		var sub := view.get_hotspot_subtitle(id)
+		if btn.text.strip_edges().is_empty() or sub.strip_edges().is_empty() or not plaques.has(id):
+			words_ok = false
+			detail += " [%s empty]" % id
+		if not view.hotspot_label_fits(id) or not view.hotspot_plaque_fits(id):
+			fits_ok = false
+			detail += " [%s clipped: '%s' / '%s']" % [id, btn.text, sub]
+		var pr: Rect2 = plaques.get(id, Rect2())
+		if not Rect2(Vector2.ZERO, Vector2(1280.0, 720.0)).encloses(pr):
+			overlap = true
+			detail += " [%s plaque outside]" % id
+		for other in rects.keys():
+			if other != id and pr.intersects(rects[other]):
+				overlap = true
+				detail += " [%s plaque hits %s]" % [id, other]
+			if other != id and plaques.has(other) and pr.intersects(plaques[other]):
+				overlap = true
+				detail += " [%s plaque hits %s plaque]" % [id, other]
+	_check(words_ok, "%s: every hotspot has button words and a caption plaque%s" % [label, detail])
+	_check(fits_ok, "%s: every hotspot label and caption fits without clipping%s" % [label, detail])
+	_check(not overlap, "%s: caption plaques overlap no hotspot or other plaque%s" % [label, detail])
+	_check(view.get_plaque_backing_alpha() >= 0.9, "%s: caption plaques have a dark high-contrast backing" % label)
+
+
+func _set_latin(on: bool) -> void:
+	var st := root.get_node_or_null("Settings")
+	if st != null:
+		st.set_use_latin_terms(on)
+
 func _run() -> void:
 	await _wait(3)
 	var menu = _main.menu
@@ -219,6 +261,25 @@ func _run() -> void:
 	_check(_main.arena.visible and vs.visible and vs.editor_plate() != null and vs.umpire_texture() != null,
 		"Live arena stays visible during verdict with editor plate in pulvinar and 4x summa rudis on sand")
 	vs.stop()
+
+
+	# Job 52: readable words on every hotspot, in English and Latin.
+	for latin in [false, true]:
+		_set_latin(latin)
+		var mode := "Latin" if latin else "English"
+		menu.show_title()
+		await _wait(3)
+		_check_hotspot_words(menu.get_entry_scene(), "Entry Scene (%s)" % mode)
+		for role in [CareerState.Role.SLAVE, CareerState.Role.FREE_GLADIATOR, CareerState.Role.LANISTA,
+				CareerState.Role.EDITOR, CareerState.Role.SENATOR, CareerState.Role.EMPEROR]:
+			var wc := CareerState.new()
+			wc.start_role(role, Fighter.GladiatorClass.MURMILLO, 520)
+			_main.career = wc
+			menu.show_ludus(wc)
+			await _wait(3)
+			_check_hotspot_words(ludus.get_hub_scene(), "%s hub (%s)" % [wc.role_name(), mode])
+	_set_latin(false)
+	await _wait(2)
 
 	print("SCENE HOTSPOTS TEST SUMMARY: %d passed, %d failed" % [_passes, _failures])
 	quit(0 if _failures == 0 else 1)

@@ -344,3 +344,41 @@ static func verdict_gate_line(verdict: String, family_friendly: bool) -> String:
 			return "Both leave through the Porta Sanavivaria (Gate of Life)"
 		_:
 			return ""
+
+
+## Job 52: verdict on a defeated AI opponent in Career mode.
+## Historically the crowd and editor judged the fallen man on how bravely he
+## fought, with a modest lean from the partisan crowd. ASSUMED curve, matching
+## the Free Play bravery curve (0.30 + 0.45 * bravery) plus faction sentiment.
+const OPPONENT_SPARE_BASE := 0.30
+const OPPONENT_SPARE_BRAVERY := 0.45
+const OPPONENT_SPARE_MIN := 0.15
+const OPPONENT_SPARE_MAX := 0.85
+
+
+## Crowd sentiment toward the defeated opponent (the mirror of the player's
+## faction sentiment, without the player's reputation or cena bonuses).
+static func opponent_missio_sentiment(player_kind: int, opponent_kind: int, scutarii_share: float) -> float:
+	return missio_sentiment(opponent_kind, player_kind, scutarii_share, 0, 0, "")
+
+
+static func opponent_spare_chance(bravery: float, sentiment_mod: float = 0.0) -> float:
+	return clampf(OPPONENT_SPARE_BASE + OPPONENT_SPARE_BRAVERY * clampf(bravery, 0.0, 1.0) + sentiment_mod,
+		OPPONENT_SPARE_MIN, OPPONENT_SPARE_MAX)
+
+
+## "mitte" (spared) or "iugula" (condemned). roll < 0 draws a random roll;
+## a supplied roll in [0, 1) makes the outcome deterministic for tests.
+static func roll_opponent_verdict(bravery: float, sentiment_mod: float = 0.0, roll: float = -1.0) -> String:
+	var r := roll if roll >= 0.0 else randf()
+	return "mitte" if r < opponent_spare_chance(bravery, sentiment_mod) else "iugula"
+
+
+## Exit gate of the fallen fighter for a verdict: spared -> Porta Sanavivaria
+## (Gate of Life), condemned -> Porta Libitinensis (Gate of Death).
+static func fallen_exit_gate(verdict: String) -> Dictionary:
+	if verdict == "iugula":
+		return exit_gate("iugula")
+	if verdict == "mitte":
+		return exit_gate("mitte")
+	return exit_gate(verdict)
