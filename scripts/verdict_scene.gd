@@ -34,7 +34,7 @@ var sub_caption := ""
 var _umpire_x := 0.0
 var _cloth_phase := 0.0
 
-## Job 40: approved Art Specialist assets (nearest-neighbour pixel art).
+## Job 42: approved 64x64 flat-palette pixel-art verdict assets (nearest-neighbour).
 const EDITOR_MITTE_TEX := "res://assets/art/verdict/editor_mitte.png"
 const EDITOR_IUGULA_TEX := "res://assets/art/verdict/editor_iugula.png"
 const SUMMA_RUDIS_TEX := "res://assets/art/verdict/summa_rudis_sprite.png"
@@ -42,9 +42,13 @@ const SUMMA_RUDIS_TEX := "res://assets/art/verdict/summa_rudis_sprite.png"
 ## verdict banner / subtitle and above the sand line.
 const PLATE_RECT := Rect2(872, 292, 384, 216)
 const PLATE_FRAME := 6.0
-## summa_rudis_sprite.png is 192x192; the figure spans x 28..163, feet at y 188.
-const UMPIRE_FEET_Y := 188.0
-const UMPIRE_CENTER_X := 95.5
+## Job 42: summa_rudis_sprite.png is 64x64 (figure spans x 4..53, soles on row 61),
+## drawn at 4x (256x256) like the 64x64 fighters (Fighter.MURMILLO_SCALE).
+const UMPIRE_SCALE := 4.0
+## Ground anchor row, same as the fighters' MURMILLO_ANCHOR.y (60): source row 60
+## sits on Arena.FLOOR_Y, so the soles on row 61 land exactly where the fighters' do.
+const UMPIRE_GROUND_ROW := 60.0
+const UMPIRE_CENTER_X := 29.0
 var _tex_mitte: Texture2D = null
 var _tex_iugula: Texture2D = null
 var _tex_umpire: Texture2D = null
@@ -81,6 +85,15 @@ func editor_plate() -> Texture2D:
 
 func umpire_texture() -> Texture2D:
 	return _tex_umpire
+
+
+## Screen rect the 64x64 umpire sprite is drawn into when standing at x
+## (facing right, not mirrored): 4x scale, ground anchor on Arena.FLOOR_Y.
+func umpire_draw_rect(x: float) -> Rect2:
+	var size := Vector2(64.0, 64.0) * UMPIRE_SCALE
+	if _tex_umpire != null:
+		size = _tex_umpire.get_size() * UMPIRE_SCALE
+	return Rect2(Vector2(x - UMPIRE_CENTER_X * UMPIRE_SCALE, Arena.FLOOR_Y - UMPIRE_GROUND_ROW * UMPIRE_SCALE), size)
 
 
 ## verdict_kind: mitte / iugula / stantes_missi / draw.
@@ -232,14 +245,16 @@ func _draw_umpire(x: float) -> void:
 			face_left = loser.position.x <= x
 		elif x < 640.0:
 			face_left = false
-		var top := floor_y - UMPIRE_FEET_Y
+		var top := floor_y - UMPIRE_GROUND_ROW * UMPIRE_SCALE
 		if face_left:
 			# Sprite faces right; mirror it around x.
-			draw_set_transform(Vector2(x, top), 0.0, Vector2(-1.0, 1.0))
+			draw_set_transform(Vector2(x, top), 0.0, Vector2(-UMPIRE_SCALE, UMPIRE_SCALE))
 			draw_texture(_tex_umpire, Vector2(-UMPIRE_CENTER_X, 0.0))
 			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		else:
-			draw_texture(_tex_umpire, Vector2(x - UMPIRE_CENTER_X, top))
+			draw_set_transform(Vector2(x, top), 0.0, Vector2(UMPIRE_SCALE, UMPIRE_SCALE))
+			draw_texture(_tex_umpire, Vector2(-UMPIRE_CENTER_X, 0.0))
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		return
 	# legs
 	draw_rect(Rect2(x - 12, floor_y - 70, 9, 70), Color(0.80, 0.62, 0.46))
