@@ -47,6 +47,7 @@ signal politics_changed
 enum Page { MAIN, FREE_PLAY, NEW_CAREER, LOAD_SLOTS, SAVE_SLOTS, OPTIONS, AMPHITHEATRES, PICK_SLOTS, ABOUT }
 
 var _title_screen: Control
+var _entry_scene: SceneHotspotView
 var _result_screen: Control
 var _ludus_screen: LudusScreen
 var _result_label: Label
@@ -500,6 +501,10 @@ func get_main_menu_screen() -> Control:
 	return _title_screen
 
 
+func get_entry_scene() -> SceneHotspotView:
+	return _entry_scene
+
+
 func set_result_text_override(text: String) -> void:
 	_result_label.text = text
 
@@ -873,52 +878,69 @@ func _refresh_type_buttons() -> void:
 
 func _build_title_screen() -> Control:
 	var screen := _make_screen()
-	var column := _make_column(screen)
-	column.add_theme_constant_override("separation", 10)
+	_entry_scene = SceneHotspotView.new()
+	_entry_scene.set_scene(
+		"entry",
+		"res://assets/art/scenes/entry_forum.png",
+		"ROMAN FORUM · ARENA ARCHWAY",
+		"Tap a landmark in the Roman square to begin"
+	)
+	screen.add_child(_entry_scene)
 
-	var banner := UiArt.make_icon(UiArt.BANNER, Vector2(336, 120))
+	# Compact top crest: Rudis banner, title, and 1-line Legacy honour plaque.
+	var header := VBoxContainer.new()
+	header.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	header.offset_top = 14.0
+	header.offset_bottom = 224.0
+	header.alignment = BoxContainer.ALIGNMENT_CENTER
+	header.add_theme_constant_override("separation", 4)
+	header.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	screen.add_child(header)
+
+	var banner := UiArt.make_icon(UiArt.BANNER, Vector2(240, 86))
 	banner.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	column.add_child(banner)
-	column.add_child(_make_label("RUDIS", 72, Color(0.95, 0.8, 0.4)))
-	column.add_child(_make_label("From Slave to Legend", 24, Color.WHITE))
-	_legacy_label = _make_label("", 18, Color(0.98, 0.86, 0.48))
+	banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	header.add_child(banner)
+
+	var title_lbl := _make_label("RUDIS — From Slave to Legend", 42, Color(0.96, 0.82, 0.42))
+	title_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	header.add_child(title_lbl)
+
+	_legacy_label = _make_label("", 17, Color(0.98, 0.88, 0.54))
 	_legacy_label.visible = false
-	column.add_child(_legacy_label)
+	_legacy_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	header.add_child(_legacy_label)
 
-	_free_play_button = UiArt.make_button("Free Play", Vector2(520, 84), 34, UiArt.ICON_FREE_PLAY, true)
-	_free_play_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	# 5 spatially separated clickable hotspots inside 1280x720 (zero overlap).
+	_free_play_button = UiArt.make_button("Free Play", Vector2(300, 86), 28, UiArt.ICON_FREE_PLAY, true)
 	_free_play_button.pressed.connect(show_free_play)
-	column.add_child(_free_play_button)
+	_entry_scene.register_hotspot("arena_arch", _free_play_button, Rect2(490, 290, 300, 86),
+		"Arena Arch · Quick Bout", "arch", true)
 
-	# Kept as the career entry point for older callers; now opens New Career setup.
-	_career_button = UiArt.make_button("Start New Career", Vector2(520, 84), 34, UiArt.ICON_NEW_CAREER)
-	_career_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_career_button = UiArt.make_button("Start New Career", Vector2(310, 84), 24, UiArt.ICON_NEW_CAREER)
 	_career_button.pressed.connect(show_new_career)
-	column.add_child(_career_button)
+	_entry_scene.register_hotspot("recruitment_notice", _career_button, Rect2(88, 370, 310, 84),
+		"Recruitment Notice · New Life", "notice")
 
-	_load_career_button = UiArt.make_button("Load Career", Vector2(520, 84), 34, UiArt.ICON_LOAD_CAREER)
-	_load_career_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_load_career_button = UiArt.make_button("Load Career", Vector2(310, 84), 24, UiArt.ICON_LOAD_CAREER)
 	_load_career_button.pressed.connect(show_load_slots)
-	column.add_child(_load_career_button)
-	var bottom_row := HBoxContainer.new()
-	bottom_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	bottom_row.add_theme_constant_override("separation", 12)
-	column.add_child(bottom_row)
+	_entry_scene.register_hotspot("wax_tablets", _load_career_button, Rect2(882, 370, 310, 84),
+		"Wax-Tablet Archive · 10 Slots", "tablets")
 
-	# Job 43: the Amphitheatres Atlas now lives inside About, keeping the menu clean.
-	_amphitheatres_button = UiArt.make_button("About", Vector2(254, 64), 24, UiArt.ICON_ARENAS)
+	# Job 43: Amphitheatres Atlas & Latin Vocabulary live inside About.
+	_amphitheatres_button = UiArt.make_button("About", Vector2(270, 74), 24, UiArt.ICON_ARENAS)
 	_about_button = _amphitheatres_button
-	_amphitheatres_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_amphitheatres_button.pressed.connect(func() -> void: show_about())
-	bottom_row.add_child(_amphitheatres_button)
+	_entry_scene.register_hotspot("scholars_column", _amphitheatres_button, Rect2(170, 540, 270, 74),
+		"Scholar's Column · Atlas & Latin", "column")
 
-	_options_button = UiArt.make_button("Options", Vector2(254, 64), 24, UiArt.ICON_OPTIONS)
-	_options_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_options_button = UiArt.make_button("Options", Vector2(270, 74), 24, UiArt.ICON_OPTIONS)
 	_options_button.pressed.connect(show_options)
-	bottom_row.add_child(_options_button)
+	_entry_scene.register_hotspot("tuning_lyre", _options_button, Rect2(840, 540, 270, 74),
+		"Tuning Lyre · Audio & Violence", "lyre")
+
 	_start_button = _free_play_button
 	return screen
-
 
 func _panel_column(screen: Control) -> VBoxContainer:
 	var center := CenterContainer.new()

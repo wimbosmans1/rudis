@@ -44,6 +44,10 @@ const SUMMA_RUDIS_TEX := "res://assets/art/verdict/summa_rudis_sprite.png"
 ## verdict banner / subtitle and above the sand line.
 const PLATE_RECT := Rect2(872, 292, 384, 216)
 const PLATE_FRAME := 6.0
+## Job 44 (Wim's redirect): no separate verdict scene — the verdict happens
+## directly in the live arena where the editor's pulvinar box sits in the stands
+## (podium.png box_x0..box_x1 = 138..182 at 4x with -96 margin -> x 456..632).
+const PULVINAR_STANDS_RECT := Rect2(456, 336, 176, 112)
 ## Job 42: summa_rudis_sprite.png is 64x64 (figure spans x 4..53, soles on row 61),
 ## drawn at 4x (256x256) like the 64x64 fighters (Fighter.MURMILLO_SCALE).
 const UMPIRE_SCALE := 4.0
@@ -76,6 +80,19 @@ static func _load_tex(path: String) -> Texture2D:
 ## code-drawn placeholder figures are used as a fallback).
 func has_approved_art() -> bool:
 	return _tex_mitte != null and _tex_iugula != null and _tex_umpire != null
+
+
+## Job 44: Verdict renders directly inside the live arena (no separate scene/curtain).
+func is_in_arena_verdict() -> bool:
+	return true
+
+
+func has_opaque_curtain() -> bool:
+	return false
+
+
+func pulvinar_box_rect() -> Rect2:
+	return PULVINAR_STANDS_RECT
 
 
 ## The pulvinar plate shown for the current verdict: IUGULA plate only for an
@@ -199,6 +216,9 @@ func _draw() -> void:
 		var u := clampf((time - T_UMPIRE * 0.4) / T_UMPIRE, 0.0, 1.0)
 		var x := lerpf(1240.0, _umpire_x, u)
 		_draw_umpire(x)
+	# Job 44: Highlight the editor's pulvinar box right inside the live arena stands.
+	if time >= T_UMPIRE:
+		_draw_pulvinar_stands_highlight()
 	# Crowd and editor reaction once the verdict is revealed.
 	if verdict_revealed:
 		_draw_crowd_reaction()
@@ -342,6 +362,26 @@ func _draw_crowd_reaction() -> void:
 
 ## The editor / emperor in the pulvinar gives the verdict signal: the approved
 ## pulvinar plate (Job 40) as a framed inset, or the old placeholder figure.
+## Highlights the editor's pulvinar box directly in the live arena stands.
+func _draw_pulvinar_stands_highlight() -> void:
+	var font := ThemeDB.fallback_font
+	var pulse := 0.72 + 0.24 * sin(_cloth_phase * 5.0)
+	var col := Color(0.92, 0.36, 0.30, pulse) if (verdict_revealed and verdict == "iugula") else Color(0.96, 0.84, 0.44, pulse)
+	var box := PULVINAR_STANDS_RECT
+	draw_rect(box, Color(col.r, col.g, col.b, 0.14))
+	draw_rect(box, col, false, 4.0)
+	var tag := Rect2(box.position.x + 8.0, box.position.y - 24.0, box.size.x - 16.0, 22.0)
+	draw_rect(tag, Color(0.08, 0.04, 0.03, 0.84))
+	draw_rect(tag, col, false, 2.0)
+	draw_string(font, Vector2(tag.position.x, tag.position.y + 16.0), "PULVINAR · EDITOR",
+		HORIZONTAL_ALIGNMENT_CENTER, tag.size.x, 13, col)
+	if verdict_revealed and editor_plate() != null:
+		var from_pt := Vector2(box.end.x, box.position.y + box.size.y * 0.45)
+		var to_pt := Vector2(PLATE_RECT.position.x - PLATE_FRAME, PLATE_RECT.position.y + PLATE_RECT.size.y * 0.45)
+		draw_line(from_pt, to_pt, col, 3.0)
+		draw_circle(from_pt, 5.0, col)
+
+
 func _draw_pulvinar_signal() -> void:
 	var plate := editor_plate()
 	if plate != null:

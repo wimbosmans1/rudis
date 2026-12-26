@@ -82,6 +82,22 @@ var _cena_buttons: Dictionary = {}
 var _cena_career: CareerState = null
 var _res_gate_label: Label
 
+# Job 44: Role-specific clickable Hub Scene & focused modal panels (zero ScrollContainers).
+var _hub_scene: SceneHotspotView
+var _palus_hotspot_button: Button
+var _hospital_hotspot_button: Button
+var _cella_hotspot_button: Button
+var _recruiting_hotspot_button: Button
+var _edictum_hotspot_button: Button
+var _balcony_hotspot_button: Button
+var _imperial_stand_button: Button
+var _hub_panel_overlay: Control
+var _hub_panel_title: Label
+var _hub_panel_sections: Dictionary = {}
+var _active_hub_panel: String = ""
+var _hospital_summary_label: Label
+var _balcony_opinion_label: Label
+
 
 func _init() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -130,6 +146,9 @@ func _ready() -> void:
 	politics_play_requested.connect(func() -> void: enter_arena_pressed.emit())
 	add_child(_cena_overlay)
 	_cena_overlay.visible = false
+	_hub_panel_overlay = _build_hub_panel_overlay()
+	add_child(_hub_panel_overlay)
+	_hub_panel_overlay.visible = false
 	# Built on first open, so screens that never open it keep their node tree.
 
 
@@ -528,6 +547,7 @@ func get_result_gate_text() -> String:
 
 
 func hide_screen() -> void:
+	close_hub_panel()
 	close_world()
 	close_ledger()
 	close_politics()
@@ -614,6 +634,52 @@ func get_autosave_label() -> Label:
 
 func get_arenas_button() -> Button:
 	return _arenas_button
+
+
+func get_hub_scene() -> SceneHotspotView:
+	return _hub_scene
+
+
+func get_hub_hotspot(id: String) -> Button:
+	if _hub_scene == null:
+		return null
+	return _hub_scene.get_hotspot_button(id)
+
+
+func get_active_hub_kind() -> String:
+	return _hub_scene.scene_kind if _hub_scene != null else ""
+
+
+func open_hub_panel(panel_id: String) -> void:
+	if _hub_panel_overlay == null or not _hub_panel_sections.has(panel_id):
+		return
+	_active_hub_panel = panel_id
+	for k in _hub_panel_sections.keys():
+		(_hub_panel_sections[k] as Control).visible = (k == panel_id)
+	match panel_id:
+		"training":
+			_hub_panel_title.text = "PALUS POST — TRAINING GROUND"
+		"hospital":
+			_hub_panel_title.text = "LUDUS INFIRMARY — REST & RECOVERY"
+		"cella":
+			_hub_panel_title.text = "YARD ROSTER & BARRACKS" if (_cena_career != null and (_cena_career.role == CareerState.Role.LANISTA or _cena_career.is_political_role())) else "CELLA BARRACKS — FIGHTER & CONTRACTS"
+		"edictum":
+			_hub_panel_title.text = "WALL EDICTUM — NEXT BOUT & CENA LIBERA"
+		"balcony":
+			_hub_panel_title.text = "SENATE BALCONY — OPINION & PROMOTIONS"
+	_hub_panel_overlay.visible = true
+
+
+func close_hub_panel() -> void:
+	_active_hub_panel = ""
+	if _hub_panel_overlay != null:
+		_hub_panel_overlay.visible = false
+
+
+func is_hub_panel_visible(panel_id: String = "") -> bool:
+	if _hub_panel_overlay == null or not _hub_panel_overlay.visible:
+		return false
+	return panel_id.is_empty() or _active_hub_panel == panel_id
 
 
 func get_result_primary_button() -> Button:
@@ -873,6 +939,7 @@ func refresh(career: CareerState) -> void:
 		_enter_arena_button.disabled = true
 
 
+	_refresh_hub_scene(career)
 func _build_status_bar() -> PanelContainer:
 	var bar := _make_card(8)
 	bar.custom_minimum_size = Vector2(0, 44)
@@ -930,90 +997,213 @@ func _build_status_bar() -> PanelContainer:
 func _build_ludus_view() -> Control:
 	var root_col := VBoxContainer.new()
 	root_col.set_anchors_preset(Control.PRESET_FULL_RECT)
-	root_col.add_theme_constant_override("separation", 8)
+	root_col.add_theme_constant_override("separation", 6)
 
-	# Header bar.
+	# Clean, minimal scene header strip (location + autosave badge + Title exit).
 	var top_bar := HBoxContainer.new()
 	top_bar.add_theme_constant_override("separation", 10)
 	root_col.add_child(top_bar)
 
-	_header_label = _make_label("CAPUA LUDUS · 73 BC", 21, Color(0.96, 0.82, 0.42))
+	_header_label = _make_label("CAPUA LUDUS · 73 BC", 20, Color(0.96, 0.82, 0.42))
 	_header_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_header_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_header_label.clip_text = true
 	top_bar.add_child(_header_label)
 
-	_gear_button = _make_styled_button("Equipment", Vector2(126, 48), 17)
-	_gear_button.pressed.connect(func() -> void:
-		if _gear_career != null:
-			open_gear(_gear_career))
-	top_bar.add_child(_gear_button)
-
-	_ledger_button = _make_styled_button("Ledger", Vector2(100, 48), 17)
-	_ledger_button.pressed.connect(func() -> void:
-		if _ledger_career != null:
-			open_ledger(_ledger_career)
-		elif _cena_career != null:
-			open_ledger(_cena_career))
-	top_bar.add_child(_ledger_button)
-
-	_world_button = _make_styled_button("World", Vector2(96, 48), 17)
-	_world_button.pressed.connect(func() -> void:
-		if _world_career != null:
-			open_world(_world_career)
-		elif _cena_career != null:
-			open_world(_cena_career))
-	top_bar.add_child(_world_button)
-
-	_arenas_button = _make_styled_button("Arenas", Vector2(118, 48), 17)
-	_arenas_button.icon = UiArt.tex(UiArt.ICON_ARENAS)
-	_arenas_button.add_theme_constant_override("icon_max_width", 26)
-	_arenas_button.add_theme_constant_override("h_separation", 6)
-	_arenas_button.pressed.connect(func() -> void: amphitheatres_pressed.emit())
-	top_bar.add_child(_arenas_button)
-
-	# Sprint 1: careers autosave into their slot; only a subtle indicator remains.
 	_save_button = _make_label("Autosaved", 15, Color(0.80, 0.74, 0.58, 0.85))
-	_save_button.custom_minimum_size = Vector2(118, 48)
+	_save_button.custom_minimum_size = Vector2(130, 38)
 	_save_button.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_save_button.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_save_button.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top_bar.add_child(_save_button)
 
-	_title_button = _make_styled_button("Title", Vector2(92, 48), 17)
+	_title_button = _make_styled_button("Title", Vector2(92, 38), 16)
 	_title_button.pressed.connect(func() -> void: back_to_title_pressed.emit())
 	top_bar.add_child(_title_button)
 
-	# Sprint 5: political munus card and promotion (hidden for Slave / Free / Lanista unless eligible).
-	_politics_button = _make_styled_button("Curia", Vector2(120, 48), 18)
+	# Full-bleed clickable spatial Hub Scene.
+	_hub_scene = SceneHotspotView.new()
+	_hub_scene.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_hub_scene.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_hub_scene.custom_minimum_size = Vector2(1200, 520)
+	root_col.add_child(_hub_scene)
+
+	# Register all role-specific hotspot Buttons on _hub_scene.
+	_palus_hotspot_button = _make_styled_button("Palus Post", Vector2(250, 74), 20)
+	_palus_hotspot_button.pressed.connect(func() -> void: open_hub_panel("training"))
+	_hub_scene.register_hotspot("palus", _palus_hotspot_button, Rect2(44, 108, 250, 74),
+		"Training · Palus Drills", "palus")
+
+	_gear_button = _make_styled_button("Equipment", Vector2(250, 74), 20)
+	_gear_button.pressed.connect(func() -> void:
+		if _gear_career != null:
+			open_gear(_gear_career))
+	_hub_scene.register_hotspot("armoury", _gear_button, Rect2(44, 256, 250, 74),
+		"Armoury Rack · 5 Gear Slots", "armoury")
+
+	_hospital_hotspot_button = _make_styled_button("Infirmary", Vector2(250, 74), 20)
+	_hospital_hotspot_button.pressed.connect(func() -> void: open_hub_panel("hospital"))
+	_hub_scene.register_hotspot("hospital", _hospital_hotspot_button, Rect2(44, 404, 250, 74),
+		"Hospital Door · Heal & Rest", "hospital")
+
+	_cella_hotspot_button = _make_styled_button("Cella Barracks", Vector2(310, 76), 20)
+	_cella_hotspot_button.pressed.connect(func() -> void: open_hub_panel("cella"))
+	_hub_scene.register_hotspot("cella", _cella_hotspot_button, Rect2(465, 118, 310, 76),
+		"Stats, Contracts & Log", "cella")
+
+	_recruiting_hotspot_button = _make_styled_button("Recruiting Gate", Vector2(290, 78), 20)
+	_recruiting_hotspot_button.pressed.connect(func() -> void:
+		if _world_career != null:
+			open_world(_world_career)
+		elif _cena_career != null:
+			open_world(_cena_career))
+	_hub_scene.register_hotspot("recruiting", _recruiting_hotspot_button, Rect2(56, 336, 290, 78),
+		"Living AI Recruiting Market", "gate")
+
+	_edictum_hotspot_button = _make_styled_button("Wall Edictum", Vector2(310, 76), 20)
+	_edictum_hotspot_button.pressed.connect(func() -> void: open_hub_panel("edictum"))
+	_hub_scene.register_hotspot("edictum", _edictum_hotspot_button, Rect2(465, 310, 310, 76),
+		"Next Bout, Cena & Betting", "edictum")
+
+	_ledger_button = _make_styled_button("Ledger", Vector2(290, 78), 20)
+	_ledger_button.pressed.connect(func() -> void:
+		if _ledger_career != null:
+			open_ledger(_ledger_career)
+		elif _cena_career != null:
+			open_ledger(_cena_career))
+	_hub_scene.register_hotspot("desk", _ledger_button, Rect2(475, 118, 290, 78),
+		"Lanista's Desk · Upkeep & Bets", "desk")
+
+	_politics_button = _make_styled_button("Curia", Vector2(290, 78), 20)
 	_politics_button.visible = false
 	_politics_button.pressed.connect(func() -> void:
 		if _politics_career != null:
 			open_politics(_politics_career)
 		elif _cena_career != null:
 			open_politics(_cena_career))
-	top_bar.add_child(_politics_button)
-	_promote_button = _make_styled_button("Promote", Vector2(150, 48), 16)
-	_promote_button.visible = false
-	_promote_button.pressed.connect(_on_ludus_promote)
-	top_bar.add_child(_promote_button)
+	_hub_scene.register_hotspot("munus", _politics_button, Rect2(56, 118, 290, 78),
+		"Munus Wax Tablet · AD 177 Card", "munus")
 
-	# Two-column content.
-	var columns := HBoxContainer.new()
-	columns.add_theme_constant_override("separation", 14)
-	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	root_col.add_child(columns)
+	_balcony_hotspot_button = _make_styled_button("Senate Balcony", Vector2(290, 78), 20)
+	_balcony_hotspot_button.pressed.connect(func() -> void: open_hub_panel("balcony"))
+	_hub_scene.register_hotspot("balcony", _balcony_hotspot_button, Rect2(475, 118, 290, 78),
+		"Public Opinion & Promotions", "balcony")
 
-	# Left column: optional roster + fighter status + upcoming bout/contracts + log.
-	var left_col := VBoxContainer.new()
-	left_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	left_col.size_flags_stretch_ratio = 1.05
-	left_col.add_theme_constant_override("separation", 8)
-	columns.add_child(left_col)
+	_imperial_stand_button = _make_styled_button("Imperial Stand", Vector2(290, 78), 19)
+	_imperial_stand_button.pressed.connect(_on_imperial_stand_pressed)
+	_hub_scene.register_hotspot("imperial_stand", _imperial_stand_button, Rect2(475, 336, 290, 78),
+		"Step Into the Sand (Emperor)", "imperial_stand")
 
-	# Lanista Roster Card (shown only in Lanista role).
+	_world_button = _make_styled_button("World", Vector2(286, 74), 20)
+	_world_button.pressed.connect(func() -> void:
+		if _world_career != null:
+			open_world(_world_career)
+		elif _cena_career != null:
+			open_world(_cena_career))
+	_hub_scene.register_hotspot("milestone", _world_button, Rect2(910, 140, 286, 74),
+		"Roman Milestone · Calendar & Atlas", "milestone")
+
+	_enter_arena_button = _make_styled_button("ENTER ARENA (Q+1)", Vector2(286, 84), 19,
+		Color(0.55, 0.16, 0.10, 0.96), Color(0.96, 0.78, 0.36, 1.0))
+	_enter_arena_button.pressed.connect(func() -> void: enter_arena_pressed.emit())
+	_hub_scene.register_hotspot("gate", _enter_arena_button, Rect2(910, 360, 286, 84),
+		"Iron Arena Gate · Fight!", "gate", true)
+
+	return root_col
+
+
+func _on_imperial_stand_pressed() -> void:
+	var c := _politics_career if _politics_career != null else _cena_career
+	if c == null or c.role != CareerState.Role.EMPEROR:
+		return
+	c.set_emperor_steps_in(not c.emperor_steps_in)
+	refresh(c)
+	politics_changed.emit()
+
+
+func _build_hub_panel_overlay() -> Control:
+	var overlay := Control.new()
+	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay.z_index = 25
+
+	var dim := ColorRect.new()
+	dim.color = Color(0.03, 0.02, 0.01, 0.78)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay.add_child(dim)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay.add_child(center)
+
+	var card := _make_card(16)
+	card.custom_minimum_size = Vector2(960, 520)
+	center.add_child(card)
+
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 10)
+	card.add_child(col)
+
+	var hdr := HBoxContainer.new()
+	hdr.add_theme_constant_override("separation", 12)
+	col.add_child(hdr)
+
+	_hub_panel_title = _make_left_label("LUDUS PANEL", 22, Color(0.96, 0.82, 0.42))
+	_hub_panel_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hdr.add_child(_hub_panel_title)
+
+	var close_btn := _make_styled_button("Back to Scene", Vector2(180, 44), 17)
+	close_btn.pressed.connect(close_hub_panel)
+	hdr.add_child(close_btn)
+
+	# --- Section 1: Training (Palus Post) ---
+	var training_sec := VBoxContainer.new()
+	training_sec.add_theme_constant_override("separation", 10)
+	col.add_child(training_sec)
+	_hub_panel_sections["training"] = training_sec
+
+	_actions_label = _make_left_label("Quarter Actions Left: 2 / 2", 20, Color(0.96, 0.84, 0.46))
+	training_sec.add_child(_actions_label)
+
+	var train_grid := GridContainer.new()
+	train_grid.columns = 2
+	train_grid.add_theme_constant_override("h_separation", 10)
+	train_grid.add_theme_constant_override("v_separation", 10)
+	training_sec.add_child(train_grid)
+	for id in ["palus_train", "train_strength", "train_endurance", "train_skill"]:
+		var btn := _make_styled_button(id, Vector2(420, 74), 18)
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.pressed.connect(func() -> void: action_requested.emit(id))
+		_action_buttons[id] = btn
+		train_grid.add_child(btn)
+
+	# --- Section 2: Hospital / Infirmary ---
+	var hosp_sec := VBoxContainer.new()
+	hosp_sec.add_theme_constant_override("separation", 12)
+	col.add_child(hosp_sec)
+	_hub_panel_sections["hospital"] = hosp_sec
+
+	_hospital_summary_label = _make_left_label("Rest at the infirmary to recover HP, or advance a full quarter.", 18, Color(0.92, 0.88, 0.78))
+	_hospital_summary_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hosp_sec.add_child(_hospital_summary_label)
+
+	var hosp_row := HBoxContainer.new()
+	hosp_row.add_theme_constant_override("separation", 12)
+	hosp_sec.add_child(hosp_row)
+	for id in ["rest", "rest_quarter"]:
+		var btn := _make_styled_button(id, Vector2(420, 82), 18)
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.pressed.connect(func() -> void: action_requested.emit(id))
+		_action_buttons[id] = btn
+		hosp_row.add_child(btn)
+
+	# --- Section 3: Cella Barracks / Yard Roster ---
+	var cella_sec := VBoxContainer.new()
+	cella_sec.add_theme_constant_override("separation", 8)
+	col.add_child(cella_sec)
+	_hub_panel_sections["cella"] = cella_sec
+
 	_roster_panel = _make_card(8)
-	left_col.add_child(_roster_panel)
+	cella_sec.add_child(_roster_panel)
 	var roster_box := VBoxContainer.new()
 	roster_box.add_theme_constant_override("separation", 4)
 	_roster_panel.add_child(roster_box)
@@ -1022,43 +1212,29 @@ func _build_ludus_view() -> Control:
 	roster_row.add_theme_constant_override("separation", 6)
 	roster_box.add_child(roster_row)
 	for i in CareerState.LANISTA_MAX_ROSTER:
-		var rbtn := _make_styled_button("Slot %d" % (i + 1), Vector2(100, 48), 14)
+		var rbtn := _make_styled_button("Slot %d" % (i + 1), Vector2(120, 52), 14)
 		rbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		rbtn.pressed.connect(func() -> void: fighter_selected.emit(i))
 		_roster_buttons.append(rbtn)
 		roster_row.add_child(rbtn)
-	_recruit_button = _make_styled_button("Recruit\n(35d)", Vector2(104, 48), 14,
+	_recruit_button = _make_styled_button("Recruit\n(35d)", Vector2(114, 52), 14,
 		Color(0.16, 0.24, 0.14, 0.94), Color(0.58, 0.80, 0.46, 0.95))
 	_recruit_button.pressed.connect(func() -> void: recruit_requested.emit())
 	roster_row.add_child(_recruit_button)
 	_roster_panel.visible = false
 
-	var status_panel := _make_card(10)
-	left_col.add_child(status_panel)
-	var status_box := VBoxContainer.new()
-	status_box.add_theme_constant_override("separation", 4)
-	status_panel.add_child(status_box)
 	_status_header_label = _make_left_label("YOUR GLADIATOR", 16, Color(0.88, 0.72, 0.40))
-	status_box.add_child(_status_header_label)
-	_status_label = _make_left_label("", 18, Color.WHITE)
+	cella_sec.add_child(_status_header_label)
+	_status_label = _make_left_label("", 17, Color.WHITE)
 	_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	status_box.add_child(_status_label)
+	cella_sec.add_child(_status_label)
 	_stats_label = _make_left_label("", 15, Color(0.86, 0.90, 0.94))
 	_stats_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	status_box.add_child(_stats_label)
+	cella_sec.add_child(_stats_label)
 
-	var bout_panel := _make_card(10)
-	left_col.add_child(bout_panel)
-	var bout_box := VBoxContainer.new()
-	bout_box.add_theme_constant_override("separation", 6)
-	bout_panel.add_child(bout_box)
-	_bout_header_label = _make_left_label("SCHEDULED BOUT (REALISTIC PAIRING)", 16, Color(0.95, 0.62, 0.45))
-	bout_box.add_child(_bout_header_label)
-
-	# Sprint 2: 3 auctoramentum contract offer buttons (shown when Free Gladiator is unsigned).
 	_auctoramentum_row = HBoxContainer.new()
 	_auctoramentum_row.add_theme_constant_override("separation", 6)
-	bout_box.add_child(_auctoramentum_row)
+	cella_sec.add_child(_auctoramentum_row)
 	for i in 3:
 		var abtn := _make_styled_button("Offer %d" % (i + 1), Vector2(140, 62), 14,
 			Color(0.22, 0.16, 0.08, 0.96), Color(0.92, 0.76, 0.36, 0.95))
@@ -1069,84 +1245,231 @@ func _build_ludus_view() -> Control:
 	_auctoramentum_row.visible = false
 
 	_contract_row = HBoxContainer.new()
-	_contract_row.add_theme_constant_override("separation", 8)
-	bout_box.add_child(_contract_row)
+	_contract_row.add_theme_constant_override("separation", 6)
+	cella_sec.add_child(_contract_row)
 	for i in 2:
-		var cbtn := _make_styled_button("Contract %d" % (i + 1), Vector2(180, 62), 14)
+		var cbtn := _make_styled_button("Bout %d" % (i + 1), Vector2(160, 56), 15)
 		cbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		cbtn.pressed.connect(func() -> void: contract_selected.emit(i))
 		_contract_buttons.append(cbtn)
 		_contract_row.add_child(cbtn)
 	_contract_row.visible = false
 
-	_bout_label = _make_left_label("", 17, Color.WHITE)
-	_bout_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	bout_box.add_child(_bout_label)
+	var maint_row := HBoxContainer.new()
+	maint_row.add_theme_constant_override("separation", 8)
+	cella_sec.add_child(maint_row)
+	for id in ["repair", "upgrade"]:
+		var btn := _make_styled_button(id, Vector2(200, 56), 16)
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.pressed.connect(func() -> void: action_requested.emit(id))
+		_action_buttons[id] = btn
+		maint_row.add_child(btn)
+	var cella_gear_btn := _make_styled_button("Equipment", Vector2(150, 56), 16)
+	cella_gear_btn.pressed.connect(func() -> void:
+		close_hub_panel()
+		if _gear_career != null:
+			open_gear(_gear_career))
+	maint_row.add_child(cella_gear_btn)
+	var cella_train_btn := _make_styled_button("Palus Drills", Vector2(150, 56), 16)
+	cella_train_btn.pressed.connect(func() -> void: open_hub_panel("training"))
+	maint_row.add_child(cella_train_btn)
+	var cella_rest_btn := _make_styled_button("Infirmary", Vector2(140, 56), 16)
+	cella_rest_btn.pressed.connect(func() -> void: open_hub_panel("hospital"))
+	maint_row.add_child(cella_rest_btn)
 
-	# Sprint 3: edictum muneris - red-ochre painted wall notice for the upcoming munus.
+	_log_label = _make_left_label("", 15, Color(0.95, 0.88, 0.68))
+	_log_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	cella_sec.add_child(_log_label)
+
+	# --- Section 4: Wall Edictum Poster (Next Bout, Cena Libera, Sponsio, Atlas) ---
+	var edict_sec := VBoxContainer.new()
+	edict_sec.add_theme_constant_override("separation", 10)
+	col.add_child(edict_sec)
+	_hub_panel_sections["edictum"] = edict_sec
+
+	_bout_header_label = _make_left_label("SCHEDULED BOUT (REALISTIC PAIRING)", 16, Color(0.95, 0.62, 0.45))
+	edict_sec.add_child(_bout_header_label)
+	_bout_label = _make_left_label("", 17, Color(0.96, 0.90, 0.82))
+	_bout_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	edict_sec.add_child(_bout_label)
+
 	_edictum_panel = PanelContainer.new()
 	var edict_style := StyleBoxFlat.new()
-	edict_style.bg_color = Color(0.80, 0.70, 0.52, 0.96)
+	edict_style.bg_color = Color(0.94, 0.88, 0.72, 0.96)
 	edict_style.border_color = Color(0.55, 0.20, 0.10, 1.0)
 	edict_style.set_border_width_all(3)
 	edict_style.content_margin_left = 10
 	edict_style.content_margin_right = 10
-	edict_style.content_margin_top = 6
-	edict_style.content_margin_bottom = 6
+	edict_style.content_margin_top = 8
+	edict_style.content_margin_bottom = 8
 	_edictum_panel.add_theme_stylebox_override("panel", edict_style)
-	bout_box.add_child(_edictum_panel)
+	edict_sec.add_child(_edictum_panel)
 	_edictum_label = Label.new()
 	_edictum_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_edictum_label.add_theme_font_size_override("font_size", 13)
+	_edictum_label.add_theme_font_size_override("font_size", 14)
 	_edictum_label.add_theme_color_override("font_color", Color(0.52, 0.12, 0.07))
 	_edictum_panel.add_child(_edictum_label)
 
-	var log_panel := _make_card(10)
-	log_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	left_col.add_child(log_panel)
-	_log_label = _make_left_label("", 16, Color(0.95, 0.88, 0.68))
-	_log_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	log_panel.add_child(_log_label)
+	var edict_actions := HBoxContainer.new()
+	edict_actions.add_theme_constant_override("separation", 10)
+	edict_sec.add_child(edict_actions)
 
-	# Right column: 2x4 Ludus actions (including Palus Post Drill & Rest a Quarter) + Enter Arena CTA.
-	var right_col := VBoxContainer.new()
-	right_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	right_col.size_flags_stretch_ratio = 1.1
-	right_col.add_theme_constant_override("separation", 8)
-	columns.add_child(right_col)
-
-	_actions_label = _make_left_label("Quarter Actions Left: 2 / 2", 21, Color(0.96, 0.84, 0.46))
-	right_col.add_child(_actions_label)
-
-	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 8)
-	grid.add_theme_constant_override("v_separation", 8)
-	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	right_col.add_child(grid)
-
-	for id in ["palus_train", "train_strength", "train_endurance", "train_skill", "rest", "rest_quarter", "repair", "upgrade"]:
-		var btn := _make_styled_button(id, Vector2(200, 62), 17)
-		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		btn.pressed.connect(func() -> void: action_requested.emit(id))
-		_action_buttons[id] = btn
-		grid.add_child(btn)
-
-	_enter_arena_button = _make_styled_button("ENTER ARENA (Q+1)", Vector2(360, 60), 26,
-		Color(0.55, 0.16, 0.10, 0.96), Color(0.96, 0.78, 0.36, 1.0))
-	_enter_arena_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_enter_arena_button.pressed.connect(func() -> void: enter_arena_pressed.emit())
-	right_col.add_child(_enter_arena_button)
-
-	# Sprint 3: optional cena libera (never blocks ENTER ARENA).
-	_cena_button = _make_styled_button("CENA LIBERA (eve banquet)", Vector2(360, 44), 17)
+	_cena_button = _make_styled_button("CENA LIBERA (eve banquet)", Vector2(280, 58), 17)
 	_cena_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_cena_button.pressed.connect(open_cena)
-	right_col.add_child(_cena_button)
+	_cena_button.pressed.connect(func() -> void:
+		close_hub_panel()
+		open_cena())
+	edict_actions.add_child(_cena_button)
 
-	return root_col
+	var edict_ledger_btn := _make_styled_button("Ledger & Sponsio Bets", Vector2(240, 58), 17)
+	edict_ledger_btn.pressed.connect(func() -> void:
+		close_hub_panel()
+		if _ledger_career != null:
+			open_ledger(_ledger_career)
+		elif _cena_career != null:
+			open_ledger(_cena_career))
+	edict_actions.add_child(edict_ledger_btn)
 
+	_arenas_button = _make_styled_button("Amphitheatres Atlas", Vector2(220, 58), 17)
+	_arenas_button.icon = UiArt.tex(UiArt.ICON_ARENAS)
+	_arenas_button.add_theme_constant_override("icon_max_width", 26)
+	_arenas_button.add_theme_constant_override("h_separation", 6)
+	_arenas_button.pressed.connect(func() -> void:
+		close_hub_panel()
+		amphitheatres_pressed.emit())
+	edict_actions.add_child(_arenas_button)
+
+	# --- Section 5: Senate Balcony (Public Opinion & Political Promotions) ---
+	var balc_sec := VBoxContainer.new()
+	balc_sec.add_theme_constant_override("separation", 12)
+	col.add_child(balc_sec)
+	_hub_panel_sections["balcony"] = balc_sec
+
+	_balcony_opinion_label = _make_left_label("", 18, Color(0.95, 0.90, 0.78))
+	_balcony_opinion_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	balc_sec.add_child(_balcony_opinion_label)
+
+	var balc_row := HBoxContainer.new()
+	balc_row.add_theme_constant_override("separation", 10)
+	balc_sec.add_child(balc_row)
+
+	_promote_button = _make_styled_button("Promote", Vector2(260, 62), 18)
+	_promote_button.visible = false
+	_promote_button.pressed.connect(_on_ludus_promote)
+	balc_row.add_child(_promote_button)
+
+	var balc_roster := _make_styled_button("Roster & Gear", Vector2(200, 62), 17)
+	balc_roster.pressed.connect(func() -> void: open_hub_panel("cella"))
+	balc_row.add_child(balc_roster)
+
+	var balc_edict := _make_styled_button("Edictum & Cena", Vector2(200, 62), 17)
+	balc_edict.pressed.connect(func() -> void: open_hub_panel("edictum"))
+	balc_row.add_child(balc_edict)
+
+	var balc_atlas := _make_styled_button("Amphitheatres", Vector2(180, 62), 17)
+	balc_atlas.pressed.connect(func() -> void:
+		close_hub_panel()
+		amphitheatres_pressed.emit())
+	balc_row.add_child(balc_atlas)
+
+	return overlay
+
+
+func _refresh_hub_scene(career: CareerState) -> void:
+	if _hub_scene == null:
+		return
+	if _hospital_summary_label != null:
+		_hospital_summary_label.text = "Current HP: %d / 100   |   Quarter Actions Left: %d / %d   |   Date: %s" % [
+			int(round(career.health)), career.actions_left, CareerState.ACTIONS_PER_WEEK, career.current_date_label()]
+	if _balcony_opinion_label != null:
+		_balcony_opinion_label.text = (
+			"Role: %s   |   Public Opinion: %d / 100   |   Munera Hosted: %d\n\n" +
+			"Next Rank Requirement: %s"
+		) % [career.role_name(), career.public_opinion, career.editor_munera_hosted, career.promotion_hint()]
+
+	# Hide all hotspots first, then enable & position the active role's spatial hub.
+	for id in _hub_scene.get_hotspot_ids():
+		_hub_scene.set_hotspot_visible(id, false)
+
+	if career.is_political_role():
+		# Hub 3 — Curia & Pulvinar (Editor / Senator / Emperor)
+		_hub_scene.set_scene(
+			"curia",
+			"res://assets/art/scenes/curia_pulvinar.png",
+			"CURIA & PULVINAR",
+			"Tap a Roman station: Munus Tablet, Treasury, Senate Balcony, Milestone, or Arena Arch"
+		)
+		_politics_button.text = "Curia"
+		_hub_scene.update_hotspot("munus", Rect2(56, 118, 290, 78),
+			"Munus Wax Tablet · AD 177 Card", "munus", true)
+		_ledger_button.text = "Ledger"
+		_hub_scene.update_hotspot("desk", Rect2(56, 336, 290, 78),
+			"Treasury Chest · Subsidies & Missilia", "treasury", true)
+		_balcony_hotspot_button.text = "Senate Balcony"
+		_hub_scene.update_hotspot("balcony", Rect2(475, 118, 290, 78),
+			"Opinion %d · Promotions" % career.public_opinion, "balcony", true)
+		if career.role == CareerState.Role.EMPEROR:
+			_imperial_stand_button.text = "Imperial Stand: ON" if career.emperor_steps_in else "Imperial Stand"
+			_hub_scene.update_hotspot("imperial_stand", Rect2(475, 336, 290, 78),
+				"Fighting in the Sand!" if career.emperor_steps_in else "Step Into the Sand", "imperial_stand", true)
+		_world_button.text = "World"
+		_hub_scene.update_hotspot("milestone", Rect2(894, 118, 290, 78),
+			"Roman Milestone · Calendar & Atlas", "milestone", true)
+		_hub_scene.update_hotspot("gate", Rect2(894, 336, 290, 86),
+			"Arena Arch · Host Munus!", "arch", true)
+	elif career.role == CareerState.Role.LANISTA:
+		# Hub 2 — Lanista's Yard
+		_hub_scene.set_scene(
+			"lanista",
+			"res://assets/art/scenes/lanista_yard.png",
+			"LANISTA'S YARD & OFFICE",
+			"Tap a station: Yard Roster, Recruiting Gate, Lanista's Desk, Wall Edictum, Milestone, or Gate"
+		)
+		_cella_hotspot_button.text = "Yard Roster"
+		_hub_scene.update_hotspot("cella", Rect2(56, 118, 290, 78),
+			"%d Living · Gear & Training" % career.living_roster_count(), "roster", true)
+		_recruiting_hotspot_button.text = "Recruiting Gate"
+		_hub_scene.update_hotspot("recruiting", Rect2(56, 336, 290, 78),
+			"Living AI Recruiting Market", "gate", true)
+		_ledger_button.text = "Ledger"
+		_hub_scene.update_hotspot("desk", Rect2(475, 118, 290, 78),
+			"Lanista's Desk · Upkeep & Bets", "desk", true)
+		_edictum_hotspot_button.text = "Wall Edictum"
+		_hub_scene.update_hotspot("edictum", Rect2(475, 336, 290, 78),
+			"Next Bout & Cena Libera", "edictum", true)
+		_world_button.text = "World"
+		_hub_scene.update_hotspot("milestone", Rect2(894, 118, 290, 78),
+			"Roman Milestone · Calendar & Atlas", "milestone", true)
+		_hub_scene.update_hotspot("gate", Rect2(894, 336, 290, 86),
+			"Iron Arena Gate · Fight!", "gate", true)
+	else:
+		# Hub 1 — Ludus Courtyard (Slave & Free Gladiator)
+		_hub_scene.set_scene(
+			"ludus",
+			"res://assets/art/scenes/ludus_courtyard.png",
+			"LUDUS COURTYARD",
+			"Tap a place in the courtyard: Palus, Armoury, Infirmary, Cella, Edictum, Milestone, or Gate"
+		)
+		_palus_hotspot_button.text = "Palus Post"
+		_hub_scene.update_hotspot("palus", Rect2(44, 108, 250, 74),
+			"Training (%d/%d Left)" % [career.actions_left, CareerState.ACTIONS_PER_WEEK], "palus", true)
+		_gear_button.text = "Equipment"
+		_hub_scene.update_hotspot("armoury", Rect2(44, 256, 250, 74),
+			"Armoury Rack · %d%% Cond." % int(round(career.gear_condition)), "armoury", true)
+		_hospital_hotspot_button.text = "Infirmary"
+		_hub_scene.update_hotspot("hospital", Rect2(44, 404, 250, 74),
+			"Hospital Door · HP %d/100" % int(round(career.health)), "hospital", true)
+		_cella_hotspot_button.text = "Cella Barracks"
+		var cella_sub := "Contracts & Fighter Stats" if career.role == CareerState.Role.FREE_GLADIATOR else "Fighter Stats & Gear Care"
+		_hub_scene.update_hotspot("cella", Rect2(465, 118, 310, 76), cella_sub, "cella", true)
+		_edictum_hotspot_button.text = "Wall Edictum"
+		_hub_scene.update_hotspot("edictum", Rect2(465, 310, 310, 76),
+			"Next Bout, Cena & Betting", "edictum", true)
+		_world_button.text = "World"
+		_hub_scene.update_hotspot("milestone", Rect2(910, 140, 286, 74),
+			"Roman Milestone · Calendar & Atlas", "milestone", true)
+		_hub_scene.update_hotspot("gate", Rect2(910, 360, 286, 84),
+			"Iron Arena Gate · Fight!", "gate", true)
 
 func _build_result_view() -> Control:
 	var center := CenterContainer.new()

@@ -1,0 +1,339 @@
+class_name SceneHotspotView
+extends Control
+## Job 44: Reusable 1280x720 clickable Roman scene & hotspot canvas.
+##
+## Displays an atmospheric Roman architectural scene (using existing Rudis art
+## plates + layered architectural framing, or an optional Phase 2 drop-in
+## background texture) with spatially placed clickable Button hotspots.
+## Every hotspot is a real Button (>= 60 px tall, zero pairwise overlap) so
+## touch, mouse, keyboard, controller, and automated tests all work natively.
+
+const SKY_TEX := "res://assets/art/arena/sky.png"
+const UPPER_TEX := "res://assets/art/arena/upper.png"
+const STANDS_TEX := "res://assets/art/arena/stands.png"
+const PODIUM_TEX := "res://assets/art/arena/podium.png"
+
+var scene_kind: String = "entry"
+var background_path: String = ""
+var scene_title: String = ""
+var scene_subtitle: String = ""
+
+var _hotspots: Dictionary = {}  # id -> { button, rect, subtitle, motif, accent }
+var _hotspot_order: Array[String] = []
+var _custom_bg: Texture2D = null
+var _sky_tex: Texture2D = null
+var _upper_tex: Texture2D = null
+var _stands_tex: Texture2D = null
+var _podium_tex: Texture2D = null
+var _hovered_id: String = ""
+
+
+func _init() -> void:
+	set_anchors_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_PASS
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	clip_contents = true
+
+
+func _ready() -> void:
+	_sky_tex = _load_tex(SKY_TEX)
+	_upper_tex = _load_tex(UPPER_TEX)
+	_stands_tex = _load_tex(STANDS_TEX)
+	_podium_tex = _load_tex(PODIUM_TEX)
+	_reload_custom_bg()
+	queue_redraw()
+
+
+static func _load_tex(path: String) -> Texture2D:
+	if path.is_empty() or not ResourceLoader.exists(path):
+		return null
+	return load(path) as Texture2D
+
+
+func set_scene(kind: String, bg_path: String = "", title: String = "", subtitle: String = "") -> void:
+	scene_kind = kind
+	background_path = bg_path
+	scene_title = title
+	scene_subtitle = subtitle
+	_reload_custom_bg()
+	queue_redraw()
+
+
+func _reload_custom_bg() -> void:
+	_custom_bg = _load_tex(background_path)
+
+
+## Registers a real Button as a spatial hotspot at exact local scene coordinates.
+func register_hotspot(id: String, btn: Button, rect: Rect2, subtitle: String = "", motif: String = "", accent: bool = false) -> void:
+	if btn == null:
+		return
+	if btn.get_parent() != self:
+		if btn.get_parent() != null:
+			btn.get_parent().remove_child(btn)
+		add_child(btn)
+	btn.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	btn.position = rect.position
+	btn.custom_minimum_size = rect.size
+	btn.size = rect.size
+	btn.clip_text = true
+	btn.focus_mode = Control.FOCUS_ALL
+	UiArt.style_button(btn, accent)
+	if not btn.has_meta("hotspot_connected"):
+		btn.set_meta("hotspot_connected", true)
+		btn.mouse_entered.connect(_on_hotspot_hover.bind(id, true))
+		btn.mouse_exited.connect(_on_hotspot_hover.bind(id, false))
+		btn.focus_entered.connect(_on_hotspot_hover.bind(id, true))
+		btn.focus_exited.connect(_on_hotspot_hover.bind(id, false))
+	_hotspots[id] = {
+		"button": btn,
+		"rect": rect,
+		"subtitle": subtitle,
+		"motif": motif,
+		"accent": accent,
+	}
+	if not _hotspot_order.has(id):
+		_hotspot_order.append(id)
+	queue_redraw()
+
+
+func _on_hotspot_hover(id: String, entered: bool) -> void:
+	if entered:
+		_hovered_id = id
+	elif _hovered_id == id:
+		_hovered_id = ""
+	queue_redraw()
+
+
+func update_hotspot(id: String, rect: Rect2, subtitle: String = "", motif: String = "", visible_flag: bool = true) -> void:
+	if not _hotspots.has(id):
+		return
+	var entry: Dictionary = _hotspots[id]
+	var btn: Button = entry["button"]
+	entry["rect"] = rect
+	if not subtitle.is_empty():
+		entry["subtitle"] = subtitle
+	if not motif.is_empty():
+		entry["motif"] = motif
+	btn.position = rect.position
+	btn.custom_minimum_size = rect.size
+	btn.size = rect.size
+	btn.visible = visible_flag
+	queue_redraw()
+
+
+func set_hotspot_visible(id: String, visible_flag: bool) -> void:
+	if not _hotspots.has(id):
+		return
+	var btn: Button = _hotspots[id]["button"]
+	btn.visible = visible_flag
+	queue_redraw()
+
+
+func set_hotspot_subtitle(id: String, subtitle: String) -> void:
+	if not _hotspots.has(id):
+		return
+	_hotspots[id]["subtitle"] = subtitle
+	queue_redraw()
+
+
+func get_hotspot_button(id: String) -> Button:
+	if not _hotspots.has(id):
+		return null
+	return _hotspots[id]["button"] as Button
+
+
+func get_hotspot_ids() -> Array[String]:
+	return _hotspot_order.duplicate()
+
+
+## Returns { id: Rect2 } in global viewport coordinates for all currently visible hotspots.
+func get_visible_hotspot_rects() -> Dictionary:
+	var out := {}
+	for id in _hotspot_order:
+		var btn: Button = _hotspots[id]["button"]
+		if btn != null and btn.visible:
+			out[id] = btn.get_global_rect()
+	return out
+
+
+func _draw() -> void:
+	var w := size.x if size.x > 0.0 else 1280.0
+	var h := size.y if size.y > 0.0 else 720.0
+	var full := Rect2(Vector2.ZERO, Vector2(w, h))
+
+	if _custom_bg != null:
+		draw_texture_rect(_custom_bg, full, false)
+	else:
+		_draw_architectural_backdrop(w, h)
+
+	# Draw diegetic Roman object silhouettes & plaques around each visible hotspot.
+	var font := ThemeDB.fallback_font
+	for id in _hotspot_order:
+		var entry: Dictionary = _hotspots[id]
+		var btn: Button = entry["button"]
+		if btn == null or not btn.visible:
+			continue
+		var r := Rect2(btn.position, btn.size)
+		var hovered := (_hovered_id == id) or btn.has_focus()
+		var accent := bool(entry.get("accent", false))
+		_draw_hotspot_motif(str(entry.get("motif", "")), r, hovered, accent)
+
+		# Subtle diegetic glow/frame around the plaque.
+		var frame_col := Color(1.0, 0.88, 0.48, 0.95) if hovered else (
+			Color(0.92, 0.62, 0.34, 0.72) if accent else Color(0.70, 0.56, 0.34, 0.55))
+		draw_rect(r.grow(3.0), Color(0.06, 0.03, 0.02, 0.55))
+		draw_rect(r.grow(3.0), frame_col, false, 3.0 if hovered else 2.0)
+
+		var sub := str(entry.get("subtitle", ""))
+		if not sub.is_empty():
+			var pill := Rect2(r.position.x + 4.0, r.end.y + 4.0, r.size.x - 8.0, 22.0)
+			draw_rect(pill, Color(0.07, 0.04, 0.03, 0.82))
+			draw_rect(pill, Color(0.58, 0.46, 0.28, 0.65), false, 1.0)
+			draw_string(font, Vector2(pill.position.x, pill.position.y + 16.0), sub,
+				HORIZONTAL_ALIGNMENT_CENTER, pill.size.x, 13, Color(0.95, 0.89, 0.72))
+
+	if not scene_subtitle.is_empty():
+		var bar := Rect2(w * 0.5 - 320.0, h - 32.0, 640.0, 26.0)
+		draw_rect(bar, Color(0.06, 0.03, 0.02, 0.72))
+		draw_string(font, Vector2(bar.position.x, bar.position.y + 18.0), scene_subtitle,
+			HORIZONTAL_ALIGNMENT_CENTER, bar.size.x, 14, Color(0.90, 0.82, 0.64))
+
+
+func _draw_architectural_backdrop(w: float, h: float) -> void:
+	var full := Rect2(Vector2.ZERO, Vector2(w, h))
+	# Base warm Roman sky & stone wash from existing arena layers.
+	var sky_tint := Color(0.88, 0.80, 0.70, 1.0)
+	var ground_col := Color(0.58, 0.46, 0.30, 1.0)
+	var wall_col := Color(0.42, 0.33, 0.24, 1.0)
+	var trim_col := Color(0.68, 0.55, 0.38, 1.0)
+	match scene_kind:
+		"entry":
+			sky_tint = Color(0.96, 0.88, 0.76, 1.0)
+			ground_col = Color(0.54, 0.44, 0.32, 1.0)
+			wall_col = Color(0.46, 0.36, 0.26, 1.0)
+		"ludus":
+			sky_tint = Color(0.92, 0.84, 0.70, 1.0)
+			ground_col = Color(0.66, 0.54, 0.36, 1.0)  # sunlit Capua training sand
+			wall_col = Color(0.48, 0.35, 0.24, 1.0)    # terracotta & tuff courtyard wall
+		"lanista":
+			sky_tint = Color(0.84, 0.76, 0.66, 1.0)
+			ground_col = Color(0.50, 0.41, 0.30, 1.0)  # paved peristyle yard
+			wall_col = Color(0.38, 0.28, 0.20, 1.0)    # timber colonnade & office
+		"curia":
+			sky_tint = Color(0.78, 0.72, 0.74, 1.0)
+			ground_col = Color(0.44, 0.38, 0.36, 1.0)  # veined marble floor
+			wall_col = Color(0.34, 0.24, 0.26, 1.0)    # crimson & marble Curia colonnade
+			trim_col = Color(0.82, 0.68, 0.38, 1.0)
+
+	draw_rect(full, Color(0.14, 0.10, 0.08, 1.0))
+	if _sky_tex != null:
+		draw_texture_rect(_sky_tex, Rect2(0, 0, w, h * 0.65), false, sky_tint)
+	if _upper_tex != null:
+		draw_texture_rect(_upper_tex, Rect2(0, 0, w, h * 0.72), false, sky_tint * Color(0.92, 0.88, 0.84, 0.85))
+	if scene_kind == "entry" and _stands_tex != null:
+		draw_texture_rect(_stands_tex, Rect2(0, h * 0.10, w, h * 0.68), false, Color(0.75, 0.68, 0.60, 0.55))
+
+	# Midground Roman wall / arcade across the courtyard.
+	var horizon := h * 0.50
+	draw_rect(Rect2(0, horizon - 110.0, w, 120.0), wall_col)
+	draw_rect(Rect2(0, horizon - 114.0, w, 10.0), trim_col)
+	# Repeating Roman arches along the back wall.
+	var arch_count := 7
+	var arch_step := w / float(arch_count)
+	for i in arch_count:
+		var ax := float(i) * arch_step + arch_step * 0.20
+		var aw := arch_step * 0.60
+		var ah := 82.0
+		var arch_dark := Color(0.12, 0.08, 0.06, 0.72) if scene_kind != "curia" else Color(0.22, 0.10, 0.12, 0.78)
+		draw_rect(Rect2(ax, horizon - ah + 14.0, aw, ah - 14.0), arch_dark)
+		draw_circle(Vector2(ax + aw * 0.5, horizon - ah + 16.0), aw * 0.5, arch_dark)
+		draw_rect(Rect2(ax - 6.0, horizon - ah - 6.0, aw + 12.0, 6.0), trim_col)
+
+	# Courtyard / Forum / Curia floor plane with perspective paving lines.
+	draw_rect(Rect2(0, horizon, w, h - horizon), ground_col)
+	draw_line(Vector2(0, horizon), Vector2(w, horizon), trim_col, 4.0)
+	for row in 4:
+		var py := horizon + 44.0 + float(row) * 68.0
+		draw_line(Vector2(0, py), Vector2(w, py), Color(0.22, 0.16, 0.12, 0.26), 2.0)
+	for col in 9:
+		var bx := float(col) * (w / 8.0)
+		var tx := w * 0.5 + (bx - w * 0.5) * 0.48
+		draw_line(Vector2(tx, horizon), Vector2(bx, h), Color(0.22, 0.16, 0.12, 0.22), 2.0)
+
+	# Soft vignette framing for crisp readability of Roman plaques on iPhone.
+	draw_rect(Rect2(0, 0, w, 46.0), Color(0.05, 0.03, 0.02, 0.35))
+	draw_rect(Rect2(0, h - 38.0, w, 38.0), Color(0.05, 0.03, 0.02, 0.38))
+
+
+func _draw_hotspot_motif(motif: String, r: Rect2, hovered: bool, accent: bool) -> void:
+	var cx := r.position.x + r.size.x * 0.5
+	var top := r.position.y - 8.0
+	var stone := Color(0.76, 0.66, 0.50, 0.92) if hovered else Color(0.62, 0.52, 0.38, 0.85)
+	var wood := Color(0.56, 0.36, 0.20, 0.95) if hovered else Color(0.42, 0.26, 0.14, 0.88)
+	var gold := Color(0.98, 0.84, 0.42, 0.96) if hovered or accent else Color(0.80, 0.66, 0.36, 0.85)
+	match motif:
+		"arch", "gate":
+			# Stone Roman archway / iron arena gate above the plaque.
+			draw_rect(Rect2(cx - 56, top - 44, 16, 44), stone)
+			draw_rect(Rect2(cx + 40, top - 44, 16, 44), stone)
+			draw_rect(Rect2(cx - 60, top - 52, 120, 12), stone)
+			draw_rect(Rect2(cx - 40, top - 40, 80, 40), Color(0.10, 0.06, 0.05, 0.82))
+			for bx in [-24, -8, 8, 24]:
+				draw_line(Vector2(cx + bx, top - 40), Vector2(cx + bx, top), Color(0.32, 0.28, 0.26, 0.9), 3.0)
+		"notice", "edictum":
+			# Red-ochre painted wall edictum / recruitment notice.
+			draw_rect(Rect2(cx - 44, top - 40, 88, 38), Color(0.92, 0.85, 0.68, 0.92))
+			draw_rect(Rect2(cx - 44, top - 40, 88, 38), Color(0.56, 0.18, 0.10, 0.95), false, 3.0)
+			draw_line(Vector2(cx - 32, top - 28), Vector2(cx + 32, top - 28), Color(0.58, 0.14, 0.08), 3.0)
+			draw_line(Vector2(cx - 26, top - 16), Vector2(cx + 26, top - 16), Color(0.42, 0.18, 0.12), 2.0)
+		"tablets", "munus":
+			# Roman wax-tablet archive / diptych.
+			draw_rect(Rect2(cx - 42, top - 36, 38, 34), wood)
+			draw_rect(Rect2(cx + 4, top - 36, 38, 34), wood)
+			draw_rect(Rect2(cx - 36, top - 30, 26, 22), Color(0.24, 0.18, 0.12, 0.95))
+			draw_rect(Rect2(cx + 10, top - 30, 26, 22), Color(0.24, 0.18, 0.12, 0.95))
+		"column", "milestone":
+			# Roman marble column / milestone marker.
+			draw_rect(Rect2(cx - 18, top - 44, 36, 44), stone)
+			draw_rect(Rect2(cx - 24, top - 50, 48, 8), gold)
+			draw_rect(Rect2(cx - 22, top - 6, 44, 6), stone)
+		"lyre":
+			# Roman bronze lyre.
+			draw_rect(Rect2(cx - 18, top - 16, 36, 14), gold)
+			draw_line(Vector2(cx - 14, top - 16), Vector2(cx - 18, top - 40), gold, 4.0)
+			draw_line(Vector2(cx + 14, top - 16), Vector2(cx + 18, top - 40), gold, 4.0)
+			draw_line(Vector2(cx - 20, top - 40), Vector2(cx + 20, top - 40), gold, 4.0)
+		"palus":
+			# Wooden palus training post planted in the sand.
+			draw_rect(Rect2(cx - 9, top - 48, 18, 48), wood)
+			draw_line(Vector2(cx - 28, top - 32), Vector2(cx + 28, top - 32), wood, 5.0)
+			draw_rect(Rect2(cx - 22, top - 6, 44, 6), Color(0.74, 0.62, 0.40, 0.9))
+		"armoury", "imperial_stand":
+			# Timber armour rack with helmet & shield silhouette.
+			draw_rect(Rect2(cx - 38, top - 42, 76, 8), wood)
+			draw_rect(Rect2(cx - 34, top - 42, 8, 42), wood)
+			draw_rect(Rect2(cx + 26, top - 42, 8, 42), wood)
+			draw_circle(Vector2(cx - 10, top - 22), 12, gold)
+			draw_rect(Rect2(cx + 6, top - 30, 16, 24), Color(0.66, 0.22, 0.16, 0.92))
+		"hospital":
+			# Infirmary arched doorway with mortar/bowl sign.
+			draw_rect(Rect2(cx - 28, top - 44, 56, 44), stone)
+			draw_rect(Rect2(cx - 16, top - 34, 32, 34), Color(0.18, 0.24, 0.18, 0.92))
+			draw_rect(Rect2(cx - 4, top - 26, 8, 18), Color(0.86, 0.92, 0.80, 0.92))
+			draw_rect(Rect2(cx - 9, top - 21, 18, 8), Color(0.86, 0.92, 0.80, 0.92))
+		"cella", "roster":
+			# Barracks door / yard roster banner.
+			draw_rect(Rect2(cx - 34, top - 42, 68, 42), stone)
+			draw_rect(Rect2(cx - 20, top - 34, 40, 34), wood)
+			draw_line(Vector2(cx, top - 34), Vector2(cx, top), Color(0.20, 0.12, 0.08), 3.0)
+		"desk", "treasury":
+			# Lanista's desk / bronze treasury chest.
+			draw_rect(Rect2(cx - 36, top - 32, 72, 32), wood)
+			draw_rect(Rect2(cx - 38, top - 34, 76, 8), gold)
+			draw_rect(Rect2(cx - 6, top - 22, 12, 10), gold)
+		"balcony":
+			# Senate balcony / pulvinar marble balustrade.
+			draw_rect(Rect2(cx - 46, top - 36, 92, 10), Color(0.66, 0.16, 0.18, 0.95))
+			draw_rect(Rect2(cx - 48, top - 26, 96, 26), stone)
+			for px in [-32, -16, 0, 16, 32]:
+				draw_rect(Rect2(cx + px - 3, top - 24, 6, 22), gold)
