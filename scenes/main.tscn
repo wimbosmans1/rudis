@@ -10,6 +10,7 @@
 [ext_resource type="Script" path="res://scripts/menu.gd" id="8_menu"]
 [ext_resource type="Script" path="res://scripts/sfx.gd" id="9_sfx"]
 [ext_resource type="Script" path="res://scripts/blood_fx.gd" id="10_blood"]
+[ext_resource type="Script" path="res://scripts/sand_fx.gd" id="11_sand"]
 
 [node name="Main" type="Node2D"]
 script = ExtResource("1_main")
@@ -19,6 +20,9 @@ script = ExtResource("2_arena")
 
 [node name="BloodFx" type="Node2D" parent="."]
 script = ExtResource("10_blood")
+
+[node name="SandFx" type="Node2D" parent="."]
+script = ExtResource("11_sand")
 
 [node name="PlayerController" type="Node" parent="."]
 script = ExtResource("3_player")

@@ -21,6 +21,11 @@ signal got_hit(result: String)
 ## A clean, unblocked weapon hit landed on this fighter (job 6, visual only).
 ## impact is in this fighter's parent space; away is the direction away from the attacker.
 signal clean_weapon_hit(impact: Vector2, away: float, damage: float, finishing: bool)
+## Job 25 (arena atmosphere, sound and sand only): a swing, thrust, net or
+## signature move that touched nobody, or that the opponent rolled away from.
+signal attack_missed
+## Job 25: the thrown net caught the opponent.
+signal net_landed
 
 ## The gladiator types in this prototype: the six well-attested foot fighters.
 enum GladiatorClass { MURMILLO, RETIARIUS, SECUTOR, THRAEX, HOPLOMACHUS, PROVOCATOR }
@@ -595,6 +600,9 @@ var block_height: AttackKind = AttackKind.HIGH
 var _state_time := 0.0
 var _current_attack: AttackKind = AttackKind.HIGH
 var _attack_has_hit := false
+## Job 25: true once this swing's miss has been announced (or it connected).
+var _miss_reported := false
+var _special_miss_reported := false
 var _dodge_direction := 1.0
 var _dodge_scale_now := 1.0         # dodge_scale captured when a roll starts
 var _hurt_duration := HURT_TIME
@@ -942,6 +950,7 @@ func try_attack(kind: AttackKind) -> bool:
 	_spend_stamina(cost)
 	_current_attack = kind
 	_attack_has_hit = false
+	_miss_reported = false
 	_enter_state(State.ATTACK)
 	attack_started.emit(kind)
 	return true
@@ -955,6 +964,7 @@ func try_signature() -> bool:
 	_spend_stamina(action_cost(SIGNATURE_COST))
 	_signature_cooldown = SIGNATURE_COOLDOWN
 	_special_connected = false
+	_special_miss_reported = false
 	_enter_state(State.SPECIAL)
 	attack_started.emit(_current_attack)
 	return true
@@ -972,6 +982,7 @@ func change_attack_to_signature() -> bool:
 	_spend_stamina(extra)
 	_signature_cooldown = SIGNATURE_COOLDOWN
 	_special_connected = false
+	_special_miss_reported = false
 	_enter_state(State.SPECIAL)
 	return true
 
@@ -1147,6 +1158,8 @@ func _update_signature(delta: float) -> void:
 				position.x += facing * CHARGE_SPEED * delta
 				if not _special_connected:
 					_try_charge_hit()
+			elif _state_time >= rush_end:
+				_report_special_miss_if_needed()
 			if _state_time >= rush_end + CHARGE_RECOVERY / skill:
 				_enter_state(State.IDLE)
 		Signature.NET:
@@ -1167,6 +1180,8 @@ func _update_signature(delta: float) -> void:
 				position.x += facing * BASH_SPEED * delta
 				if not _special_connected:
 					_try_bash_hit()
+			elif _state_time >= step_end:
+				_report_special_miss_if_needed()
 			if _state_time >= step_end + BASH_RECOVERY / skill:
 				_enter_state(State.IDLE)
 
@@ -1182,9 +1197,26 @@ func _update_strike_signature(windup: float, active: float, recovery: float,
 			var in_front := signf(opponent.position.x - position.x) == float(facing)
 			if in_front and distance_to_fighter(opponent) <= strike_reach:
 				_special_connected = true
-				opponent.receive_signature_strike(self, damage * damage_multiplier, is_around_shield, is_thrust)
+				if opponent.receive_signature_strike(self, damage * damage_multiplier, is_around_shield, is_thrust) == "dodged":
+					_report_special_dodge()
+
+	elif _state_time >= windup + active:
+		_report_special_miss_if_needed()
 	if _state_time >= windup + active + recovery / skill:
 		_enter_state(State.IDLE)
+
+
+func _report_special_dodge() -> void:
+	if not _special_miss_reported:
+		_special_miss_reported = true
+		attack_missed.emit()
+
+
+## Job 25: a signature rush or strike that touched nobody counts as a miss.
+func _report_special_miss_if_needed() -> void:
+	if not _special_connected and not _special_miss_reported:
+		_special_miss_reported = true
+		attack_missed.emit()
 
 
 ## Effective block strength for a given height, accounting for exhaustion and net tangle.
@@ -1237,7 +1269,8 @@ func _try_bash_hit() -> void:
 	var in_front := signf(opponent.position.x - position.x) == float(facing)
 	if in_front and distance_to_fighter(opponent) <= MIN_GAP + BASH_REACH + 6.0:
 		_special_connected = true
-		opponent.receive_bash(self, BASH_DAMAGE * damage_multiplier)
+		if opponent.receive_bash(self, BASH_DAMAGE * damage_multiplier) == "dodged":
+			_report_special_dodge()
 
 
 func receive_bash(attacker: Fighter, damage: float) -> String:
@@ -1275,7 +1308,8 @@ func _try_charge_hit() -> void:
 	var in_front := signf(opponent.position.x - position.x) == float(facing)
 	if in_front and distance_to_fighter(opponent) <= MIN_GAP + CHARGE_REACH + 6.0:
 		_special_connected = true
-		opponent.receive_charge(self, CHARGE_DAMAGE * damage_multiplier)
+		if opponent.receive_charge(self, CHARGE_DAMAGE * damage_multiplier) == "dodged":
+			_report_special_dodge()
 
 
 func receive_charge(attacker: Fighter, damage: float) -> String:
@@ -1377,6 +1411,7 @@ func _update_net(delta: float) -> void:
 		if gap <= 44.0 or (passed and gap <= 44.0 + step):
 			var net_result := opponent.receive_net(self, NET_DAMAGE * damage_multiplier)
 			if net_result == "tangled":
+				net_landed.emit()
 				_net_flying = false
 				_net_caught = true
 				_net_x = opponent.position.x
@@ -1386,7 +1421,11 @@ func _update_net(delta: float) -> void:
 				_start_net_retract(_net_x)
 				return
 			_net_missed = true
+			attack_missed.emit()
 	if _net_travelled >= NET_RANGE or _net_x < arena_left - 20.0 or _net_x > arena_right + 20.0:
+		if not _net_missed and not _net_caught:
+			_net_missed = true
+			attack_missed.emit()
 		_start_net_retract(_net_x)
 
 
@@ -1425,6 +1464,9 @@ func _update_attack(delta: float) -> void:
 		if not _attack_has_hit:
 			var slot_scale := attack_damage_scale(_current_attack)
 			_try_hit_opponent(data["damage"] * damage_multiplier * slot_scale)
+	elif _state_time >= active_end and not _attack_has_hit and not _miss_reported:
+		_miss_reported = true
+		attack_missed.emit()
 
 	if _state_time >= total:
 		_enter_state(State.IDLE)
@@ -1440,7 +1482,9 @@ func _try_hit_opponent(damage: float) -> void:
 		var penalize: bool = bool(spec.get("close_penalty", true))
 		if penalize and close_gap > 0.0 and distance_to_fighter(opponent) <= close_gap:
 			damage *= close_scale
-		opponent.receive_hit(self, damage, _current_attack)
+		if opponent.receive_hit(self, damage, _current_attack) == "dodged" and not _miss_reported:
+			_miss_reported = true
+			attack_missed.emit()
 
 
 func receive_hit(attacker: Fighter, damage: float, kind: AttackKind) -> String:
@@ -1894,12 +1938,43 @@ func _tint(color: Color) -> Color:
 	return c
 
 
+## Job 25: crisp pixel-art ground shadow (stepped oval made of 4 px rows)
+## that follows the fighter: it slides forward with a thrust lunge, spreads
+## out low and wide during a roll, and stretches along the body of a fallen
+## gladiator. Drawn in local space, so it mirrors with the facing.
 func _draw_shadow() -> void:
-	var points := PackedVector2Array()
-	for i in 16:
-		var angle := TAU * i / 16.0
-		points.append(Vector2(cos(angle) * 42.0, sin(angle) * 8.0))
-	draw_colored_polygon(points, Color(0, 0, 0, 0.25))
+	var half_w := 42.0
+	var half_h := 8.0
+	var centre := Vector2.ZERO
+	var alpha := 0.28
+	if state == State.DODGE:
+		half_w = 58.0
+		half_h = 6.0
+		alpha = 0.22
+	elif state == State.DEAD:
+		half_w = 84.0
+		half_h = 9.0
+		# The fallen sprite is turned a quarter turn; the body lies ahead.
+		centre.x = 26.0
+	elif state == State.HURT:
+		half_w = 46.0
+	else:
+		centre.x = _thrust_lunge_px() * 0.6
+		if state == State.ATTACK:
+			centre.x += 6.0
+		elif state == State.SPECIAL:
+			centre.x += 10.0
+	var pixel := 4.0
+	var rows := int(round(half_h * 2.0 / pixel))
+	var colour := Color(0.08, 0.05, 0.03, alpha)
+	for r in rows:
+		var y := -half_h + r * pixel
+		var mid := (y + pixel * 0.5) / half_h
+		var w := half_w * sqrt(maxf(0.0, 1.0 - mid * mid))
+		w = floorf(w / pixel) * pixel
+		if w <= 0.0:
+			continue
+		draw_rect(Rect2(centre.x - w, y, w * 2.0, pixel), colour)
 
 
 ## How far the body sits lower in the fighting stance (bent knees).

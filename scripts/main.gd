@@ -24,6 +24,8 @@ signal round_finished(player_won: bool)
 @onready var menu: CanvasLayer = $Menu
 @onready var blood_fx: BloodFx = $BloodFx
 @onready var sfx: Node = $Sfx
+@onready var arena: Arena = $Arena
+@onready var sand_fx: SandFx = $SandFx
 
 ## Colour around the arena on phones (behind the touch buttons).
 const STRIP_COLOR := Color(0.13, 0.09, 0.07)
@@ -48,6 +50,8 @@ func _ready() -> void:
 	hud.setup(player, opponent)
 	sfx.watch(player)
 	sfx.watch(opponent)
+	arena.setup([player, opponent])
+	sand_fx.setup([player, opponent])
 
 	legacy = LegacyState.load_or_default()
 
@@ -97,10 +101,13 @@ func start_round() -> void:
 	menu.hide_all()
 	round_active = true
 	_set_controls_enabled(true)
+	sfx.set_fight_active(true)
 
 
 ## Opens the Capua Ludus career screen (loads active save unless force_new).
 func start_career_mode(force_new: bool = false) -> void:
+	round_active = false
+	sfx.set_fight_active(false)
 	if not force_new and CareerState.has_saved_career():
 		if not career.load_from_disk():
 			_start_fresh_career()
@@ -145,6 +152,7 @@ func start_career_bout() -> void:
 	menu.hide_all()
 	round_active = true
 	_set_controls_enabled(true)
+	sfx.set_fight_active(true)
 
 
 ## Switches to the phone layout (buttons beside or below the arena).
@@ -253,6 +261,8 @@ func _on_career_promote() -> void:
 
 func _on_career_back_to_title() -> void:
 	in_career_mode = false
+	round_active = false
+	sfx.set_fight_active(false)
 	legacy.load_from_disk(career.legacy_path)
 	_apply_chosen_types()
 	_reset_fighters()
@@ -347,6 +357,7 @@ func _on_clean_weapon_hit(impact: Vector2, away: float, damage: float, finishing
 
 func _reset_fighters() -> void:
 	blood_fx.clear_all()
+	sand_fx.clear_all()
 	player.reset(PLAYER_START_X, 1)
 	opponent.reset(OPPONENT_START_X, -1)
 
@@ -362,6 +373,7 @@ func _on_fighter_died(fighter: Fighter) -> void:
 		return
 	round_active = false
 	_set_controls_enabled(false)
+	sfx.set_fight_active(false)
 	var player_won := fighter != player
 	# A short pause so you can see the final blow, then the result.
 	await get_tree().create_timer(RESULT_DELAY).timeout
