@@ -4,11 +4,6 @@
 Run it from the project folder:   python3 tools/make_arena_sfx.py
 
 Writes 16-bit mono WAV files (22050 Hz) into sounds/:
-  crowd_ambient.wav          - seamless loop of a warm amphitheatre crowd murmur
-  crowd_hit_1..3.wav         - excited cheer / roar on a clean hit (3 = heavy)
-  crowd_miss_1..2.wav        - collective "oooh" / disappointed groan on a miss
-  crowd_block_1..2.wav       - short appreciative "hah!" on a block / parry
-  crowd_ko.wav               - big sustained arena roar at the knock-out
   grunt_effort_1..6.wav      - gladiator effort grunts ("hugh", "hah", "grrh", "hup"...)
   grunt_pain_1..6.wav        - pain groans when hit ("ugh", "aargh", "khh", "ooh"...)
   grunt_ko.wav               - heavier, longer groan when a gladiator falls
@@ -16,6 +11,12 @@ Writes 16-bit mono WAV files (22050 Hz) into sounds/:
 Everything is pure maths (glottal pulses, formant resonators, filtered noise),
 made for this project, so it is free to use (CC0). The random seed is fixed,
 so running the script again gives exactly the same files.
+
+By default only the gladiator grunts are written. Since job 28 the crowd
+sounds (crowd_*.wav) are excerpts of real CC0 recordings, made by
+tools/make_crowd_from_recordings.py (sources in sounds/CREDITS.md).
+The old synthesized crowd can still be written with --synth-crowd, but
+that overwrites the recorded crowd sounds.
 """
 import math
 import os
@@ -392,11 +393,17 @@ def crowd_ko():
 
 
 if __name__ == "__main__":
+    import sys
+
     os.makedirs(OUT, exist_ok=True)
-    crowd_ambient()
-    crowd_hits()
-    crowd_misses()
-    crowd_blocks()
-    crowd_ko()
+    if "--synth-crowd" in sys.argv[1:]:
+        print("Writing the OLD synthesized crowd sounds (overwrites the job 28 recordings).")
+        crowd_ambient()
+        crowd_hits()
+        crowd_misses()
+        crowd_blocks()
+        crowd_ko()
+    else:
+        print("Crowd sounds left untouched (real CC0 recordings, see sounds/CREDITS.md).")
     effort_grunts()
     pain_groans()

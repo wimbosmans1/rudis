@@ -14,8 +14,10 @@ extends Node
 ##    cuts off that fighter's own effort grunt, the same sample never plays
 ##    twice in a row, and the two fighters have slightly different voices.
 ##
-## The sounds are made by tools/make_sounds.py and tools/make_arena_sfx.py
-## (pure maths, no recordings, free to use).
+## The swing, hit, clang and grunt sounds are made by tools/make_sounds.py
+## and tools/make_arena_sfx.py (pure maths, no recordings, free to use).
+## Since job 28 the crowd sounds are excerpts of real CC0 recordings
+## (tools/make_crowd_from_recordings.py, sources in sounds/CREDITS.md).
 ##
 ## Browsers (especially Safari on iPhone) only allow sound after the player
 ## has tapped or pressed a key. Godot switches the sound on at the first tap
