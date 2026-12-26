@@ -74,7 +74,78 @@ func _run() -> void:
 		menu.show_ludus(c)
 		await _wait(2)
 		_check(ludus.get_active_hub_kind() == "ludus", "%s uses Ludus Courtyard hub" % c.role_name())
-		_check_hotspots_clean(ludus.get_hub_scene(), 7, "%s Ludus Courtyard" % c.role_name())
+		var slave: bool = role == CareerState.Role.SLAVE
+		_check_hotspots_clean(ludus.get_hub_scene(), 3 if slave else 6, "%s Ludus Courtyard" % c.role_name())
+		var vis: Dictionary = ludus.get_hub_scene().get_visible_hotspot_rects()
+		var hidden_ids := ["milestone", "armoury", "hospital", "cella"] if slave else ["milestone"]
+		var shown_ids := ["palus", "edictum", "gate"] if slave else ["palus", "armoury", "hospital", "cella", "edictum", "gate"]
+		var hid_ok := true
+		for id in hidden_ids:
+			if vis.has(id):
+				hid_ok = false
+		var shown_ok := true
+		for id in shown_ids:
+			if not vis.has(id):
+				shown_ok = false
+		_check(hid_ok, "%s Ludus Courtyard hides %s" % [c.role_name(), ", ".join(hidden_ids)])
+		_check(shown_ok, "%s Ludus Courtyard shows %s" % [c.role_name(), ", ".join(shown_ids)])
+		if slave:
+			var gate: Button = ludus.get_hub_hotspot("gate")
+			_check(gate.text == "TRAINER'S ORDERS" and not gate.disabled,
+				"Slave arena gate reads 'TRAINER'S ORDERS' and is ready (%s)" % gate.text)
+			_check(ludus.get_hub_scene().get_hotspot_subtitle("gate").begins_with("March to"),
+				"Slave gate caption names the lanista-assigned venue (%s)" % ludus.get_hub_scene().get_hotspot_subtitle("gate"))
+			var sub := ludus.get_hub_scene().get_scene_subtitle()
+			_check(not sub.contains("Armoury") and not sub.contains("Infirmary") and not sub.contains("Cella") and not sub.contains("Milestone"),
+				"Slave courtyard caption does not advertise hidden hotspots (%s)" % sub)
+			ludus.get_hub_hotspot("edictum").pressed.emit()
+			await _wait(2)
+			_check(ludus.is_hub_panel_visible("edictum"), "Slave Wall Edictum opens the booked-bout poster")
+			var choice_visible := false
+			for cb in [ludus.get_contract_button(0), ludus.get_contract_button(1)]:
+				if cb != null and (cb as Button).is_visible_in_tree():
+					choice_visible = true
+			_check(not choice_visible, "Slave sees no contract choice on the booked-bout poster")
+			ludus.close_hub_panel()
+			_check(RomanUniverse.is_venue_active(c.current_arena_id, c.year),
+				"Slave bout 1 venue assigned by the lanista is active in %d (%s)" % [c.year, c.current_arena_id])
+
+	# Job 46: Slave automatic lanista care prevents HP / gear soft-locks across bouts.
+	var sc := CareerState.new()
+	sc.start_role(CareerState.Role.SLAVE, Fighter.GladiatorClass.MURMILLO, 111)
+	var venues := {}
+	var care_ok := true
+	var active_ok := true
+	for b in 4:
+		sc.record_bout_result(true, 22.0)
+		if not sc.active:
+			break
+		var raw_hp := sc.health
+		_main.career = sc
+		menu.show_ludus(sc)
+		await _wait(1)
+		if sc.health < 60.0 or sc.gear_condition < 99.9 or sc.health < raw_hp:
+			care_ok = false
+		if not RomanUniverse.is_venue_active(sc.current_arena_id, sc.year):
+			active_ok = false
+		venues[sc.current_arena_id] = true
+	_check(care_ok, "Slave lanista care restores HP (>= 60) and services issued gear (100%) after each bout")
+	_check(sc.last_log.contains("Your lanista had the medicus treat your wounds and serviced your issued gear."),
+		"Slave care logs the lanista's medicus and gear note")
+	_check(active_ok, "Every lanista-assigned Slave venue is active for its era")
+	_check(venues.size() >= 2, "The lanista sends the Slave to different venues across bouts (%s)" % str(venues.keys()))
+	var direct := CareerState.new()
+	direct.start_role(CareerState.Role.SLAVE, Fighter.GladiatorClass.MURMILLO, 112)
+	direct.record_bout_result(true, 40.0)
+	_check(is_equal_approx(direct.health, 40.0) and direct.gear_condition < 100.0,
+		"CareerState.record_bout_result itself still carries HP and wear (care happens on the ludus screen)")
+
+	# Free Gladiator keeps Equipment.
+	var fc := CareerState.new()
+	fc.start_role(CareerState.Role.FREE_GLADIATOR, Fighter.GladiatorClass.MURMILLO, 113)
+	_main.career = fc
+	menu.show_ludus(fc)
+	await _wait(2)
 
 	# Tap Armoury Rack -> opens Equipment; close back to scene.
 	ludus.get_hub_hotspot("armoury").pressed.emit()
@@ -89,11 +160,8 @@ func _run() -> void:
 	ludus.close_hub_panel()
 	_check(not ludus.is_hub_panel_visible(), "Closing Training panel returns cleanly to uncluttered scene")
 
-	# Tap Roman Milestone -> opens World overlay; close back to scene.
-	ludus.get_hub_hotspot("milestone").pressed.emit()
-	await _wait(2)
-	_check(ludus.is_world_visible(), "Ludus Roman Milestone hotspot opens World overlay")
-	ludus.close_world()
+	# Free Gladiator has no World hotspot (Job 46).
+	_check(not ludus.get_hub_scene().get_visible_hotspot_rects().has("milestone"), "Free Gladiator Ludus Courtyard hides World")
 
 	# 3. Hub 2 — Lanista's Yard
 	var lan := CareerState.new()
@@ -103,6 +171,11 @@ func _run() -> void:
 	await _wait(2)
 	_check(ludus.get_active_hub_kind() == "lanista", "Lanista uses Lanista's Yard hub")
 	_check_hotspots_clean(ludus.get_hub_scene(), 6, "Lanista's Yard")
+	_check(ludus.get_hub_scene().get_visible_hotspot_rects().has("milestone"), "Lanista's Yard still shows World")
+	ludus.get_hub_hotspot("milestone").pressed.emit()
+	await _wait(2)
+	_check(ludus.is_world_visible(), "Lanista Roman Milestone hotspot opens World overlay")
+	ludus.close_world()
 	ludus.get_hub_hotspot("desk").pressed.emit()
 	await _wait(2)
 	_check(ludus.is_ledger_visible(), "Lanista's Desk hotspot opens Ledger overlay")
@@ -117,6 +190,7 @@ func _run() -> void:
 		await _wait(2)
 		_check(ludus.get_active_hub_kind() == "curia", "%s uses Curia & Pulvinar hub" % pol.role_name())
 		var want_n := 6 if role == CareerState.Role.EMPEROR else 5
+		_check(ludus.get_hub_scene().get_visible_hotspot_rects().has("milestone"), "%s Curia still shows World" % pol.role_name())
 		_check_hotspots_clean(ludus.get_hub_scene(), want_n, "%s Curia & Pulvinar" % pol.role_name())
 		if role == CareerState.Role.EMPEROR:
 			var before_emp: bool = pol.emperor_steps_in

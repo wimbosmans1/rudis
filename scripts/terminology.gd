@@ -14,6 +14,8 @@ extends RefCounted
 
 ## Latin phrase -> plain English. Longer phrases are replaced first.
 const PHRASES: Array = [
+	["IUSSU LANISTAE", "LANISTA'S ORDERS"],
+	["Iussu Lanistae", "Lanista's Orders"],
 	["PULVINAR · EDITOR", "IMPERIAL BOX · SPONSOR"],
 	["Pulvinar · Editor", "Imperial Box · Sponsor"],
 	["EDICTUM MUNERIS", "ARENA FIGHT POSTER"],

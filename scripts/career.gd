@@ -122,6 +122,9 @@ const UPGRADE_COSTS := {
 }
 
 const REPAIR_COST := 5               ## ASSUMED: denarii to repair gear back to 100%.
+## Job 46 ASSUMED: lanista-paid Slave care between bouts, by ludus rank (Tiro..Primus Palus).
+const SLAVE_CARE_HP_BY_RANK: Array[float] = [60.0, 75.0, 90.0, 100.0]
+const SLAVE_CARE_GEAR_CONDITION := 100.0  ## ASSUMED: issued gear is serviced back to full.
 const WEAR_THRESHOLD := 70.0         ## ASSUMED: below 70% condition, gear weakens.
 const BOUT_WEAR_MIN := 15.0          ## ASSUMED: minimum condition lost per bout.
 const BOUT_WEAR_MAX := 25.0          ## ASSUMED: maximum condition lost per bout.
@@ -576,6 +579,8 @@ func start_role(new_role: int, kind: int, rng_seed: int = 0, era_id: String = ""
 		quarter = int(era["quarter"])
 		starting_era_id = era_id
 		current_arena_id = str(era["arena_id"])
+	if role == Role.SLAVE:
+		assign_slave_bout_by_lanista()  # Job 46: era year decides which munera are active.
 	world_state = RomanUniverse.create_initial_world(year, quarter, _rng)
 	_record_initial_historical_events()
 
@@ -721,6 +726,61 @@ func schedule_next_bout() -> void:
 	else:
 		opponent_kind = int(allowed[_rng.randi_range(0, allowed.size() - 1)])
 	opponent_rank = str(current_bout_spec()["rank"])
+	if role == Role.SLAVE:
+		assign_slave_bout_by_lanista()
+
+
+## Job 46: A Slave never picks a venue or a contract. The lanista books the bout
+## and sends the Slave to whichever active regional munus he thinks fits: smaller
+## provincial arenas for a tiro, bigger famous arenas as the Slave's rank and bout
+## number rise. Deterministic (no RNG consumed), so older bout sequences stay the same.
+func assign_slave_bout_by_lanista() -> void:
+	if role != Role.SLAVE:
+		return
+	var candidates: Array[Dictionary] = []
+	for m in active_regional_munera():
+		candidates.append(m)
+	if candidates.is_empty():
+		for id in HistoricalData.AMPHITHEATRE_ORDER:
+			if RomanUniverse.is_venue_active(str(id), year):
+				candidates.append({"arena_id": str(id), "capacity_num": int(HistoricalData.get_amphitheatre(str(id)).get("capacity_num", 10000))})
+	if candidates.is_empty():
+		return
+	candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var ca := int(a.get("capacity_num", 0))
+		var cb := int(b.get("capacity_num", 0))
+		if ca == cb:
+			return str(a["arena_id"]) < str(b["arena_id"])
+		return ca < cb)
+	var n := candidates.size()
+	# Progress 0..1 across the 6 Slave bouts, nudged up by ludus rank.
+	var progress := clampf(float(bout_number - 1) / float(maxi(1, TOTAL_BOUTS - 1)), 0.0, 1.0)
+	progress = clampf(progress + 0.08 * float(ludus_rank()), 0.0, 1.0)
+	var centre := int(round(progress * float(n - 1)))
+	var span := maxi(1, n / 6)  # lanista's choice within a band around that level
+	var lo := clampi(centre - span, 0, n - 1)
+	var hi := clampi(centre + span, 0, n - 1)
+	var pick := lo + posmod(bout_number * 7 + quarter * 3 + year, hi - lo + 1)
+	current_arena_id = str(candidates[pick]["arena_id"])
+
+
+## Job 46: Without Infirmary / Equipment buttons, the lanista looks after a Slave
+## between bouts: the medicus treats wounds (better care for a more valuable,
+## higher-ranked fighter) and the issued gear is serviced. Idempotent.
+func apply_slave_lanista_care() -> bool:
+	if role != Role.SLAVE or not active:
+		return false
+	var changed := false
+	var target := SLAVE_CARE_HP_BY_RANK[clampi(ludus_rank(), 0, SLAVE_CARE_HP_BY_RANK.size() - 1)]
+	if health < target:
+		health = target
+		changed = true
+	if gear_condition < SLAVE_CARE_GEAR_CONDITION:
+		gear_condition = SLAVE_CARE_GEAR_CONDITION
+		changed = true
+	if changed:
+		last_log = (last_log + " " if not last_log.is_empty() else "") + "Your lanista had the medicus treat your wounds and serviced your issued gear."
+	return changed
 
 
 ## Sprint 2: Generates 3 real auctoramentum contract offers (fixed bout count,

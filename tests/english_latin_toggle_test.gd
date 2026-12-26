@@ -79,7 +79,8 @@ func _run() -> void:
 
 	# 3. Hubs: default English captions, toggle to Latin and back.
 	var roles := [
-		[CareerState.Role.SLAVE, "ludus", "cella", "Gladiator Quarters", "Cella Barracks"],
+		[CareerState.Role.SLAVE, "ludus", "palus", "Wooden Training Post", "Palus Post"],
+		[CareerState.Role.FREE_GLADIATOR, "ludus", "cella", "Gladiator Quarters", "Cella Barracks"],
 		[CareerState.Role.LANISTA, "lanista", "desk", "Ledger", "Ledger"],
 		[CareerState.Role.EDITOR, "curia", "munus", "Senate House", "Curia"],
 	]
@@ -180,5 +181,38 @@ func _run() -> void:
 	_check(cfg.load(SETTINGS) == OK and cfg.has_section_key("rudis", "use_latin_terms"), "settings.cfg stores use_latin_terms")
 
 	_delete_settings()
+	# Job 46: Slave vs Free Gladiator hub wording in both modes.
+	var sc := CareerState.new()
+	sc.start_role(CareerState.Role.SLAVE, Fighter.GladiatorClass.MURMILLO, 606)
+	_main.career = sc
+	menu.show_ludus(sc)
+	await _wait(3)
+	var sh: SceneHotspotView = ludus.get_hub_scene()
+	var sg: Button = ludus.get_hub_hotspot("gate")
+	_check(sg.text == "TRAINER'S ORDERS", "Slave gate reads 'TRAINER'S ORDERS' in English (%s)" % sg.text)
+	_check(sh.get_scene_subtitle().contains("lanista's orders") or sh.get_scene_subtitle().contains("trainer's orders"),
+		"Slave courtyard caption mentions the orders in English (%s)" % sh.get_scene_subtitle())
+	var fc := CareerState.new()
+	fc.start_role(CareerState.Role.FREE_GLADIATOR, Fighter.GladiatorClass.MURMILLO, 607)
+	_main.career = fc
+	menu.show_ludus(fc)
+	await _wait(3)
+	_check(ludus.get_hub_hotspot("gate").text.begins_with("ENTER ARENA"), "Free Gladiator gate reads 'ENTER ARENA' (%s)" % ludus.get_hub_hotspot("gate").text)
+	_check(ludus.get_hub_hotspot("armoury").text == "Equipment" and ludus.get_hub_hotspot("hospital").text == "Infirmary",
+		"Free Gladiator shows Equipment and Infirmary in English")
+	Terminology.set_use_latin(true)
+	await _wait(3)
+	_main.career = sc
+	menu.show_ludus(sc)
+	await _wait(3)
+	_check(sg.text == "IUSSU LANISTAE", "Slave gate reads 'IUSSU LANISTAE' in Latin (%s)" % sg.text)
+	_check(sh.get_scene_subtitle().contains("lanista"), "Slave courtyard caption mentions the lanista in Latin (%s)" % sh.get_scene_subtitle())
+	_main.career = fc
+	menu.show_ludus(fc)
+	await _wait(3)
+	_check(ludus.get_hub_hotspot("cella").text == "Cella Barracks", "Free Gladiator quarters read 'Cella Barracks' in Latin (%s)" % ludus.get_hub_hotspot("cella").text)
+	Terminology.set_use_latin(false)
+	await _wait(2)
+
 	print("ENGLISH LATIN TOGGLE TEST SUMMARY: %d passed, %d failed" % [_passes, _failures])
 	quit(0 if _failures == 0 else 1)

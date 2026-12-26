@@ -157,6 +157,9 @@ func _ready() -> void:
 
 func show_ludus(career: CareerState) -> void:
 	visible = true
+	# Job 46: the lanista's medicus and armourer look after a Slave between bouts.
+	if career != null and career.apply_slave_lanista_care():
+		career.save_to_disk()
 	_status_bar.visible = true
 	_ludus_view.visible = true
 	_result_view.visible = false
@@ -963,7 +966,8 @@ func refresh(career: CareerState) -> void:
 		_enter_arena_button.text = "ASSEMBLE MUNUS CARD (CURIA)"
 		_enter_arena_button.disabled = true
 	elif career.can_enter_arena():
-		_enter_arena_button.text = "ENTER ARENA (Q+1)"
+		# Job 46: a Slave marches wherever the lanista sends him.
+		_enter_arena_button.text = "IUSSU LANISTAE" if career.role == CareerState.Role.SLAVE else "ENTER ARENA (Q+1)"
 		_enter_arena_button.disabled = false
 	else:
 		_enter_arena_button.text = "RECRUIT A FIGHTER FIRST"
@@ -1481,33 +1485,49 @@ func _refresh_hub_scene(career: CareerState) -> void:
 		_hub_scene.update_hotspot("gate", Rect2(894, 336, 290, 86),
 			"Iron Arena Gate · Fight!", "gate", true)
 	else:
-		# Hub 1 — Ludus Courtyard (Slave & Free Gladiator)
-		_hub_scene.set_scene(
-			"ludus",
-			"res://assets/art/scenes/ludus_courtyard.png",
-			"LUDUS COURTYARD",
-			"Tap a place in the courtyard: Palus, Armoury, Infirmary, Cella, Edictum, Milestone, or Gate"
-		)
-		_palus_hotspot_button.text = "Palus Post"
-		_hub_scene.update_hotspot("palus", Rect2(44, 108, 250, 74),
-			"Training (%d/%d Left)" % [career.actions_left, CareerState.ACTIONS_PER_WEEK], "palus", true)
-		_gear_button.text = "Equipment"
-		_hub_scene.update_hotspot("armoury", Rect2(44, 256, 250, 74),
-			"Armoury Rack · %d%% Cond." % int(round(career.gear_condition)), "armoury", true)
-		_hospital_hotspot_button.text = "Infirmary"
-		_hub_scene.update_hotspot("hospital", Rect2(44, 404, 250, 74),
-			"Hospital Door · HP %d/100" % int(round(career.health)), "hospital", true)
-		_cella_hotspot_button.text = "Cella Barracks"
-		var cella_sub := "Contracts & Fighter Stats" if career.role == CareerState.Role.FREE_GLADIATOR else "Fighter Stats & Gear Care"
-		_hub_scene.update_hotspot("cella", Rect2(465, 118, 310, 76), cella_sub, "cella", true)
-		_edictum_hotspot_button.text = "Wall Edictum"
-		_hub_scene.update_hotspot("edictum", Rect2(465, 310, 310, 76),
-			"Next Bout, Cena & Betting", "edictum", true)
-		_world_button.text = "World"
-		_hub_scene.update_hotspot("milestone", Rect2(910, 140, 286, 74),
-			"Roman Milestone · Calendar & Atlas", "milestone", true)
-		_hub_scene.update_hotspot("gate", Rect2(910, 360, 286, 84),
-			"Iron Arena Gate · Fight!", "gate", true)
+		# Hub 1 — Ludus Courtyard (Slave & Free Gladiator), split by role in Job 46.
+		var is_slave := career.role == CareerState.Role.SLAVE
+		if is_slave:
+			# Slave: the lanista runs gear, healing, quarters and venues.
+			_hub_scene.set_scene(
+				"ludus",
+				"res://assets/art/scenes/ludus_courtyard.png",
+				"LUDUS COURTYARD",
+				"Tap a place: Palus Post to train, Wall Edictum to read your booked bout, or the Gate on your lanista's orders"
+			)
+			_palus_hotspot_button.text = "Palus Post"
+			_hub_scene.update_hotspot("palus", Rect2(90, 236, 320, 88),
+				"Training (%d/%d Left)" % [career.actions_left, CareerState.ACTIONS_PER_WEEK], "palus", true)
+			_edictum_hotspot_button.text = "Wall Edictum"
+			_hub_scene.update_hotspot("edictum", Rect2(480, 236, 320, 88),
+				"Lanista's Booked Bout · Read Only", "edictum", true)
+			_hub_scene.update_hotspot("gate", Rect2(870, 236, 320, 88),
+				"March to %s" % str(career.current_arena_data().get("name", "the arena")), "gate", true)
+		else:
+			# Free Gladiator: Equipment, Infirmary and Quarters unlocked; World stays with the lanista.
+			_hub_scene.set_scene(
+				"ludus",
+				"res://assets/art/scenes/ludus_courtyard.png",
+				"LUDUS COURTYARD",
+				"Tap a place in the courtyard: Palus, Armoury, Infirmary, Cella, Edictum, or Gate"
+			)
+			_palus_hotspot_button.text = "Palus Post"
+			_hub_scene.update_hotspot("palus", Rect2(70, 108, 290, 76),
+				"Training (%d/%d Left)" % [career.actions_left, CareerState.ACTIONS_PER_WEEK], "palus", true)
+			_gear_button.text = "Equipment"
+			_hub_scene.update_hotspot("armoury", Rect2(70, 246, 290, 76),
+				"Armoury Rack · %d%% Cond." % int(round(career.gear_condition)), "armoury", true)
+			_hospital_hotspot_button.text = "Infirmary"
+			_hub_scene.update_hotspot("hospital", Rect2(70, 384, 290, 76),
+				"Hospital Door · HP %d/100" % int(round(career.health)), "hospital", true)
+			_cella_hotspot_button.text = "Cella Barracks"
+			_hub_scene.update_hotspot("cella", Rect2(490, 150, 310, 78),
+				"Contracts & Fighter Stats", "cella", true)
+			_edictum_hotspot_button.text = "Wall Edictum"
+			_hub_scene.update_hotspot("edictum", Rect2(490, 330, 310, 78),
+				"Next Bout, Cena & Betting", "edictum", true)
+			_hub_scene.update_hotspot("gate", Rect2(910, 240, 300, 88),
+				"Iron Arena Gate · Fight!", "gate", true)
 
 func _build_result_view() -> Control:
 	var center := CenterContainer.new()
