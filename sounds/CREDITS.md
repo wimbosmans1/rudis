@@ -30,3 +30,13 @@ tools/make_crowd_from_recordings.py.
 swing.wav, hit.wav, clang.wav and the gladiator grunts (grunt_*.wav) are
 synthesized for this project by tools/make_sounds.py and
 tools/make_arena_sfx.py.
+
+## Music (job 27)
+
+roman_theme.ogg is an original Roman arena march composed and synthesized
+for this project by tools/make_roman_music.py. No recordings, samples or
+SoundFonts are used. It is in E Phrygian, 100 BPM, 24 bars (57.6 s), and
+loops seamlessly. Instruments: brass/horn melody (formant-filtered saw and
+pulse), Karplus-Strong plucked lyre arpeggios, frame drums, timpani and low
+bowed strings. It is encoded as 32 kHz stereo Ogg Vorbis (about 600 KB) with
+a warm EQ for phone speakers.

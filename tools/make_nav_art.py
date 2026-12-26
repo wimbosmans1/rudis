@@ -7,6 +7,8 @@ Generates the retro Roman pixel-art navigation UI for Rudis (Job 24):
   assets/art/ui/icon_load_career.png Roman wax tablet / scroll
   assets/art/ui/icon_save.png        stylus and wax seal on a tablet
   assets/art/ui/icon_back.png        bronze Roman left arrow
+  assets/art/ui/icon_options.png     bronze Roman lyre (Job 27 Options)
+  assets/art/ui/icon_options.png     bronze Roman lyre (Job 27 Options)
   assets/art/ui/panel_frame.png      9-slice travertine + bronze panel frame
   assets/art/ui/button_normal.png    9-slice dark-wood / bronze button
   assets/art/ui/button_hover.png
@@ -372,6 +374,39 @@ def icon_back():
     cv.save("icon_back.png")
 
 
+def icon_options():
+    """Bronze lyre (kithara): two curved arms, a crossbar and five strings."""
+    cv = Canvas(32, 32)
+    # sound box at the bottom
+    cv.rect(10, 23, 21, 28, BRONZE_MID)
+    cv.rect(11, 23, 20, 26, BRONZE)
+    cv.hline(11, 20, 23, BRONZE_HI)
+    cv.hline(10, 21, 28, BRONZE_DK)
+    # curved arms rising from the box and curling outward
+    left = [(10, 22), (8, 20), (7, 18), (6, 15), (6, 12), (7, 9), (8, 7), (9, 5), (8, 3)]
+    for x, y in left:
+        cv.rect(x, y, x + 1, y + 1, BRONZE)
+        cv.p(x, y, BRONZE_HI)
+        cv.p(x + 1, y + 1, BRONZE_MID)
+    for x, y in left:
+        mx = 31 - (x + 1)
+        cv.rect(mx, y, mx + 1, y + 1, BRONZE)
+        cv.p(mx + 1, y, BRONZE_HI)
+        cv.p(mx, y + 1, BRONZE_MID)
+    # crossbar (yoke)
+    cv.rect(7, 6, 24, 8, BRONZE)
+    cv.hline(7, 24, 6, BRONZE_HI)
+    cv.hline(7, 24, 8, BRONZE_DK)
+    cv.p(6, 7, BRONZE_MID)
+    cv.p(25, 7, BRONZE_MID)
+    # strings
+    for x in (11, 13, 15, 17, 19):
+        cv.vline(x, 9, 23, PARCH)
+        cv.p(x, 9, PARCH_SH)
+    outline(cv)
+    cv.save("icon_options.png")
+
+
 def nine_slice_frame(name, face, face_hi, face_lo, rim, rim_hi, rim_lo, size=48, inner=10):
     cv = Canvas(size, size)
     s = size - 1
@@ -433,6 +468,7 @@ if __name__ == "__main__":
     icon_load_career()
     icon_save()
     icon_back()
+    icon_options()
     panel_frame()
     nine_slice_frame("button_normal.png", DARKWOOD, DARKWOOD_HI, DARKWOOD_DK, BRONZE, BRONZE_HI, BRONZE_DK, 32, 8)
     nine_slice_frame("button_hover.png", (84, 54, 32, 255), (116, 80, 46, 255), DARKWOOD, BRONZE_HI, (255, 232, 160, 255), BRONZE_MID, 32, 8)

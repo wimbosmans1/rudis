@@ -11,6 +11,7 @@
 [ext_resource type="Script" path="res://scripts/sfx.gd" id="9_sfx"]
 [ext_resource type="Script" path="res://scripts/blood_fx.gd" id="10_blood"]
 [ext_resource type="Script" path="res://scripts/sand_fx.gd" id="11_sand"]
+[ext_resource type="Script" path="res://scripts/music.gd" id="12_music"]
 
 [node name="Main" type="Node2D"]
 script = ExtResource("1_main")
@@ -64,3 +65,6 @@ script = ExtResource("8_menu")
 
 [node name="Sfx" type="Node" parent="."]
 script = ExtResource("9_sfx")
+
+[node name="Music" type="Node" parent="."]
+script = ExtResource("12_music")

@@ -29,7 +29,7 @@ signal slot_delete_requested(slot_index: int)
 signal save_career_requested
 signal slots_back_to_ludus_pressed
 
-enum Page { MAIN, FREE_PLAY, NEW_CAREER, LOAD_SLOTS, SAVE_SLOTS }
+enum Page { MAIN, FREE_PLAY, NEW_CAREER, LOAD_SLOTS, SAVE_SLOTS, OPTIONS }
 
 var _title_screen: Control
 var _result_screen: Control
@@ -62,6 +62,17 @@ var _new_career_back_button: Button
 var _career_type_buttons: Array[Button] = []
 var _page: int = Page.MAIN
 
+# Job 27: Options screen (Music, Sound Effects, Violence / Gore).
+var _options_screen: Control
+var _options_button: Button
+var _options_back_button: Button
+var _music_buttons := {}
+var _sfx_buttons := {}
+var _music_on := true
+var _sfx_on := true
+signal music_toggled(enabled: bool)
+signal sfx_toggled(enabled: bool)
+
 
 func _ready() -> void:
 	layer = 10
@@ -87,13 +98,19 @@ func _ready() -> void:
 	_slots_screen.slot_save_requested.connect(func(i: int) -> void: slot_save_requested.emit(i))
 	_slots_screen.slot_delete_requested.connect(func(i: int) -> void: slot_delete_requested.emit(i))
 	_slots_screen.back_pressed.connect(_on_slots_back)
+	_options_screen = _build_options_screen()
+	var settings := get_node_or_null("/root/Settings")
+	if settings != null:
+		_music_on = settings.music_enabled
+		_sfx_on = settings.sfx_enabled
+	_refresh_toggle_buttons()
 	texture_filter_nearest()
 	show_title()
 
 
 func texture_filter_nearest() -> void:
 	# Pixel-art UI must stay crisp (no blurry linear upscaling).
-	for screen in [_title_screen, _free_play_screen, _new_career_screen, _result_screen, _slots_screen]:
+	for screen in [_title_screen, _free_play_screen, _new_career_screen, _result_screen, _slots_screen, _options_screen]:
 		if screen is CanvasItem:
 			(screen as CanvasItem).texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 
@@ -103,6 +120,8 @@ func _hide_pages() -> void:
 	_free_play_screen.visible = false
 	_new_career_screen.visible = false
 	_slots_screen.close()
+	if _options_screen != null:
+		_options_screen.visible = false
 
 
 ## Main Menu (the 3-option hub).
@@ -148,6 +167,48 @@ func show_save_slots(career: CareerState) -> void:
 	_ludus_screen.hide_screen()
 	_slots_screen.open(SaveSlotsScreen.Mode.SAVE, career)
 	_page = Page.SAVE_SLOTS
+
+
+func show_options() -> void:
+	_hide_pages()
+	_result_screen.visible = false
+	_ludus_screen.hide_screen()
+	_options_screen.visible = true
+	_page = Page.OPTIONS
+	_refresh_toggle_buttons()
+	_refresh_violence_buttons()
+	_options_back_button.grab_focus()
+
+
+func is_options_visible() -> bool:
+	return _options_screen != null and _options_screen.visible
+
+
+func get_options_screen() -> Control:
+	return _options_screen
+
+
+func get_options_button() -> Button:
+	return _options_button
+
+
+func get_options_back_button() -> Button:
+	return _options_back_button
+
+
+func get_music_button(on: bool) -> Button:
+	return _music_buttons.get(on)
+
+
+func get_sfx_button(on: bool) -> Button:
+	return _sfx_buttons.get(on)
+
+
+func get_violence_button(level: int) -> Button:
+	for button in _violence_buttons:
+		if int(button.get_meta("violence")) == level:
+			return button
+	return null
 
 
 func _on_save_career_pressed() -> void:
@@ -404,8 +465,8 @@ func _make_violence_row() -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 8)
-	var label := _make_label("Violence", 22, Color.WHITE)
-	label.custom_minimum_size = Vector2(120, 0)
+	var label := _make_label("Violence / Gore", 24, Color.WHITE)
+	label.custom_minimum_size = Vector2(200, 0)
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	row.add_child(label)
 	for level in [BloodFx.Level.FAMILY_FRIENDLY, BloodFx.Level.LIGHT, BloodFx.Level.REALISTIC]:
@@ -505,10 +566,10 @@ func _build_title_screen() -> Control:
 	var column := _make_column(screen)
 	column.add_theme_constant_override("separation", 10)
 
-	var banner := UiArt.make_icon(UiArt.BANNER, Vector2(448, 160))
+	var banner := UiArt.make_icon(UiArt.BANNER, Vector2(336, 120))
 	banner.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	column.add_child(banner)
-	column.add_child(_make_label("RUDIS", 84, Color(0.95, 0.8, 0.4)))
+	column.add_child(_make_label("RUDIS", 72, Color(0.95, 0.8, 0.4)))
 	column.add_child(_make_label("From Slave to Legend", 24, Color.WHITE))
 	_legacy_label = _make_label("", 18, Color(0.98, 0.86, 0.48))
 	_legacy_label.visible = false
@@ -529,6 +590,10 @@ func _build_title_screen() -> Control:
 	_load_career_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_load_career_button.pressed.connect(show_load_slots)
 	column.add_child(_load_career_button)
+	_options_button = UiArt.make_button("Options", Vector2(520, 64), 28, UiArt.ICON_OPTIONS)
+	_options_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_options_button.pressed.connect(show_options)
+	column.add_child(_options_button)
 	_start_button = _free_play_button
 	return screen
 
@@ -552,7 +617,6 @@ func _build_free_play_screen() -> Control:
 	column.add_child(_make_label("FREE PLAY", 52, Color(0.95, 0.8, 0.4)))
 	column.add_child(_make_type_row("You", "player"))
 	column.add_child(_make_type_row("Opponent", "opponent"))
-	column.add_child(_make_violence_row())
 	var cta := HBoxContainer.new()
 	cta.alignment = BoxContainer.ALIGNMENT_CENTER
 	cta.add_theme_constant_override("separation", 24)
@@ -576,7 +640,6 @@ func _build_new_career_screen() -> Control:
 	column.add_child(_make_label("Capua, 73 BC", 22, Color.WHITE))
 	column.add_child(_make_role_row())
 	column.add_child(_make_career_type_row())
-	column.add_child(_make_violence_row())
 	var cta := HBoxContainer.new()
 	cta.alignment = BoxContainer.ALIGNMENT_CENTER
 	cta.add_theme_constant_override("separation", 24)
@@ -587,6 +650,76 @@ func _build_new_career_screen() -> Control:
 	_start_career_button = UiArt.make_button("Start Career", Vector2(340, 76), 32, UiArt.ICON_NEW_CAREER, true)
 	_start_career_button.pressed.connect(func() -> void: career_pressed.emit())
 	cta.add_child(_start_career_button)
+	screen.visible = false
+	return screen
+
+
+func _make_toggle_row(caption: String, store: Dictionary, is_music: bool) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 10)
+	var label := _make_label(caption, 26, Color.WHITE)
+	label.custom_minimum_size = Vector2(230, 0)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(label)
+	for on in [true, false]:
+		var button := UiArt.make_button("On" if on else "Off", Vector2(170, 68), 28)
+		button.set_meta("on", on)
+		button.pressed.connect(_on_toggle_button.bind(is_music, on))
+		store[on] = button
+		row.add_child(button)
+	return row
+
+
+func _on_toggle_button(is_music: bool, on: bool) -> void:
+	var settings := get_node_or_null("/root/Settings")
+	if is_music:
+		_music_on = on
+		if settings != null:
+			settings.set_music_enabled(on)
+		music_toggled.emit(on)
+	else:
+		_sfx_on = on
+		if settings != null:
+			settings.set_sfx_enabled(on)
+		sfx_toggled.emit(on)
+	_refresh_toggle_buttons()
+
+
+func _refresh_toggle_buttons() -> void:
+	for is_music in [true, false]:
+		var store: Dictionary = _music_buttons if is_music else _sfx_buttons
+		var state: bool = _music_on if is_music else _sfx_on
+		for on in store:
+			var button: Button = store[on]
+			button.modulate = Color(1.0, 0.86, 0.4) if bool(on) == state else Color(0.72, 0.72, 0.76)
+
+
+func get_music_choice() -> bool:
+	return _music_on
+
+
+func get_sfx_choice() -> bool:
+	return _sfx_on
+
+
+func _build_options_screen() -> Control:
+	var screen := _make_screen()
+	var column := _panel_column(screen)
+	column.add_theme_constant_override("separation", 18)
+	column.add_child(_make_label("OPTIONS", 56, Color(0.95, 0.8, 0.4)))
+	column.add_child(_make_toggle_row("Music", _music_buttons, true))
+	column.add_child(_make_toggle_row("Sound Effects", _sfx_buttons, false))
+	var violence := _make_violence_row()
+	for b in violence.get_children():
+		if b is Button:
+			(b as Button).custom_minimum_size = Vector2(190, 68)
+	column.add_child(violence)
+	_options_back_button = UiArt.make_button("Back", Vector2(240, 76), 28, UiArt.ICON_BACK)
+	_options_back_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_options_back_button.pressed.connect(show_title)
+	column.add_child(_options_back_button)
 	screen.visible = false
 	return screen
 
@@ -630,7 +763,6 @@ func _build_result_screen() -> Control:
 	column.add_child(_result_label)
 	column.add_child(_make_type_row("You", "player"))
 	column.add_child(_make_type_row("Opponent", "opponent"))
-	column.add_child(_make_violence_row())
 	_restart_button = _make_button("Restart")
 	_restart_button.pressed.connect(func() -> void: restart_pressed.emit())
 	column.add_child(_restart_button)

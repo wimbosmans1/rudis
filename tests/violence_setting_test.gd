@@ -32,8 +32,9 @@ func _wait(frames: int) -> void:
 		await physics_frame
 
 
-func _button(level: int, on_result: bool) -> Button:
-	var screen: Control = _main.menu._result_screen if on_result else _main.menu._free_play_screen
+func _button(level: int, _on_result: bool = false) -> Button:
+	# Job 27: the Violence / Gore choice lives on the Options screen.
+	var screen: Control = _main.menu.get_options_screen()
 	for button in _main.menu._violence_buttons:
 		if int(button.get_meta("violence")) == level and screen.is_ancestor_of(button):
 			return button
@@ -81,16 +82,17 @@ func _run() -> void:
 	_check(fx.level == L.FAMILY_FRIENDLY, "default violence mode is Family-Friendly")
 	_check(_main.menu.get_violence_level() == L.FAMILY_FRIENDLY, "menu shows Family-Friendly by default")
 	for lvl in [L.FAMILY_FRIENDLY, L.LIGHT, L.REALISTIC]:
-		_check(_button(lvl, false) != null, "Free Play setup has a %s button" % BloodFx.LEVEL_NAMES[lvl])
-		_check(_button(lvl, true) != null, "result screen has a %s button" % BloodFx.LEVEL_NAMES[lvl])
+		_check(_button(lvl) != null, "Options screen has a %s button" % BloodFx.LEVEL_NAMES[lvl])
 
-	# UI switching on the title screen.
+	# UI switching on the Options screen (opened from the Main Menu).
+	_main.menu.show_options()
+	await _wait(1)
 	_button(L.LIGHT, false).pressed.emit()
-	_check(fx.level == L.LIGHT and _main.menu.get_violence_level() == L.LIGHT, "Free Play Light button switches to Light")
+	_check(fx.level == L.LIGHT and _main.menu.get_violence_level() == L.LIGHT, "Options Light button switches to Light")
 	_button(L.REALISTIC, false).pressed.emit()
-	_check(fx.level == L.REALISTIC and _main.menu.get_violence_level() == L.REALISTIC, "Free Play Realistic button switches to Realistic")
+	_check(fx.level == L.REALISTIC and _main.menu.get_violence_level() == L.REALISTIC, "Options Realistic button switches to Realistic")
 	_button(L.FAMILY_FRIENDLY, false).pressed.emit()
-	_check(fx.level == L.FAMILY_FRIENDLY, "Free Play Family-Friendly button switches back")
+	_check(fx.level == L.FAMILY_FRIENDLY, "Options Family-Friendly button switches back")
 
 	# Family-Friendly: no blood.
 	var drops := await _hit(Fighter.AttackKind.HIGH, false)
@@ -167,15 +169,21 @@ func _run() -> void:
 	_check(tangled, "retiarius net catches the secutor")
 	_check(fx.drop_count() == 0 and fx.stain_count() == 0, "Realistic: a net tangle spawns no blood")
 
-	# Result screen buttons.
+	# Options buttons again, reached with Back from the result screen.
 	_main.menu.show_result(true)
+	_main.menu.show_title()
+	_main.menu.show_options()
 	await _wait(1)
-	_button(L.LIGHT, true).pressed.emit()
-	_check(fx.level == L.LIGHT and _main.menu.get_violence_level() == L.LIGHT, "result Light button switches to Light")
-	_button(L.FAMILY_FRIENDLY, true).pressed.emit()
-	_check(fx.level == L.FAMILY_FRIENDLY, "result Family-Friendly button switches back")
-	_button(L.REALISTIC, true).pressed.emit()
-	_check(fx.level == L.REALISTIC, "result Realistic button switches to Realistic")
+	_check(_main.menu.is_options_visible(), "Options can be reopened after a fight")
+	_button(L.LIGHT).pressed.emit()
+	_check(fx.level == L.LIGHT and _main.menu.get_violence_level() == L.LIGHT, "Options Light button switches to Light")
+	_button(L.FAMILY_FRIENDLY).pressed.emit()
+	_check(fx.level == L.FAMILY_FRIENDLY, "Options Family-Friendly button switches back")
+	_button(L.REALISTIC).pressed.emit()
+	_check(fx.level == L.REALISTIC, "Options Realistic button switches to Realistic")
+	_main.menu.get_options_back_button().pressed.emit()
+	await _wait(1)
+	_check(_main.menu.is_title_visible() and not _main.menu.is_options_visible(), "Back from Options returns to the Main Menu")
 
 	# Persistence through ConfigFile, and graceful fallback.
 	var path := ProjectSettings.globalize_path(TEST_SETTINGS)

@@ -70,6 +70,11 @@ func _ready() -> void:
 	menu.type_chosen.connect(_on_type_chosen)
 	menu.violence_chosen.connect(_on_violence_chosen)
 	menu.set_violence_level(blood_fx.level)
+	# Job 27: saved Sound Effects choice (Music applies itself in music.gd).
+	var settings := get_node_or_null("/root/Settings")
+	if settings != null:
+		sfx.sfx_enabled = settings.sfx_enabled
+		settings.sfx_changed.connect(func(on: bool) -> void: sfx.sfx_enabled = on)
 	menu.set_legacy(legacy)
 	menu.set_has_saved_career(CareerState.has_saved_career())
 	menu.slot_load_requested.connect(_on_slot_load)
@@ -348,6 +353,9 @@ func _on_type_chosen(_who: String, _kind: int) -> void:
 ## Violence setting (job 6): visual only.
 func _on_violence_chosen(level: int) -> void:
 	blood_fx.set_level(level)
+	var settings := get_node_or_null("/root/Settings")
+	if settings != null and settings.violence_level != blood_fx.level:
+		settings.set_violence_level(blood_fx.level)
 	menu.set_violence_level(blood_fx.level)
 
 
