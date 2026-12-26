@@ -12,14 +12,20 @@ const SETTINGS_SECTION := "rudis"
 const KEY_MUSIC := "music_enabled"
 const KEY_SFX := "sfx_enabled"
 const KEY_VIOLENCE := "violence"
+## Job 45: terminology toggle. false = plain English (default), true = Latin terms.
+const KEY_LATIN_TERMS := "use_latin_terms"
 
 signal music_changed(enabled: bool)
 signal sfx_changed(enabled: bool)
 signal violence_changed(level: int)
+## Job 45: emitted whenever the English / Latin terminology mode changes.
+signal terms_changed(use_latin: bool)
 
 var music_enabled := true
 var sfx_enabled := true
 var violence_level: int = BloodFx.Level.FAMILY_FRIENDLY
+## Job 45: false = plain English labels (default), true = original Latin terms.
+var use_latin_terms := false
 ## Where the settings are read and written (tests may point this elsewhere).
 var path := SETTINGS_PATH
 ## When false nothing is read from or written to disk.
@@ -36,6 +42,7 @@ func load_settings(from_path: String = "") -> void:
 	music_enabled = true
 	sfx_enabled = true
 	violence_level = BloodFx.Level.FAMILY_FRIENDLY
+	use_latin_terms = false
 	if not persist:
 		return
 	var cfg := ConfigFile.new()
@@ -48,6 +55,9 @@ func load_settings(from_path: String = "") -> void:
 	if typeof(s) == TYPE_BOOL:
 		sfx_enabled = s
 	violence_level = BloodFx.load_saved_level(path)
+	var lt: Variant = cfg.get_value(SETTINGS_SECTION, KEY_LATIN_TERMS, false)
+	if typeof(lt) == TYPE_BOOL:
+		use_latin_terms = lt
 
 
 func save_settings() -> void:
@@ -58,6 +68,7 @@ func save_settings() -> void:
 	cfg.set_value(SETTINGS_SECTION, KEY_MUSIC, music_enabled)
 	cfg.set_value(SETTINGS_SECTION, KEY_SFX, sfx_enabled)
 	cfg.set_value(SETTINGS_SECTION, KEY_VIOLENCE, violence_level)
+	cfg.set_value(SETTINGS_SECTION, KEY_LATIN_TERMS, use_latin_terms)
 	cfg.save(path)  # web storage may be unavailable: ignore failure
 
 
@@ -77,3 +88,13 @@ func set_violence_level(level: int) -> void:
 	violence_level = clampi(level, BloodFx.Level.FAMILY_FRIENDLY, BloodFx.Level.REALISTIC)
 	save_settings()
 	violence_changed.emit(violence_level)
+
+
+func set_use_latin_terms(on: bool) -> void:
+	use_latin_terms = on
+	save_settings()
+	terms_changed.emit(on)
+
+
+func toggle_latin_terms() -> void:
+	set_use_latin_terms(not use_latin_terms)

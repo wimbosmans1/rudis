@@ -36,6 +36,9 @@ func _init() -> void:
 
 
 func _ready() -> void:
+	var terms_settings := get_node_or_null("/root/Settings")
+	if terms_settings != null and terms_settings.has_signal("terms_changed"):
+		terms_settings.terms_changed.connect(func(_l: bool) -> void: queue_redraw())
 	_sky_tex = _load_tex(SKY_TEX)
 	_upper_tex = _load_tex(UPPER_TEX)
 	_stands_tex = _load_tex(STANDS_TEX)
@@ -184,7 +187,7 @@ func _draw() -> void:
 		draw_rect(r.grow(3.0), Color(0.06, 0.03, 0.02, 0.55))
 		draw_rect(r.grow(3.0), frame_col, false, 3.0 if hovered else 2.0)
 
-		var sub := str(entry.get("subtitle", ""))
+		var sub := Terminology.display(str(entry.get("subtitle", "")))
 		if not sub.is_empty():
 			var pill := Rect2(r.position.x + 4.0, r.end.y + 4.0, r.size.x - 8.0, 22.0)
 			draw_rect(pill, Color(0.07, 0.04, 0.03, 0.82))
@@ -195,7 +198,7 @@ func _draw() -> void:
 	if not scene_subtitle.is_empty():
 		var bar := Rect2(w * 0.5 - 320.0, h - 32.0, 640.0, 26.0)
 		draw_rect(bar, Color(0.06, 0.03, 0.02, 0.72))
-		draw_string(font, Vector2(bar.position.x, bar.position.y + 18.0), scene_subtitle,
+		draw_string(font, Vector2(bar.position.x, bar.position.y + 18.0), Terminology.display(scene_subtitle),
 			HORIZONTAL_ALIGNMENT_CENTER, bar.size.x, 14, Color(0.90, 0.82, 0.64))
 
 
@@ -337,3 +340,14 @@ func _draw_hotspot_motif(motif: String, r: Rect2, hovered: bool, accent: bool) -
 			draw_rect(Rect2(cx - 48, top - 26, 96, 26), stone)
 			for px in [-32, -16, 0, 16, 32]:
 				draw_rect(Rect2(cx + px - 3, top - 24, 6, 22), gold)
+
+
+## Job 45: subtitle of a hotspot as the player currently reads it.
+func get_hotspot_subtitle(id: String) -> String:
+	if not _hotspots.has(id):
+		return ""
+	return Terminology.display(str(_hotspots[id]["subtitle"]))
+
+
+func get_scene_subtitle() -> String:
+	return Terminology.display(scene_subtitle)

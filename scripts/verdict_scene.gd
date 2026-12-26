@@ -66,6 +66,9 @@ func _ready() -> void:
 	_tex_mitte = _load_tex(EDITOR_MITTE_TEX)
 	_tex_iugula = _load_tex(EDITOR_IUGULA_TEX)
 	_tex_umpire = _load_tex(SUMMA_RUDIS_TEX)
+	var terms_settings := get_node_or_null("/root/Settings")
+	if terms_settings != null and terms_settings.has_signal("terms_changed"):
+		terms_settings.terms_changed.connect(func(_l: bool) -> void: queue_redraw())
 	visible = false
 	set_process(false)
 
@@ -231,16 +234,16 @@ func _draw() -> void:
 			col = Color(0.98, 0.92, 0.62)
 		draw_rect(Rect2(340, 150, 600, 96), Color(0.08, 0.04, 0.03, 0.78))
 		draw_rect(Rect2(340, 150, 600, 96), col, false, 4.0)
-		draw_string(font, Vector2(340, 216), text, HORIZONTAL_ALIGNMENT_CENTER, 600, 58, col)
+		draw_string(font, Vector2(340, 216), Terminology.display(text), HORIZONTAL_ALIGNMENT_CENTER, 600, 58, col)
 		var sub := _subtitle()
 		if not sub.is_empty():
-			draw_string(font, Vector2(240, 276), sub, HORIZONTAL_ALIGNMENT_CENTER, 800, 24, Color(0.98, 0.94, 0.84))
+			draw_string(font, Vector2(240, 276), Terminology.display(sub), HORIZONTAL_ALIGNMENT_CENTER, 800, 24, Color(0.98, 0.94, 0.84))
 		draw_string(font, Vector2(340, 690), "Tap to continue", HORIZONTAL_ALIGNMENT_CENTER, 600, 20, Color(1, 1, 1, 0.7))
 		_draw_exit_gate()
 	elif loser != null and verdict != "stantes_missi" and verdict != "draw":
-		draw_string(font, Vector2(240, 150), "AD DIGITUM - the fallen fighter appeals for mercy", HORIZONTAL_ALIGNMENT_CENTER, 800, 26, Color(0.98, 0.92, 0.75))
+		draw_string(font, Vector2(240, 150), Terminology.display("AD DIGITUM - the fallen fighter appeals for mercy"), HORIZONTAL_ALIGNMENT_CENTER, 800, 26, Color(0.98, 0.92, 0.75))
 	if time >= T_UMPIRE and not verdict_revealed:
-		draw_string(font, Vector2(240, 186), "The summa rudis steps in", HORIZONTAL_ALIGNMENT_CENTER, 800, 24, Color(0.95, 0.9, 0.8))
+		draw_string(font, Vector2(240, 186), Terminology.display("The summa rudis steps in"), HORIZONTAL_ALIGNMENT_CENTER, 800, 24, Color(0.95, 0.9, 0.8))
 
 
 ## Sprint 3: the exit gate of the player's fighter, named and drawn as a small
@@ -279,11 +282,11 @@ func _draw_exit_gate() -> void:
 	draw_circle(Vector2(x + 36, base - 56), 22, dark)
 	draw_rect(Rect2(x - 4, base - 98, 80, 12), Color(0.08, 0.04, 0.03, 0.8))
 	draw_rect(Rect2(x - 44, base - 118, 160, 18), Color(0.06, 0.03, 0.02, 0.7))
-	draw_string(font, Vector2(x - 44, base - 104), str(g["name"]).to_upper(), HORIZONTAL_ALIGNMENT_CENTER, 160, 14,
+	draw_string(font, Vector2(x - 44, base - 104), Terminology.display(str(g["name"]).to_upper()), HORIZONTAL_ALIGNMENT_CENTER, 160, 14,
 		Color(0.98, 0.86, 0.46) if life else Color(0.85, 0.62, 0.58))
 	var line := str(g["line"])
 	draw_rect(Rect2(150, 640, 700, 30), Color(0.06, 0.03, 0.02, 0.7))
-	draw_string(font, Vector2(150, 662), line, HORIZONTAL_ALIGNMENT_LEFT, 700, 18,
+	draw_string(font, Vector2(150, 662), Terminology.display(line), HORIZONTAL_ALIGNMENT_LEFT, 700, 18,
 		Color(0.80, 0.95, 0.72) if life else Color(0.95, 0.55, 0.48))
 
 
@@ -373,7 +376,7 @@ func _draw_pulvinar_stands_highlight() -> void:
 	var tag := Rect2(box.position.x + 8.0, box.position.y - 24.0, box.size.x - 16.0, 22.0)
 	draw_rect(tag, Color(0.08, 0.04, 0.03, 0.84))
 	draw_rect(tag, col, false, 2.0)
-	draw_string(font, Vector2(tag.position.x, tag.position.y + 16.0), "PULVINAR · EDITOR",
+	draw_string(font, Vector2(tag.position.x, tag.position.y + 16.0), pulvinar_callout_text(),
 		HORIZONTAL_ALIGNMENT_CENTER, tag.size.x, 13, col)
 	if verdict_revealed and editor_plate() != null:
 		var from_pt := Vector2(box.end.x, box.position.y + box.size.y * 0.45)
@@ -405,3 +408,14 @@ func _draw_pulvinar_signal() -> void:
 	else:
 		# turned thumb / verdict signal
 		draw_line(Vector2(px + 16, py + 10), Vector2(px + 34, py + 22), Color(0.86, 0.66, 0.50), 6.0)
+
+
+## Job 45: the pulvinar callout as the player currently reads it.
+func pulvinar_callout_text() -> String:
+	return Terminology.display("PULVINAR · EDITOR")
+
+
+## Job 45: the verdict banner as the player currently reads it
+## (verdict_banner_text() keeps returning the Latin banner).
+func displayed_banner_text() -> String:
+	return Terminology.display(verdict_banner_text())

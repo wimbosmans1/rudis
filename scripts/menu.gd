@@ -92,6 +92,9 @@ var _options_back_button: Button
 var _music_buttons := {}
 var _sfx_buttons := {}
 var _music_on := true
+## Job 45: English / Latin terminology toggle (Entry Scene pill + Options row).
+var _terms_button: Button
+var _terms_option_buttons := {}
 var _sfx_on := true
 signal music_toggled(enabled: bool)
 signal sfx_toggled(enabled: bool)
@@ -157,8 +160,20 @@ func _ready() -> void:
 		_music_on = settings.music_enabled
 		_sfx_on = settings.sfx_enabled
 	_refresh_toggle_buttons()
+	var terms_settings := get_node_or_null("/root/Settings")
+	if terms_settings != null and terms_settings.has_signal("terms_changed"):
+		terms_settings.terms_changed.connect(_on_terms_changed)
+	_refresh_terms_buttons()
 	texture_filter_nearest()
 	show_title()
+	Terminology.apply_tree(self)
+
+
+## Job 45: keep every visible label in the chosen terminology, even when a
+## screen rewrites its text later (cheap: a few dozen labels).
+func _process(_delta: float) -> void:
+	if not Terminology.use_latin():
+		Terminology.apply_tree(self)
 
 
 func texture_filter_nearest() -> void:
@@ -940,6 +955,16 @@ func _build_title_screen() -> Control:
 		"Tuning Lyre · Audio & Violence", "lyre")
 
 	_start_button = _free_play_button
+
+	# Job 45: one-tap English / Latin terminology pill, top-right corner,
+	# clear of the centred crest and of all five hotspots (which start at y 290).
+	_terms_button = Terminology.make_toggle_button(Vector2(210, 52), 20)
+	_terms_button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_terms_button.offset_left = -226.0
+	_terms_button.offset_right = -16.0
+	_terms_button.offset_top = 14.0
+	_terms_button.offset_bottom = 66.0
+	screen.add_child(_terms_button)
 	return screen
 
 func _panel_column(screen: Control) -> VBoxContainer:
@@ -1103,6 +1128,49 @@ func get_sfx_choice() -> bool:
 	return _sfx_on
 
 
+## Job 45: Options row "Terms" with English / Latin choices (same setting as the pills).
+func _make_terms_row() -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 10)
+	var label := _make_label("Terms", 26, Color.WHITE)
+	label.custom_minimum_size = Vector2(230, 0)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(label)
+	for latin in [false, true]:
+		var button := UiArt.make_button("Latin" if latin else "English", Vector2(170, 60), 26)
+		button.set_meta("terms_toggle", true)
+		button.set_meta("latin", latin)
+		button.pressed.connect(func() -> void: Terminology.set_use_latin(latin))
+		_terms_option_buttons[latin] = button
+		row.add_child(button)
+	_refresh_terms_buttons()
+	return row
+
+
+func _refresh_terms_buttons() -> void:
+	var latin := Terminology.use_latin()
+	for k in _terms_option_buttons:
+		var b: Button = _terms_option_buttons[k]
+		b.modulate = Color(1.0, 0.86, 0.4) if bool(k) == latin else Color(0.72, 0.72, 0.76)
+
+
+func get_terms_button() -> Button:
+	return _terms_button
+
+
+func get_terms_option_button(latin: bool) -> Button:
+	return _terms_option_buttons.get(latin, null) as Button
+
+
+func _on_terms_changed(_latin: bool) -> void:
+	_refresh_terms_buttons()
+	Terminology.apply_tree(self)
+	if _entry_scene != null:
+		_entry_scene.queue_redraw()
+
+
 func _build_options_screen() -> Control:
 	var screen := _make_screen()
 	var column := _panel_column(screen)
@@ -1115,6 +1183,7 @@ func _build_options_screen() -> Control:
 		if b is Button:
 			(b as Button).custom_minimum_size = Vector2(190, 68)
 	column.add_child(violence)
+	column.add_child(_make_terms_row())
 	_options_back_button = UiArt.make_button("Back", Vector2(240, 76), 28, UiArt.ICON_BACK)
 	_options_back_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_options_back_button.pressed.connect(show_title)

@@ -49,7 +49,9 @@ func _run() -> void:
 	for b in menu.get_main_menu_screen().find_children("*", "Button", true, false):
 		menu_texts.append((b as Button).text)
 	_check(not menu_texts.has("Amphitheatres"), "Main Menu no longer shows a separate Amphitheatres button (%s)" % str(menu_texts))
-	_check(menu_texts.size() == 5, "Main Menu keeps five buttons (got %d)" % menu_texts.size())
+	# Job 45 adds the English / Latin terminology pill beside the five hotspots.
+	_check(menu_texts.size() == 6 and menu_texts.has("Terms: English"),
+		"Main Menu keeps five hotspots plus the Job 45 Terms pill (got %d: %s)" % [menu_texts.size(), str(menu_texts)])
 	_check(menu.get_about_screen() == null, "About screen is not built at startup (lazy)")
 	_check(about_btn.custom_minimum_size.y >= 56.0 and _inside_viewport(about_btn),
 		"About button is a comfortable touch target inside 1280x720")

@@ -149,6 +149,9 @@ func _ready() -> void:
 	_hub_panel_overlay = _build_hub_panel_overlay()
 	add_child(_hub_panel_overlay)
 	_hub_panel_overlay.visible = false
+	var terms_settings := get_node_or_null("/root/Settings")
+	if terms_settings != null and terms_settings.has_signal("terms_changed"):
+		terms_settings.terms_changed.connect(_on_terms_changed)
 	# Built on first open, so screens that never open it keep their node tree.
 
 
@@ -447,7 +450,11 @@ func show_career_result(career: CareerState, outcome: Dictionary) -> void:
 	_res_primary_button.grab_focus()
 
 
+	Terminology.apply_tree(self)  # Job 45
+
+
 ## Sprint 3: edictum poster text and cena libera button state.
+
 func _refresh_sprint3(career: CareerState) -> void:
 	if _edictum_label == null:
 		return
@@ -521,6 +528,8 @@ func open_cena() -> void:
 	_cena_overlay.visible = true
 
 
+	Terminology.apply_tree(self)  # Job 45
+
 func close_cena() -> void:
 	if _cena_overlay != null:
 		_cena_overlay.visible = false
@@ -539,11 +548,11 @@ func get_cena_choice_button(choice: String) -> Button:
 
 
 func get_edictum_text() -> String:
-	return _edictum_label.text if _edictum_label != null else ""
+	return _latin_text(_edictum_label) if _edictum_label != null else ""
 
 
 func get_result_gate_text() -> String:
-	return _res_gate_label.text if _res_gate_label != null and _res_gate_label.visible else ""
+	return _latin_text(_res_gate_label) if _res_gate_label != null and _res_gate_label.visible else ""
 
 
 func hide_screen() -> void:
@@ -584,12 +593,12 @@ func get_popularity_bar() -> ProgressBar:
 
 func get_status_bar_texts() -> Dictionary:
 	return {
-		"hp": _bar_hp_label.text,
-		"stats": _bar_stats_label.text,
-		"money": _bar_money_label.text,
-		"rank": _bar_rank_label.text,
-		"popularity": _bar_pop_label.text,
-		"date": _bar_date_label.text,
+		"hp": _latin_text(_bar_hp_label),
+		"stats": _latin_text(_bar_stats_label),
+		"money": _latin_text(_bar_money_label),
+		"rank": _latin_text(_bar_rank_label),
+		"popularity": _latin_text(_bar_pop_label),
+		"date": _latin_text(_bar_date_label),
 	}
 
 
@@ -636,6 +645,26 @@ func get_arenas_button() -> Button:
 	return _arenas_button
 
 
+## Job 45: English / Latin terminology pill in the hub header.
+var _terms_button: Button
+
+
+func get_terms_button() -> Button:
+	return _terms_button
+
+
+func _on_terms_changed(_latin: bool) -> void:
+	Terminology.apply_tree(self)
+	if _hub_scene != null:
+		_hub_scene.queue_redraw()
+
+
+## Job 45: getters keep returning the original Latin text so existing checks
+## stay valid; the player sees the translated text on screen.
+func _latin_text(c: Control) -> String:
+	return Terminology.source_of(c)
+
+
 func get_hub_scene() -> SceneHotspotView:
 	return _hub_scene
 
@@ -669,6 +698,8 @@ func open_hub_panel(panel_id: String) -> void:
 			_hub_panel_title.text = "SENATE BALCONY — OPINION & PROMOTIONS"
 	_hub_panel_overlay.visible = true
 
+
+	Terminology.apply_tree(self)  # Job 45
 
 func close_hub_panel() -> void:
 	_active_hub_panel = ""
@@ -940,6 +971,8 @@ func refresh(career: CareerState) -> void:
 
 
 	_refresh_hub_scene(career)
+	Terminology.apply_tree(self)  # Job 45
+
 func _build_status_bar() -> PanelContainer:
 	var bar := _make_card(8)
 	bar.custom_minimum_size = Vector2(0, 44)
@@ -1017,7 +1050,12 @@ func _build_ludus_view() -> Control:
 	_save_button.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top_bar.add_child(_save_button)
 
-	_title_button = _make_styled_button("Title", Vector2(92, 38), 16)
+	# Job 45: one-tap English / Latin terminology pill beside the hub controls.
+	_terms_button = Terminology.make_toggle_button(Vector2(190, 48), 18)
+	_terms_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	top_bar.add_child(_terms_button)
+
+	_title_button = _make_styled_button("Title", Vector2(92, 48), 16)
 	_title_button.pressed.connect(func() -> void: back_to_title_pressed.emit())
 	top_bar.add_child(_title_button)
 
@@ -1646,6 +1684,8 @@ func open_gear(career: CareerState) -> void:
 	_refresh_gear()
 
 
+	Terminology.apply_tree(self)  # Job 45
+
 func close_gear() -> void:
 	if _gear_view != null:
 		_gear_view.visible = false
@@ -2024,6 +2064,8 @@ func open_politics(career: CareerState) -> void:
 	_politics_overlay.visible = true
 
 
+	Terminology.apply_tree(self)  # Job 45
+
 func close_politics() -> void:
 	if _politics_overlay != null:
 		_politics_overlay.visible = false
@@ -2071,13 +2113,13 @@ func get_politics_control(id: String) -> Button:
 func get_politics_texts() -> Dictionary:
 	_ensure_politics_overlay()
 	return {
-		"title": _pol_title.text,
-		"opinion": _pol_opinion_label.text,
-		"decree": _pol_decree_label.text,
-		"tiers": _pol_tiers_label.text,
-		"card": _pol_card_status.text,
-		"budget": _pol_budget_label.text,
-		"log": _pol_log_label.text,
+		"title": _latin_text(_pol_title),
+		"opinion": _latin_text(_pol_opinion_label),
+		"decree": _latin_text(_pol_decree_label),
+		"tiers": _latin_text(_pol_tiers_label),
+		"card": _latin_text(_pol_card_status),
+		"budget": _latin_text(_pol_budget_label),
+		"log": _latin_text(_pol_log_label),
 	}
 
 
@@ -2365,6 +2407,8 @@ func open_ledger(career: CareerState) -> void:
 	_ledger_overlay.visible = true
 
 
+	Terminology.apply_tree(self)  # Job 45
+
 func close_ledger() -> void:
 	if _ledger_overlay != null:
 		_ledger_overlay.visible = false
@@ -2397,11 +2441,11 @@ func get_ledger_control(id: String) -> Button:
 func get_ledger_texts() -> Dictionary:
 	_ensure_ledger_overlay()
 	return {
-		"title": _led_title.text,
-		"summary": _led_summary.text,
-		"matrix": _led_matrix_label.text,
-		"history": _led_history_label.text,
-		"wager": _led_wager_status.text,
+		"title": _latin_text(_led_title),
+		"summary": _latin_text(_led_summary),
+		"matrix": _latin_text(_led_matrix_label),
+		"history": _latin_text(_led_history_label),
+		"wager": _latin_text(_led_wager_status),
 	}
 
 
@@ -2585,6 +2629,8 @@ func open_world(career: CareerState) -> void:
 	_world_overlay.visible = true
 
 
+	Terminology.apply_tree(self)  # Job 45
+
 func close_world() -> void:
 	if _world_overlay != null:
 		_world_overlay.visible = false
@@ -2614,11 +2660,11 @@ func get_world_recruit_buttons() -> Array[Button]:
 func get_world_texts() -> Dictionary:
 	_ensure_world_overlay()
 	return {
-		"title": _wld_title.text,
-		"munera": _wld_munera_label.text,
-		"chronicle": _wld_chronicle_label.text,
-		"rivals": _wld_rivals_label.text,
-		"market_note": _wld_market_note.text,
+		"title": _latin_text(_wld_title),
+		"munera": _latin_text(_wld_munera_label),
+		"chronicle": _latin_text(_wld_chronicle_label),
+		"rivals": _latin_text(_wld_rivals_label),
+		"market_note": _latin_text(_wld_market_note),
 	}
 
 
