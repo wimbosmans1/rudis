@@ -259,6 +259,11 @@ var last_politics_note := ""
 ## Political munus card prepared and paid for, waiting for its headline bout.
 var munus_card_ready := false
 
+## Sprint 6 (Job 35): unified economy — active sponsio wager and recent money-flow ledger.
+var active_wager: Dictionary = {}
+var economy_ledger: Array[Dictionary] = []
+var last_economy_note := ""
+
 var _rng := RandomNumberGenerator.new()
 
 
@@ -469,6 +474,9 @@ func start_role(new_role: int, kind: int, rng_seed: int = 0) -> void:
 	cena_choice = ""
 	last_faction_note = ""
 	_reset_politics()
+	active_wager = {}
+	economy_ledger.clear()
+	last_economy_note = ""
 
 	match role:
 		Role.SLAVE:
@@ -1165,11 +1173,18 @@ func rest_quarter() -> Dictionary:
 	var before_hp := health
 	health = minf(START_HEALTH, health + REST_QUARTER_HEAL)
 	var xp_res := add_xp(REST_QUARTER_XP)
+	var upkeep := quarterly_upkeep_preview()
+	var upkeep_paid := mini(denarii, int(upkeep["total"]))
+	if upkeep_paid > 0:
+		denarii -= upkeep_paid
+		record_ledger("upkeep", -upkeep_paid, str(upkeep["summary"]))
 	advance_quarter()
 	actions_left = ACTIONS_PER_WEEK
 	_sync_to_selected_fighter()
 	last_log = "Rested a full quarter (%s): +%d HP, +%d XP. Ready with %d actions." % [
 		current_date_label(), int(round(health - before_hp)), REST_QUARTER_XP, actions_left]
+	if upkeep_paid > 0:
+		last_log += " Upkeep -%dd." % upkeep_paid
 	if bool(xp_res["leveled_up"]):
 		last_log += " Reached Lv %d (%s)!" % [level, ludus_rank_name()]
 	save_to_disk()
@@ -1181,6 +1196,8 @@ func rest_quarter() -> Dictionary:
 		"leveled_up": bool(xp_res["leveled_up"]),
 		"year": year,
 		"quarter": quarter,
+		"upkeep_paid": upkeep_paid,
+		"upkeep": upkeep,
 	}
 
 
@@ -1421,8 +1438,14 @@ func record_bout_result(player_won: bool, remaining_health: float) -> Dictionary
 	if imperial:
 		forced_missio_roll = saved_missio
 		forced_periit_roll = saved_periit
+	if player_won and int(res.get("purse", 0)) > 0:
+		var purse_kind := "rental" if manages_roster() else "purse"
+		record_ledger(purse_kind, int(res["purse"]), "Bout purse vs %s" % str(res.get("opponent_name", "opponent")))
 	if political:
 		apply_politics_after_bout(fo, res)
+	_settle_active_wager("win" if player_won else "loss", res)
+	if active:
+		save_to_disk()
 	return res
 
 
@@ -1647,10 +1670,12 @@ func _record_bout_result_core(player_won: bool, remaining_health: float) -> Dict
 	health = 0.0
 	if manages_roster():
 		var fallen_name := active_fighter_display_name()
+		var fallen_rank := ludus_rank()
 		if selected_fighter_index >= 0 and selected_fighter_index < roster.size():
 			roster[selected_fighter_index]["alive"] = false
 			roster[selected_fighter_index]["health"] = 0.0
 			roster[selected_fighter_index]["gear_condition"] = gear_condition
+		var dc := _apply_fighter_death_compensation(fallen_rank)
 		var living := living_roster_indices()
 		if not living.is_empty() or denarii >= RECRUIT_COST:
 			if not living.is_empty():
@@ -1661,6 +1686,8 @@ func _record_bout_result_core(player_won: bool, remaining_health: float) -> Dict
 			schedule_next_bout()
 			cause_of_death = "%s was slain by a %s (Week %d)" % [fallen_name, opp_name, week - 1]
 			last_log = "%s fell in the sand. Your ludus endures." % fallen_name
+			if not str(dc["note"]).is_empty():
+				last_log += " " + str(dc["note"])
 			save_to_disk()
 			return {
 				"outcome": "fighter_dead",
@@ -1671,6 +1698,8 @@ func _record_bout_result_core(player_won: bool, remaining_health: float) -> Dict
 				"gear_wear": int(round(wear)),
 				"remaining_hp": 0,
 				"living_count": living.size(),
+				"death_compensation": int(dc["received"]),
+				"death_compensation_paid": int(dc["paid"]),
 			}
 		# Bankruptcy: 0 living fighters and cannot afford a recruit.
 		status = "bankrupt"
@@ -1712,9 +1741,11 @@ func _record_missus_periit(opp_name: String, chance: float, wear: float) -> Dict
 	health = 0.0
 	if manages_roster():
 		var fallen_name := active_fighter_display_name()
+		var fallen_rank := ludus_rank()
 		if selected_fighter_index >= 0 and selected_fighter_index < roster.size():
 			roster[selected_fighter_index]["alive"] = false
 			roster[selected_fighter_index]["health"] = 0.0
+		var dc := _apply_fighter_death_compensation(fallen_rank)
 		var living := living_roster_indices()
 		if not living.is_empty() or denarii >= RECRUIT_COST:
 			if not living.is_empty():
@@ -1725,9 +1756,12 @@ func _record_missus_periit(opp_name: String, chance: float, wear: float) -> Dict
 			schedule_next_bout()
 			cause_of_death = "%s was spared, but died of his wounds in the infirmary (Week %d)" % [fallen_name, week - 1]
 			last_log = "%s died of his wounds after being spared. Your ludus endures." % fallen_name
+			if not str(dc["note"]).is_empty():
+				last_log += " " + str(dc["note"])
 			return {"outcome": "missus_periit", "periit_ends_career": false, "opponent_name": opp_name,
 				"fighter_name": fallen_name, "missio_chance": chance, "cause_of_death": cause_of_death,
-				"gear_wear": int(round(wear)), "remaining_hp": 0, "living_count": living.size()}
+				"gear_wear": int(round(wear)), "remaining_hp": 0, "living_count": living.size(),
+				"death_compensation": int(dc["received"]), "death_compensation_paid": int(dc["paid"])}
 		status = "bankrupt"
 		active = false
 		cause_of_death = "%s was spared, but died of his wounds; with %dd left, your Capua ludus closed its doors." % [fallen_name, denarii]
@@ -1765,6 +1799,9 @@ func record_draw(ovation: bool) -> Dictionary:
 	opponent_kind = no
 	if political:
 		apply_politics_after_bout("draw", res)
+	_settle_active_wager("draw", res)
+	if active:
+		save_to_disk()
 	return res
 
 
@@ -1852,6 +1889,9 @@ func save_to_disk(path: String = SAVE_PATH) -> bool:
 	cfg.set_value("career", "missilia_pending", missilia_pending)
 	cfg.set_value("career", "emperor_steps_in", emperor_steps_in)
 	cfg.set_value("career", "munus_card_ready", munus_card_ready)
+	# Sprint 6: unified economy wager & ledger.
+	cfg.set_value("career", "active_wager", active_wager)
+	cfg.set_value("career", "economy_ledger", economy_ledger)
 	return cfg.save(path) == OK
 
 
@@ -1968,6 +2008,15 @@ func load_from_disk(path: String = SAVE_PATH) -> bool:
 	emperor_steps_in = bool(cfg.get_value("career", "emperor_steps_in", false)) and role == Role.EMPEROR
 	munus_card_ready = bool(cfg.get_value("career", "munus_card_ready", false))
 	last_politics_note = ""
+	var raw_wager = cfg.get_value("career", "active_wager", {})
+	active_wager = raw_wager.duplicate(true) if raw_wager is Dictionary else {}
+	economy_ledger.clear()
+	var raw_ledger = cfg.get_value("career", "economy_ledger", [])
+	if raw_ledger is Array:
+		for item in raw_ledger:
+			if item is Dictionary:
+				economy_ledger.append(item)
+	last_economy_note = ""
 	if is_political_role() and roster.is_empty():
 		_setup_political_roster(player_kind)
 	return true
@@ -2481,6 +2530,7 @@ func prepare_munus() -> Dictionary:
 		return v
 	denarii -= cost
 	munus_card_ready = true
+	record_ledger("rental", -cost, "Hired munus card (%d fighters)" % int(v["total"]))
 	last_log = "Munus card hired for %dd. %s" % [cost, str(v["reason"])]
 	save_to_disk()
 	v["cost_paid"] = cost
@@ -2501,6 +2551,7 @@ func throw_missilia() -> Dictionary:
 		return {"ok": false, "reason": "Not enough denarii for missilia (%d needed)." % MISSILIA_COST}
 	denarii -= MISSILIA_COST
 	missilia_pending = true
+	record_ledger("missilia", -MISSILIA_COST, "Missilia prize tokens for the crowd")
 	var before := public_opinion
 	public_opinion = clampi(public_opinion + MISSILIA_OPINION, 0, 100)
 	last_log = "Missilia thrown to the crowd (-%dd). Public opinion %d -> %d." % [MISSILIA_COST, before, public_opinion]
@@ -2565,6 +2616,14 @@ func apply_politics_after_bout(outcome_kind: String, res: Dictionary) -> void:
 		notes.append("Missilia (prize tokens) were thrown to the crowd before the bout.")
 	if munus_card_ready:
 		editor_munera_hosted += 1
+		var sub := EconomyModel.munus_subsidy(role)
+		var sub_amt := int(sub["amount"])
+		if sub_amt > 0:
+			denarii += sub_amt
+			record_ledger("subsidy", sub_amt, str(sub["source"]))
+			res["subsidy"] = sub_amt
+			res["subsidy_source"] = str(sub["source"])
+			notes.append("%s: +%dd." % [str(sub["source"]), sub_amt])
 	if emperor_fights_personally():
 		emperor_bouts_fought += 1
 		fame += EMPEROR_BOUT_FAME
@@ -2683,3 +2742,117 @@ func promote_to_emperor() -> bool:
 	last_log = "You are proclaimed Emperor. Host the imperial munera, or step into the sand yourself."
 	save_to_disk()
 	return true
+
+
+# ---------------------------------------------------------------------------
+# Sprint 6 (Job 35): Unified Roman gladiator economic model & sponsiones
+# ---------------------------------------------------------------------------
+
+func record_ledger(kind: String, delta: int, detail: String) -> void:
+	economy_ledger.append(EconomyModel.make_ledger_entry(current_date_label(), kind, delta, detail))
+	while economy_ledger.size() > EconomyModel.LEDGER_MAX_ENTRIES:
+		economy_ledger.remove_at(0)
+
+
+func cost_bearer_matrix() -> Array[Dictionary]:
+	return EconomyModel.cost_bearer_matrix(role)
+
+
+func quarterly_upkeep_preview() -> Dictionary:
+	var count := living_roster_count() if manages_roster() else 1
+	return EconomyModel.quarterly_upkeep_breakdown(role, count)
+
+
+func _apply_fighter_death_compensation(fallen_rank: int) -> Dictionary:
+	if role == Role.LANISTA:
+		var tier := EconomyModel.tier_for_ludus_rank(fallen_rank)
+		var comp := EconomyModel.death_compensation_for_tier(tier)
+		denarii += comp
+		record_ledger("death_comp", comp, "Death compensation from editor (%s)" % PoliticsDecree.tier_name(tier))
+		return {"received": comp, "paid": 0, "note": "Editor paid +%dd death compensation." % comp}
+	if is_political_role() and not emperor_fights_personally():
+		var comp := EconomyModel.death_compensation_for_card(last_card_tiers)
+		var paid := mini(denarii, comp)
+		denarii -= paid
+		record_ledger("death_comp", -paid, "Death compensation paid to supplying lanista")
+		return {"received": 0, "paid": paid, "note": "Paid -%dd death compensation to supplying lanista." % paid}
+	return {"received": 0, "paid": 0, "note": ""}
+
+
+func _fighter_power_estimate() -> float:
+	var deltas := effective_stat_deltas()
+	return 1.0 + float(deltas["strength"]) + float(deltas["endurance"]) + float(deltas["skill"]) + float(gear_tier) * 0.08
+
+
+func _opponent_power_estimate() -> float:
+	var spec := current_bout_spec()
+	return 1.0 + float(spec.get("ai_bonus", 0.0)) * 2.5
+
+
+func current_wager_odds() -> Dictionary:
+	var bias := clampf(float(scutarii_rep - parmularii_rep) / 100.0, -0.15, 0.15)
+	return EconomyModel.compute_wager_odds(_fighter_power_estimate(), _opponent_power_estimate(), fame, bias)
+
+
+func has_active_wager() -> bool:
+	return not active_wager.is_empty() and int(active_wager.get("stake", 0)) > 0
+
+
+## Places an optional pre-bout arena wager (sponsio). pick: "win" or "opponent".
+func place_wager(amount: int, pick: String = "win") -> Dictionary:
+	if not active:
+		return {"ok": false, "reason": "No active career."}
+	if has_active_wager():
+		return {"ok": false, "reason": "A sponsio wager is already placed on this bout."}
+	if pick != "win" and pick != "opponent":
+		return {"ok": false, "reason": "Invalid wager pick."}
+	if amount < EconomyModel.WAGER_MIN or amount > EconomyModel.WAGER_MAX:
+		return {"ok": false, "reason": "Wager must be between %dd and %dd." % [EconomyModel.WAGER_MIN, EconomyModel.WAGER_MAX]}
+	if denarii < amount:
+		return {"ok": false, "reason": "Not enough denarii (%dd needed, %dd held)." % [amount, denarii]}
+	var odds := current_wager_odds()
+	var mult := float(odds["win_mult"]) if pick == "win" else float(odds["opponent_mult"])
+	denarii -= amount
+	active_wager = {
+		"stake": amount,
+		"pick": pick,
+		"multiplier": mult,
+		"opponent": "%s %s" % [opponent_rank, Fighter.class_name_of(opponent_kind)],
+	}
+	record_ledger("wager_stake", -amount, "Sponsio stake on %s (%.2fx)" % [pick, mult])
+	last_log = "Placed %dd sponsio on %s at %.2fx." % [amount, pick, mult]
+	save_to_disk()
+	return {"ok": true, "reason": last_log, "wager": active_wager.duplicate(true)}
+
+
+## Cancels an active pre-bout wager and refunds the stake.
+func cancel_wager() -> Dictionary:
+	if not has_active_wager():
+		return {"ok": false, "reason": "No active wager to cancel."}
+	var stake := int(active_wager.get("stake", 0))
+	denarii += stake
+	active_wager = {}
+	record_ledger("wager_refund", stake, "Cancelled sponsio stake refunded")
+	last_log = "Cancelled sponsio; %dd refunded." % stake
+	save_to_disk()
+	return {"ok": true, "reason": last_log, "refunded": stake}
+
+
+func _settle_active_wager(bout_outcome: String, res: Dictionary) -> void:
+	last_economy_note = ""
+	if not has_active_wager():
+		return
+	var settled := EconomyModel.settle_wager(active_wager, bout_outcome)
+	active_wager = {}
+	if not bool(settled["settled"]):
+		return
+	var payout := int(settled["payout"])
+	if payout > 0:
+		denarii += payout
+		record_ledger("wager_payout", payout, str(settled["summary"]))
+	else:
+		record_ledger("wager_loss", 0, str(settled["summary"]))
+	last_economy_note = str(settled["summary"])
+	res["wager_result"] = settled
+	res["economy_note"] = last_economy_note
+	last_log = "%s %s" % [last_log, last_economy_note]

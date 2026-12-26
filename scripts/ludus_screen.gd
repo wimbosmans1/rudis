@@ -422,6 +422,9 @@ func show_career_result(career: CareerState, outcome: Dictionary) -> void:
 	if career.is_political_role() and not career.last_politics_note.is_empty() and _res_gate_label != null:
 		_res_gate_label.visible = true
 		_res_gate_label.text = (_res_gate_label.text + "\n" if _res_gate_label.text != "" else "") + career.last_politics_note
+	if not career.last_economy_note.is_empty() and _res_gate_label != null:
+		_res_gate_label.visible = true
+		_res_gate_label.text = (_res_gate_label.text + "\n" if _res_gate_label.text != "" else "") + career.last_economy_note
 	_res_primary_button.grab_focus()
 
 
@@ -525,6 +528,7 @@ func get_result_gate_text() -> String:
 
 
 func hide_screen() -> void:
+	close_ledger()
 	close_politics()
 	close_cena()
 	close_gear()
@@ -660,7 +664,10 @@ func _refresh_status_bar(career: CareerState) -> void:
 func refresh(career: CareerState) -> void:
 	_cena_career = career
 	_politics_career = career
+	_ledger_career = career
 	_refresh_politics_buttons(career)
+	if is_ledger_visible():
+		_refresh_ledger()
 	_refresh_sprint3(career)
 	_gear_career = career
 	if is_gear_visible():
@@ -932,28 +939,36 @@ func _build_ludus_view() -> Control:
 	_header_label.clip_text = true
 	top_bar.add_child(_header_label)
 
-	_gear_button = _make_styled_button("Equipment", Vector2(160, 48), 18)
+	_gear_button = _make_styled_button("Equipment", Vector2(138, 48), 17)
 	_gear_button.pressed.connect(func() -> void:
 		if _gear_career != null:
 			open_gear(_gear_career))
 	top_bar.add_child(_gear_button)
 
-	_arenas_button = _make_styled_button("Arenas", Vector2(140, 48), 18)
+	_ledger_button = _make_styled_button("Ledger", Vector2(112, 48), 17)
+	_ledger_button.pressed.connect(func() -> void:
+		if _ledger_career != null:
+			open_ledger(_ledger_career)
+		elif _cena_career != null:
+			open_ledger(_cena_career))
+	top_bar.add_child(_ledger_button)
+
+	_arenas_button = _make_styled_button("Arenas", Vector2(126, 48), 17)
 	_arenas_button.icon = UiArt.tex(UiArt.ICON_ARENAS)
-	_arenas_button.add_theme_constant_override("icon_max_width", 28)
-	_arenas_button.add_theme_constant_override("h_separation", 8)
+	_arenas_button.add_theme_constant_override("icon_max_width", 26)
+	_arenas_button.add_theme_constant_override("h_separation", 6)
 	_arenas_button.pressed.connect(func() -> void: amphitheatres_pressed.emit())
 	top_bar.add_child(_arenas_button)
 
 	# Sprint 1: careers autosave into their slot; only a subtle indicator remains.
-	_save_button = _make_label("Autosaved", 16, Color(0.80, 0.74, 0.58, 0.85))
-	_save_button.custom_minimum_size = Vector2(175, 48)
+	_save_button = _make_label("Autosaved", 15, Color(0.80, 0.74, 0.58, 0.85))
+	_save_button.custom_minimum_size = Vector2(118, 48)
 	_save_button.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_save_button.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_save_button.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top_bar.add_child(_save_button)
 
-	_title_button = _make_styled_button("Title", Vector2(104, 48), 18)
+	_title_button = _make_styled_button("Title", Vector2(92, 48), 17)
 	_title_button.pressed.connect(func() -> void: back_to_title_pressed.emit())
 	top_bar.add_child(_title_button)
 
@@ -1883,3 +1898,237 @@ func _refresh_politics_buttons(career: CareerState) -> void:
 	_promote_button.tooltip_text = career.promotion_hint()
 	if is_politics_visible():
 		_refresh_politics()
+
+
+# ---------------------------------------------------------------------------
+# Sprint 6 (Job 35): Lazy Economic Ledger & Sponsio (Arena Betting) overlay
+# ---------------------------------------------------------------------------
+
+var _ledger_button: Button
+var _ledger_overlay: Control
+var _ledger_career: CareerState = null
+var _led_title: Label
+var _led_summary: Label
+var _led_matrix_label: Label
+var _led_history_label: Label
+var _led_wager_status: Label
+var _led_bet10_win: Button
+var _led_bet25_win: Button
+var _led_bet10_opp: Button
+var _led_cancel_wager: Button
+var _led_close_button: Button
+
+
+func _build_ledger_overlay() -> Control:
+	var overlay := Control.new()
+	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	var dim := ColorRect.new()
+	dim.color = Color(0.03, 0.02, 0.01, 0.88)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay.add_child(dim)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay.add_child(center)
+
+	var card := _make_card(14)
+	card.custom_minimum_size = Vector2(1180, 640)
+	center.add_child(card)
+
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 8)
+	card.add_child(col)
+
+	_led_title = _make_label("ECONOMIC LEDGER", 22, Color(0.98, 0.84, 0.42))
+	col.add_child(_led_title)
+
+	_led_summary = _make_label("", 15, Color(0.95, 0.90, 0.78))
+	_led_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(_led_summary)
+
+	var cols := HBoxContainer.new()
+	cols.add_theme_constant_override("separation", 12)
+	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	col.add_child(cols)
+
+	var left_card := _make_card(10)
+	left_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left_card.size_flags_stretch_ratio = 1.15
+	cols.add_child(left_card)
+	var left_box := VBoxContainer.new()
+	left_box.add_theme_constant_override("separation", 4)
+	left_card.add_child(left_box)
+	left_box.add_child(_make_left_label("WHO BEARS EACH COST (MEIJER / GAIUS)", 15, Color(0.95, 0.78, 0.40)))
+	_led_matrix_label = _make_left_label("", 13, Color(0.93, 0.88, 0.76))
+	_led_matrix_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	left_box.add_child(_led_matrix_label)
+
+	var right_card := _make_card(10)
+	right_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_card.size_flags_stretch_ratio = 0.85
+	cols.add_child(right_card)
+	var right_box := VBoxContainer.new()
+	right_box.add_theme_constant_override("separation", 4)
+	right_card.add_child(right_box)
+	right_box.add_child(_make_left_label("RECENT MONEY FLOW (LAST 10)", 15, Color(0.95, 0.78, 0.40)))
+	_led_history_label = _make_left_label("", 13, Color(0.90, 0.86, 0.75))
+	_led_history_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	right_box.add_child(_led_history_label)
+
+	var wager_card := _make_card(10)
+	col.add_child(wager_card)
+	var wager_box := VBoxContainer.new()
+	wager_box.add_theme_constant_override("separation", 6)
+	wager_card.add_child(wager_box)
+	wager_box.add_child(_make_left_label("SPONSIO — OPTIONAL PRE-BOUT ARENA BETTING (ASSUMED)", 15, Color(0.95, 0.78, 0.40)))
+	_led_wager_status = _make_left_label("", 14, Color(0.94, 0.89, 0.76))
+	_led_wager_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	wager_box.add_child(_led_wager_status)
+
+	var btn_row := HBoxContainer.new()
+	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	btn_row.add_theme_constant_override("separation", 10)
+	wager_box.add_child(btn_row)
+
+	_led_bet10_win = _make_styled_button("Bet 10d (Win)", Vector2(185, 50), 16)
+	_led_bet10_win.pressed.connect(func() -> void: _on_ledger_bet(10, "win"))
+	btn_row.add_child(_led_bet10_win)
+
+	_led_bet25_win = _make_styled_button("Bet 25d (Win)", Vector2(185, 50), 16)
+	_led_bet25_win.pressed.connect(func() -> void: _on_ledger_bet(25, "win"))
+	btn_row.add_child(_led_bet25_win)
+
+	_led_bet10_opp = _make_styled_button("Bet 10d (Opponent)", Vector2(210, 50), 16)
+	_led_bet10_opp.pressed.connect(func() -> void: _on_ledger_bet(10, "opponent"))
+	btn_row.add_child(_led_bet10_opp)
+
+	_led_cancel_wager = _make_styled_button("Cancel Wager", Vector2(170, 50), 16)
+	_led_cancel_wager.pressed.connect(_on_ledger_cancel_wager)
+	btn_row.add_child(_led_cancel_wager)
+
+	_led_close_button = _make_styled_button("Skip / Back", Vector2(180, 50), 16)
+	_led_close_button.pressed.connect(close_ledger)
+	btn_row.add_child(_led_close_button)
+
+	return overlay
+
+
+func _ensure_ledger_overlay() -> void:
+	if _ledger_overlay == null:
+		_ledger_overlay = _build_ledger_overlay()
+		add_child(_ledger_overlay)
+		_ledger_overlay.visible = false
+
+
+func open_ledger(career: CareerState) -> void:
+	if career == null:
+		return
+	_ensure_ledger_overlay()
+	_ledger_career = career
+	_refresh_ledger()
+	_ledger_overlay.visible = true
+
+
+func close_ledger() -> void:
+	if _ledger_overlay != null:
+		_ledger_overlay.visible = false
+
+
+func is_ledger_visible() -> bool:
+	return _ledger_overlay != null and _ledger_overlay.visible
+
+
+func get_ledger_button() -> Button:
+	return _ledger_button
+
+
+func get_ledger_control(id: String) -> Button:
+	_ensure_ledger_overlay()
+	match id:
+		"bet10_win":
+			return _led_bet10_win
+		"bet25_win":
+			return _led_bet25_win
+		"bet10_opp":
+			return _led_bet10_opp
+		"cancel":
+			return _led_cancel_wager
+		"close":
+			return _led_close_button
+	return null
+
+
+func get_ledger_texts() -> Dictionary:
+	_ensure_ledger_overlay()
+	return {
+		"title": _led_title.text,
+		"summary": _led_summary.text,
+		"matrix": _led_matrix_label.text,
+		"history": _led_history_label.text,
+		"wager": _led_wager_status.text,
+	}
+
+
+func ledger_overlay_rect() -> Rect2:
+	_ensure_ledger_overlay()
+	var card := _ledger_overlay.get_child(1).get_child(0) as Control
+	return card.get_global_rect()
+
+
+func _refresh_ledger() -> void:
+	var c := _ledger_career
+	if c == null or _ledger_overlay == null:
+		return
+	_led_title.text = "ECONOMIC LEDGER - %s - %s" % [c.role_name().to_upper(), c.current_date_label()]
+	var upkeep := c.quarterly_upkeep_preview()
+	var sub := EconomyModel.munus_subsidy(c.role)
+	var sub_txt := ("  |  " + str(sub["label"])) if int(sub["amount"]) > 0 else ""
+	_led_summary.text = "Treasury: %d denarii (%d HS)  |  %s%s" % [
+		c.denarii, c.denarii * EconomyModel.SESTERTII_PER_DENARIUS, str(upkeep["summary"]), sub_txt]
+
+	var m_lines: Array[String] = []
+	for row in c.cost_bearer_matrix():
+		m_lines.append("• %s [%s]: %s" % [str(row["item"]), str(row["bearer"]), str(row["detail"])])
+	_led_matrix_label.text = "\n".join(m_lines)
+
+	if c.economy_ledger.is_empty():
+		_led_history_label.text = "No entries yet. Fight a bout, rest a quarter, host a munus, or place a sponsio."
+	else:
+		var h_lines: Array[String] = []
+		for i in range(c.economy_ledger.size() - 1, -1, -1):
+			var e: Dictionary = c.economy_ledger[i]
+			var d := int(e.get("delta", 0))
+			var sign_s := "+%dd" % d if d > 0 else ("%dd" % d if d < 0 else "0d")
+			h_lines.append("[%s] %s — %s" % [str(e.get("date", "")), sign_s, str(e.get("detail", ""))])
+		_led_history_label.text = "\n".join(h_lines)
+
+	var odds := c.current_wager_odds()
+	if c.has_active_wager():
+		var w := c.active_wager
+		_led_wager_status.text = "Active Sponsio: %dd on %s at %.2fx (vs %s). Settles automatically after the bout (draw refunds stake)." % [
+			int(w.get("stake", 0)), str(w.get("pick", "win")), float(w.get("multiplier", 1.5)), str(w.get("opponent", "opponent"))]
+	else:
+		_led_wager_status.text = "Current Odds (8%% house margin): Your Victory %.2fx  |  Opponent %.2fx. Optional — skip or bet 10d/25d." % [
+			float(odds["win_mult"]), float(odds["opponent_mult"])]
+	var can_bet := c.active and not c.has_active_wager()
+	_led_bet10_win.disabled = not (can_bet and c.denarii >= 10)
+	_led_bet25_win.disabled = not (can_bet and c.denarii >= 25)
+	_led_bet10_opp.disabled = not (can_bet and c.denarii >= 10)
+	_led_cancel_wager.disabled = not c.has_active_wager()
+
+
+func _on_ledger_bet(amount: int, pick: String) -> void:
+	if _ledger_career == null:
+		return
+	_ledger_career.place_wager(amount, pick)
+	_refresh_ledger()
+	_refresh_status_bar(_ledger_career)
+
+
+func _on_ledger_cancel_wager() -> void:
+	if _ledger_career == null:
+		return
+	_ledger_career.cancel_wager()
+	_refresh_ledger()
+	_refresh_status_bar(_ledger_career)
