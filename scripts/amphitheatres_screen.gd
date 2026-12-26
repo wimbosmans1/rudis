@@ -299,6 +299,7 @@ func _build_atlas_body() -> Control:
 	list_outer.add_child(scroll)
 	scroll.scroll_deadzone = 12
 	_list_scroll = scroll
+	TouchScroll.attach(scroll)
 
 	var list_col := VBoxContainer.new()
 	list_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -401,6 +402,7 @@ func _build_timeline_body() -> Control:
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	panel.add_child(scroll)
+	TouchScroll.attach(scroll)
 
 	_timeline_list = VBoxContainer.new()
 	_timeline_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL

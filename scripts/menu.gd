@@ -92,6 +92,8 @@ var _arena_value_button: Button
 
 
 func _ready() -> void:
+	# Touch scrolling fix: every scrolling menu gets the reliable iPhone drag helper.
+	TouchScroll.attach_all.call_deferred(self)
 	layer = 10
 	_title_screen = _build_title_screen()
 	_result_screen = _build_result_screen()

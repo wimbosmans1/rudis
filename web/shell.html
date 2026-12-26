@@ -23,6 +23,8 @@ body {
 
 #canvas {
 	display: block;
+	/* touch-action is not inherited: keep iOS Safari from claiming swipes on the canvas. */
+	touch-action: none;
 }
 
 #canvas:focus {
