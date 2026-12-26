@@ -119,14 +119,14 @@ func _run() -> void:
 		if tr.texture != null and tr.texture.resource_path == UiArt.BANNER:
 			banner_found = true
 	_check(banner_found, "Main Menu shows the Rudis banner art")
-	# Job 27: the Main Menu keeps the three primary buttons and adds Options.
-	_check(menu._title_screen.find_children("*", "Button", true, false).size() == 4,
-		"Main Menu itself has the three primary buttons plus Options")
+	# Job 27 + Sprint 4: Main Menu has the three primary buttons plus Amphitheatres and Options.
+	_check(menu._title_screen.find_children("*", "Button", true, false).size() == 5,
+		"Main Menu itself has the three primary buttons plus Amphitheatres and Options")
 	_check(menu.get_options_button() != null and menu.get_options_button().text == "Options"
 			and menu.get_options_button().icon != null, "Main Menu has Options with a pixel-art icon")
 	await _wait(2)
 	_fits(menu._title_screen, "Main Menu")
-	_buttons_inside([fp, nc, lc, menu.get_options_button()], "Main Menu", 64.0)
+	_buttons_inside([fp, nc, lc, menu.get_amphitheatres_button(), menu.get_options_button()], "Main Menu", 64.0)
 	_no_overlap([fp, nc, lc, menu.get_options_button()], "Main Menu")
 
 	fp.pressed.emit()
@@ -136,7 +136,7 @@ func _run() -> void:
 	var fp_buttons: Array = []
 	for b in menu._free_play_screen.find_children("*", "Button", true, false):
 		fp_buttons.append(b)
-	_check(fp_buttons.size() == 6 + 6 + 2, "Free Play setup has You (6), Opponent (6), Back, Start Fight; Violence moved to Options (%d)" % fp_buttons.size())
+	_check(fp_buttons.size() == 6 + 6 + 2 + 2, "Free Play setup has You (6), Opponent (6), Arena (< >), Back, Start Fight (%d)" % fp_buttons.size())
 	_check(menu.get_start_fight_button().text == "Start Fight", "Free Play setup has Start Fight")
 	_buttons_inside(fp_buttons, "Free Play setup", 40.0)
 	_no_overlap(fp_buttons, "Free Play setup")
@@ -451,6 +451,7 @@ func _run() -> void:
 		UiArt.ICON_SAVE: Vector2i(32, 32),
 		UiArt.ICON_BACK: Vector2i(32, 32),
 		UiArt.ICON_OPTIONS: Vector2i(32, 32),
+		UiArt.ICON_ARENAS: Vector2i(32, 32),
 		UiArt.PANEL: Vector2i(48, 48),
 		UiArt.BUTTON_NORMAL: Vector2i(32, 32),
 		UiArt.BUTTON_HOVER: Vector2i(32, 32),

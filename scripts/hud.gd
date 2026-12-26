@@ -10,6 +10,7 @@ var _player: Fighter
 var _opponent: Fighter
 var _player_bars: Dictionary
 var _opponent_bars: Dictionary
+var _arena_label: Label
 
 
 ## Connects the HUD to the two fighters. Called once by main.gd.
@@ -18,6 +19,16 @@ func setup(player: Fighter, opponent: Fighter) -> void:
 	_opponent = opponent
 	_player_bars = _make_panel(player.display_name, Vector2(30, 20), false)
 	_opponent_bars = _make_panel(opponent.display_name, Vector2(1280 - 30 - BAR_WIDTH, 20), true)
+	_arena_label = Label.new()
+	_arena_label.text = HistoricalData.arena_title_banner(HistoricalData.DEFAULT_ARENA_ID)
+	_arena_label.position = Vector2(490, 22)
+	_arena_label.custom_minimum_size = Vector2(300, 32)
+	_arena_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_arena_label.add_theme_font_size_override("font_size", 16)
+	_arena_label.add_theme_color_override("font_color", Color(0.96, 0.85, 0.48))
+	_arena_label.add_theme_color_override("font_outline_color", Color.BLACK)
+	_arena_label.add_theme_constant_override("outline_size", 5)
+	add_child(_arena_label)
 
 
 func _process(_delta: float) -> void:
@@ -86,3 +97,13 @@ func refresh_names() -> void:
 		return
 	(_player_bars["name"] as Label).text = _player.display_name
 	(_opponent_bars["name"] as Label).text = _opponent.display_name
+
+
+## Updates the centered historical arena banner between the health bars.
+func set_arena_title(title: String) -> void:
+	if _arena_label != null:
+		_arena_label.text = title
+
+
+func get_arena_title() -> String:
+	return _arena_label.text if _arena_label != null else ""

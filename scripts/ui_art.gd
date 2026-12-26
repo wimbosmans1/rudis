@@ -11,6 +11,7 @@ const ICON_LOAD_CAREER := DIR + "icon_load_career.png"
 const ICON_SAVE := DIR + "icon_save.png"
 const ICON_BACK := DIR + "icon_back.png"
 const ICON_OPTIONS := DIR + "icon_options.png"
+const ICON_ARENAS := DIR + "icon_arenas.png"
 const PANEL := DIR + "panel_frame.png"
 const BUTTON_NORMAL := DIR + "button_normal.png"
 const BUTTON_HOVER := DIR + "button_hover.png"
@@ -18,7 +19,7 @@ const BUTTON_PRESSED := DIR + "button_pressed.png"
 
 const ALL_TEXTURES: Array[String] = [
 	BANNER, ICON_FREE_PLAY, ICON_NEW_CAREER, ICON_LOAD_CAREER, ICON_SAVE, ICON_BACK,
-	ICON_OPTIONS, PANEL, BUTTON_NORMAL, BUTTON_HOVER, BUTTON_PRESSED,
+	ICON_OPTIONS, ICON_ARENAS, PANEL, BUTTON_NORMAL, BUTTON_HOVER, BUTTON_PRESSED,
 ]
 
 

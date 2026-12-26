@@ -15,6 +15,8 @@ signal recruit_requested
 signal promote_career_pressed
 ## Job 24: open the 10-slot screen in Save mode.
 signal save_career_pressed
+## Sprint 4: open the Amphitheatres Atlas from the Ludus.
+signal amphitheatres_pressed
 
 var _ludus_view: Control
 var _result_view: Control
@@ -32,6 +34,7 @@ var _action_buttons: Dictionary = {}
 var _enter_arena_button: Button
 var _title_button: Button
 var _save_button: Button
+var _arenas_button: Button
 
 # Phase 2: Free Gladiator contracts.
 var _contract_row: HBoxContainer
@@ -312,6 +315,10 @@ func get_save_career_button() -> Button:
 	return _save_button
 
 
+func get_arenas_button() -> Button:
+	return _arenas_button
+
+
 func get_result_primary_button() -> Button:
 	return _res_primary_button
 
@@ -325,15 +332,19 @@ func refresh(career: CareerState) -> void:
 	var is_free := career.role == CareerState.Role.FREE_GLADIATOR
 	var is_lanista := career.role == CareerState.Role.LANISTA
 
+	var arena_info := career.current_arena_data()
+	var milestone := career.current_milestone()
+	var arena_short := str(arena_info["name"]).to_upper()
+	var era_short := str(milestone["date_label"])
 	if is_free:
-		_header_label.text = "FREE GLADIATOR · CAPUA · WEEK %d · CONTRACT %d / %d" % [
-			career.week, career.bout_number, career.stage_total_bouts()]
+		_header_label.text = "FREE GLADIATOR · %s · %s · WK %d (%d/%d)" % [
+			era_short, arena_short, career.week, career.bout_number, career.stage_total_bouts()]
 	elif is_lanista:
-		_header_label.text = "LANISTA · CAPUA LUDUS · WEEK %d · WINS %d" % [
-			career.week, career.lanista_wins]
+		_header_label.text = "LANISTA · %s · %s · WK %d · WINS %d" % [
+			era_short, arena_short, career.week, career.lanista_wins]
 	else:
-		_header_label.text = "CAPUA LUDUS · 73 BC · WEEK %d · BOUT %d / %d" % [
-			career.week, career.bout_number, career.stage_total_bouts()]
+		_header_label.text = "CAPUA LUDUS · %s · %s · WK %d (%d/%d)" % [
+			era_short, arena_short, career.week, career.bout_number, career.stage_total_bouts()]
 
 	# Roster panel (Lanista only).
 	_roster_panel.visible = is_lanista
@@ -404,22 +415,27 @@ func refresh(career: CareerState) -> void:
 					str(c["label"]), opp_c, int(c["purse"]), int(c["fame"])]
 				var sel := i == career.selected_contract_index
 				cbtn.modulate = Color(1.0, 0.88, 0.42) if sel else Color(0.80, 0.80, 0.84)
-		_bout_label.text = "Selected: %s %s   |   Missio if defeated: %d%%" % [
+		_bout_label.text = "Selected: %s %s   |   Missio: %d%%\nArena: %s (%s)   |   Era: %s" % [
 			career.opponent_rank,
 			Fighter.class_name_of(career.opponent_kind),
 			int(round(career.missio_survival_chance() * 100.0)),
+			str(arena_info["name"]),
+			str(arena_info["capacity"]),
+			str(milestone["title"]),
 		]
 	else:
 		_bout_header_label.text = "SCHEDULED BOUT (REALISTIC PAIRING)"
 		_bout_label.text = (
-			"NEXT BOUT: %s %s\n" +
-			"Purse: %d Denarii   |   Fame: +%d   |   Missio if defeated: %d%%"
+			"NEXT BOUT: %s %s   |   Arena: %s\n" +
+			"Purse: %d Denarii   |   Fame: +%d   |   Missio: %d%%   |   Era: %s"
 		) % [
 			career.opponent_rank,
 			Fighter.class_name_of(career.opponent_kind),
+			str(arena_info["name"]),
 			int(spec["purse"]),
 			int(spec["fame"]),
 			int(round(career.missio_survival_chance() * 100.0)),
+			str(milestone["title"]),
 		]
 
 	_actions_label.text = "Ludus Actions Left: %d / %d" % [career.actions_left, CareerState.ACTIONS_PER_WEEK]
@@ -481,19 +497,27 @@ func _build_ludus_view() -> Control:
 	top_bar.add_theme_constant_override("separation", 12)
 	root_col.add_child(top_bar)
 
-	_header_label = _make_label("CAPUA LUDUS · 73 BC", 28, Color(0.96, 0.82, 0.42))
+	_header_label = _make_label("CAPUA LUDUS · 73 BC", 22, Color(0.96, 0.82, 0.42))
 	_header_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_header_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_header_label.clip_text = true
 	top_bar.add_child(_header_label)
 
-	_save_button = _make_styled_button("Save Career", Vector2(230, 56), 22)
+	_arenas_button = _make_styled_button("Arenas", Vector2(150, 54), 19)
+	_arenas_button.icon = UiArt.tex(UiArt.ICON_ARENAS)
+	_arenas_button.add_theme_constant_override("icon_max_width", 32)
+	_arenas_button.add_theme_constant_override("h_separation", 8)
+	_arenas_button.pressed.connect(func() -> void: amphitheatres_pressed.emit())
+	top_bar.add_child(_arenas_button)
+
+	_save_button = _make_styled_button("Save Career", Vector2(190, 54), 19)
 	_save_button.icon = UiArt.tex(UiArt.ICON_SAVE)
-	_save_button.add_theme_constant_override("icon_max_width", 40)
-	_save_button.add_theme_constant_override("h_separation", 10)
+	_save_button.add_theme_constant_override("icon_max_width", 32)
+	_save_button.add_theme_constant_override("h_separation", 8)
 	_save_button.pressed.connect(func() -> void: save_career_pressed.emit())
 	top_bar.add_child(_save_button)
 
-	_title_button = _make_styled_button("Title", Vector2(128, 56), 20)
+	_title_button = _make_styled_button("Title", Vector2(110, 54), 19)
 	_title_button.pressed.connect(func() -> void: back_to_title_pressed.emit())
 	top_bar.add_child(_title_button)
 

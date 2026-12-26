@@ -161,6 +161,9 @@ var lanista_milestone_reached := false
 var legacy_path: String = LegacyState.SAVE_PATH
 ## Job 24: which of the 10 manual save slots this career is linked to (0 = none).
 var current_slot := 0
+## Sprint 4 (Job 32): active historical arena & timeline milestone index.
+var current_arena_id: String = "pompeii"
+var timeline_index: int = 1
 
 ## Optional deterministic hook for tests (if >= 0.0, used instead of RNG for missio roll).
 var forced_missio_roll := -1.0
@@ -332,8 +335,23 @@ func promote_to_lanista() -> bool:
 	return true
 
 
+## Syncs current_arena_id and timeline_index to career progression.
+func _sync_arena_and_timeline() -> void:
+	current_arena_id = HistoricalData.career_arena_for(role, bout_number, lanista_wins)
+	timeline_index = HistoricalData.career_timeline_index_for(role, bout_number, lanista_wins)
+
+
+func current_arena_data() -> Dictionary:
+	return HistoricalData.get_amphitheatre(current_arena_id)
+
+
+func current_milestone() -> Dictionary:
+	return HistoricalData.get_milestone(timeline_index)
+
+
 ## Schedules a realistic Roman opponent for the current bout_number.
 func schedule_next_bout() -> void:
+	_sync_arena_and_timeline()
 	if role == Role.FREE_GLADIATOR:
 		generate_contracts()
 		return
@@ -347,6 +365,7 @@ func schedule_next_bout() -> void:
 
 ## Generates 2 realistic bout contracts for the current Free Gladiator week.
 func generate_contracts() -> void:
+	_sync_arena_and_timeline()
 	contracts.clear()
 	var idx := clampi(bout_number - 1, 0, FREE_BOUT_LADDER.size() - 1)
 	var base: Dictionary = FREE_BOUT_LADDER[idx]
@@ -1044,6 +1063,8 @@ func save_to_disk(path: String = SAVE_PATH) -> bool:
 	cfg.set_value("career", "lanista_milestone_reached", lanista_milestone_reached)
 	cfg.set_value("career", "status", status)
 	cfg.set_value("career", "current_slot", current_slot)
+	cfg.set_value("career", "current_arena_id", current_arena_id)
+	cfg.set_value("career", "timeline_index", timeline_index)
 	return cfg.save(path) == OK
 
 
@@ -1108,6 +1129,12 @@ func load_from_disk(path: String = SAVE_PATH) -> bool:
 	lanista_milestone_reached = bool(cfg.get_value("career", "lanista_milestone_reached", false))
 	if role == Role.LANISTA and not roster.is_empty():
 		_sync_from_selected_fighter()
+	# Sprint 4: load arena & timeline with safe backwards-compatible defaults for older saves.
+	var default_arena := HistoricalData.career_arena_for(role, bout_number, lanista_wins)
+	var loaded_arena := str(cfg.get_value("career", "current_arena_id", default_arena))
+	current_arena_id = loaded_arena if HistoricalData.has_amphitheatre(loaded_arena) else default_arena
+	var default_tl := HistoricalData.career_timeline_index_for(role, bout_number, lanista_wins)
+	timeline_index = clampi(int(cfg.get_value("career", "timeline_index", default_tl)), 0, HistoricalData.TIMELINE.size() - 1)
 	return true
 
 

@@ -28,8 +28,11 @@ signal slot_save_requested(slot_index: int)
 signal slot_delete_requested(slot_index: int)
 signal save_career_requested
 signal slots_back_to_ludus_pressed
+## Sprint 4: Amphitheatres Atlas & Free Play arena selector.
+signal arena_chosen(arena_id: String)
+signal ludus_amphitheatres_requested
 
-enum Page { MAIN, FREE_PLAY, NEW_CAREER, LOAD_SLOTS, SAVE_SLOTS, OPTIONS }
+enum Page { MAIN, FREE_PLAY, NEW_CAREER, LOAD_SLOTS, SAVE_SLOTS, OPTIONS, AMPHITHEATRES }
 
 var _title_screen: Control
 var _result_screen: Control
@@ -73,6 +76,15 @@ var _sfx_on := true
 signal music_toggled(enabled: bool)
 signal sfx_toggled(enabled: bool)
 
+# Sprint 4: Amphitheatres Atlas & Free Play arena selector.
+var _amphitheatres_screen: AmphitheatresScreen
+var _amphitheatres_button: Button
+var _amphitheatres_return_to_ludus := false
+var _selected_arena_id: String = HistoricalData.DEFAULT_ARENA_ID
+var _arena_prev_button: Button
+var _arena_next_button: Button
+var _arena_value_label: Label
+
 
 func _ready() -> void:
 	layer = 10
@@ -90,6 +102,7 @@ func _ready() -> void:
 	_ludus_screen.recruit_requested.connect(func() -> void: career_recruit_pressed.emit())
 	_ludus_screen.promote_career_pressed.connect(func() -> void: career_promote_pressed.emit())
 	_ludus_screen.save_career_pressed.connect(_on_save_career_pressed)
+	_ludus_screen.amphitheatres_pressed.connect(func() -> void: ludus_amphitheatres_requested.emit())
 	_free_play_screen = _build_free_play_screen()
 	_new_career_screen = _build_new_career_screen()
 	_slots_screen = SaveSlotsScreen.new()
@@ -99,6 +112,9 @@ func _ready() -> void:
 	_slots_screen.slot_delete_requested.connect(func(i: int) -> void: slot_delete_requested.emit(i))
 	_slots_screen.back_pressed.connect(_on_slots_back)
 	_options_screen = _build_options_screen()
+	_amphitheatres_screen = AmphitheatresScreen.new()
+	add_child(_amphitheatres_screen)
+	_amphitheatres_screen.back_pressed.connect(_on_amphitheatres_back)
 	var settings := get_node_or_null("/root/Settings")
 	if settings != null:
 		_music_on = settings.music_enabled
@@ -110,7 +126,7 @@ func _ready() -> void:
 
 func texture_filter_nearest() -> void:
 	# Pixel-art UI must stay crisp (no blurry linear upscaling).
-	for screen in [_title_screen, _free_play_screen, _new_career_screen, _result_screen, _slots_screen, _options_screen]:
+	for screen in [_title_screen, _free_play_screen, _new_career_screen, _result_screen, _slots_screen, _options_screen, _amphitheatres_screen]:
 		if screen is CanvasItem:
 			(screen as CanvasItem).texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 
@@ -122,6 +138,8 @@ func _hide_pages() -> void:
 	_slots_screen.close()
 	if _options_screen != null:
 		_options_screen.visible = false
+	if _amphitheatres_screen != null:
+		_amphitheatres_screen.close()
 
 
 ## Main Menu (the 3-option hub).
@@ -178,6 +196,64 @@ func show_options() -> void:
 	_refresh_toggle_buttons()
 	_refresh_violence_buttons()
 	_options_back_button.grab_focus()
+
+
+func show_amphitheatres(career: CareerState = null, return_to_ludus: bool = false) -> void:
+	_hide_pages()
+	_result_screen.visible = false
+	_ludus_screen.hide_screen()
+	_amphitheatres_return_to_ludus = return_to_ludus
+	_amphitheatres_screen.open(career)
+	_page = Page.AMPHITHEATRES
+
+
+func _on_amphitheatres_back() -> void:
+	if _amphitheatres_return_to_ludus:
+		_amphitheatres_return_to_ludus = false
+		slots_back_to_ludus_pressed.emit()
+	else:
+		show_title()
+
+
+func is_amphitheatres_visible() -> bool:
+	return _amphitheatres_screen != null and _amphitheatres_screen.visible
+
+
+func get_amphitheatres_screen() -> AmphitheatresScreen:
+	return _amphitheatres_screen
+
+
+func get_amphitheatres_button() -> Button:
+	return _amphitheatres_button
+
+
+func get_selected_arena_id() -> String:
+	return _selected_arena_id
+
+
+func set_selected_arena_id(id: String) -> void:
+	var data := HistoricalData.get_amphitheatre(id)
+	_selected_arena_id = str(data["id"])
+	_refresh_arena_selector()
+
+
+func cycle_arena(step: int) -> void:
+	var ids := HistoricalData.AMPHITHEATRE_ORDER
+	var idx := ids.find(_selected_arena_id)
+	if idx < 0:
+		idx = 0
+	idx = (idx + step + ids.size()) % ids.size()
+	_selected_arena_id = ids[idx]
+	_refresh_arena_selector()
+	arena_chosen.emit(_selected_arena_id)
+
+
+func get_arena_prev_button() -> Button:
+	return _arena_prev_button
+
+
+func get_arena_next_button() -> Button:
+	return _arena_next_button
 
 
 func is_options_visible() -> bool:
@@ -590,10 +666,20 @@ func _build_title_screen() -> Control:
 	_load_career_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_load_career_button.pressed.connect(show_load_slots)
 	column.add_child(_load_career_button)
-	_options_button = UiArt.make_button("Options", Vector2(520, 64), 28, UiArt.ICON_OPTIONS)
+	var bottom_row := HBoxContainer.new()
+	bottom_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	bottom_row.add_theme_constant_override("separation", 12)
+	column.add_child(bottom_row)
+
+	_amphitheatres_button = UiArt.make_button("Amphitheatres", Vector2(254, 64), 24, UiArt.ICON_ARENAS)
+	_amphitheatres_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_amphitheatres_button.pressed.connect(func() -> void: show_amphitheatres(null, false))
+	bottom_row.add_child(_amphitheatres_button)
+
+	_options_button = UiArt.make_button("Options", Vector2(254, 64), 24, UiArt.ICON_OPTIONS)
 	_options_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_options_button.pressed.connect(show_options)
-	column.add_child(_options_button)
+	bottom_row.add_child(_options_button)
 	_start_button = _free_play_button
 	return screen
 
@@ -617,6 +703,7 @@ func _build_free_play_screen() -> Control:
 	column.add_child(_make_label("FREE PLAY", 52, Color(0.95, 0.8, 0.4)))
 	column.add_child(_make_type_row("You", "player"))
 	column.add_child(_make_type_row("Opponent", "opponent"))
+	column.add_child(_make_arena_row())
 	var cta := HBoxContainer.new()
 	cta.alignment = BoxContainer.ALIGNMENT_CENTER
 	cta.add_theme_constant_override("separation", 24)
@@ -631,6 +718,36 @@ func _build_free_play_screen() -> Control:
 		"Move: A / D or arrows    Attacks: J / K    Signature: U    Block: L or Shift    Roll: Space", 18, Color(0.9, 0.9, 0.9)))
 	screen.visible = false
 	return screen
+
+
+func _make_arena_row() -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 10)
+	var label := _make_label("Arena", 24, Color.WHITE)
+	label.custom_minimum_size = Vector2(140, 0)
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(label)
+	_arena_prev_button = UiArt.make_button("<", Vector2(72, 56), 26)
+	_arena_prev_button.pressed.connect(cycle_arena.bind(-1))
+	row.add_child(_arena_prev_button)
+	_arena_value_label = _make_label("", 22, Color(0.98, 0.86, 0.44))
+	_arena_value_label.custom_minimum_size = Vector2(430, 56)
+	_arena_value_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(_arena_value_label)
+	_arena_next_button = UiArt.make_button(">", Vector2(72, 56), 26)
+	_arena_next_button.pressed.connect(cycle_arena.bind(1))
+	row.add_child(_arena_next_button)
+	_refresh_arena_selector()
+	return row
+
+
+func _refresh_arena_selector() -> void:
+	if _arena_value_label == null:
+		return
+	var data := HistoricalData.get_amphitheatre(_selected_arena_id)
+	var period := str(data["games_period"]).split(" (")[0]
+	_arena_value_label.text = "%s  (%s)" % [str(data["name"]), period]
 
 
 func _build_new_career_screen() -> Control:

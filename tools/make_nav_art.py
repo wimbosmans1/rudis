@@ -407,6 +407,33 @@ def icon_options():
     cv.save("icon_options.png")
 
 
+
+def icon_arenas():
+    """Miniature Roman amphitheatre facade: two tiers of travertine arches."""
+    cv = Canvas(32, 32)
+    # Curved stone facade body
+    cv.rect(4, 11, 27, 26, STONE)
+    cv.hline(5, 26, 10, STONE_HI)
+    cv.hline(4, 27, 11, STONE_HI)
+    cv.hline(4, 27, 18, BRONZE)
+    cv.hline(4, 27, 26, STONE_DK)
+    cv.vline(26, 11, 26, STONE_SH)
+    cv.vline(27, 11, 26, STONE_DK)
+    # Upper & lower arches
+    for ax in (7, 13, 19, 24):
+        cv.rect(ax, 13, ax + 2, 17, DARKWOOD_DK)
+        cv.p(ax + 1, 12, STONE_HI)
+        cv.rect(ax, 20, ax + 2, 25, DARKWOOD_DK)
+        cv.p(ax + 1, 19, STONE_HI)
+    # Velarium masts & crimson pennants
+    for mx in (7, 15, 23):
+        cv.vline(mx, 6, 9, WOOD_DK)
+        cv.hline(mx + 1, mx + 3, 6, WAX_HI)
+        cv.hline(mx + 1, mx + 2, 7, WAX)
+    outline(cv)
+    cv.save("icon_arenas.png")
+
+
 def nine_slice_frame(name, face, face_hi, face_lo, rim, rim_hi, rim_lo, size=48, inner=10):
     cv = Canvas(size, size)
     s = size - 1
@@ -469,6 +496,7 @@ if __name__ == "__main__":
     icon_save()
     icon_back()
     icon_options()
+    icon_arenas()
     panel_frame()
     nine_slice_frame("button_normal.png", DARKWOOD, DARKWOOD_HI, DARKWOOD_DK, BRONZE, BRONZE_HI, BRONZE_DK, 32, 8)
     nine_slice_frame("button_hover.png", (84, 54, 32, 255), (116, 80, 46, 255), DARKWOOD, BRONZE_HI, (255, 232, 160, 255), BRONZE_MID, 32, 8)

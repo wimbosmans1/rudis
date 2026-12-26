@@ -82,6 +82,8 @@ func _ready() -> void:
 	menu.slot_delete_requested.connect(_on_slot_delete)
 	menu.save_career_requested.connect(_on_save_career)
 	menu.slots_back_to_ludus_pressed.connect(_on_slots_back_to_ludus)
+	menu.arena_chosen.connect(_on_arena_chosen)
+	menu.ludus_amphitheatres_requested.connect(_on_ludus_amphitheatres_requested)
 	_apply_chosen_types()
 
 	# On phones the screen is used edge to edge: the arena plus big buttons
@@ -101,6 +103,7 @@ func start_round() -> void:
 	in_career_mode = false
 	ai_controller.reaction_time = DEFAULT_AI_REACTION
 	ai_controller.correct_block_chance = DEFAULT_AI_BLOCK
+	_apply_arena(menu.get_selected_arena_id())
 	_apply_chosen_types()
 	_reset_fighters()
 	menu.hide_all()
@@ -142,6 +145,7 @@ func start_career_bout() -> void:
 	if not career.can_enter_arena():
 		return
 	in_career_mode = true
+	_apply_arena(career.current_arena_id)
 	player.apply_class(career.player_kind)
 	opponent.apply_class(career.opponent_kind)
 	_reset_fighters()
@@ -197,6 +201,21 @@ func _on_save_career() -> void:
 
 func _on_slots_back_to_ludus() -> void:
 	menu.show_ludus(career)
+
+
+func _on_ludus_amphitheatres_requested() -> void:
+	sfx.unlock()
+	menu.show_amphitheatres(career, true)
+
+
+func _on_arena_chosen(arena_id: String) -> void:
+	if not in_career_mode:
+		_apply_arena(arena_id)
+
+
+func _apply_arena(arena_id: String) -> void:
+	arena.set_arena(arena_id)
+	hud.set_arena_title(HistoricalData.arena_title_banner(arena_id))
 
 
 func _on_slot_save(slot_index: int) -> void:
@@ -269,6 +288,7 @@ func _on_career_back_to_title() -> void:
 	round_active = false
 	sfx.set_fight_active(false)
 	legacy.load_from_disk(career.legacy_path)
+	_apply_arena(menu.get_selected_arena_id())
 	_apply_chosen_types()
 	_reset_fighters()
 	menu.set_legacy(legacy)
@@ -317,6 +337,7 @@ func _on_ludus_action(action_id: String) -> void:
 
 
 func _preview_career_fighters() -> void:
+	_apply_arena(career.current_arena_id)
 	player.apply_class(career.player_kind)
 	opponent.apply_class(career.opponent_kind)
 	_reset_fighters()
