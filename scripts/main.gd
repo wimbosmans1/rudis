@@ -75,9 +75,13 @@ func _ready() -> void:
 	menu.career_new_pressed.connect(_on_career_new)
 	menu.career_title_pressed.connect(_on_career_back_to_title)
 	menu.career_contract_selected.connect(_on_career_contract_selected)
+	menu.career_auctoramentum_signed.connect(_on_career_auctoramentum_signed)
 	menu.career_fighter_selected.connect(_on_career_fighter_selected)
 	menu.career_recruit_pressed.connect(_on_career_recruit)
 	menu.career_promote_pressed.connect(_on_career_promote)
+	menu.career_become_lanista_pressed.connect(_on_career_become_lanista)
+	menu.career_continue_free_pressed.connect(_on_career_continue_free)
+	menu.career_retire_free_pressed.connect(_on_career_retire_free)
 	menu.type_chosen.connect(_on_type_chosen)
 	menu.violence_chosen.connect(_on_violence_chosen)
 	menu.set_violence_level(blood_fx.level)
@@ -310,7 +314,7 @@ func _on_slot_load(slot_index: int) -> void:
 	_set_controls_enabled(false)
 	# Sprint 1: a career autosaved at retirement (rudis earned / circuit done)
 	# returns to its promotion choice.
-	if career.status == "freed" or career.status == "free_champion":
+	if career.status == "freed" or career.status == "free_champion" or career.status == "retired":
 		career.active = false
 		menu.show_career_result(career, {"outcome": career.status, "opponent_name": "your rival"})
 		return
@@ -372,6 +376,47 @@ func _on_career_back_to_title() -> void:
 	menu.show_title()
 
 
+func _on_career_become_lanista() -> void:
+	if not career.promote_to_lanista():
+		return
+	career.autosave()
+	legacy.load_from_disk(career.legacy_path)
+	menu.set_legacy(legacy)
+	menu.set_has_saved_career(CareerState.has_saved_career())
+	_preview_career_fighters()
+	menu.show_ludus(career)
+
+
+func _on_career_continue_free() -> void:
+	if not career.continue_as_free_gladiator():
+		return
+	career.autosave()
+	legacy.load_from_disk(career.legacy_path)
+	menu.set_legacy(legacy)
+	menu.set_has_saved_career(CareerState.has_saved_career())
+	_preview_career_fighters()
+	menu.show_ludus(career)
+
+
+func _on_career_retire_free() -> void:
+	if not career.retire_as_free_man():
+		return
+	career.autosave()
+	legacy.load_from_disk(career.legacy_path)
+	menu.set_legacy(legacy)
+	menu.set_has_saved_career(CareerState.has_saved_career())
+	menu.show_career_result(career, {"outcome": "retired"})
+
+
+func _on_career_auctoramentum_signed(index: int) -> void:
+	var res := career.sign_auctoramentum(index)
+	if bool(res.get("ok", false)):
+		career.save_to_disk()
+		career.autosave()
+		_preview_career_fighters()
+		menu.refresh_ludus(career)
+
+
 func _on_career_contract_selected(index: int) -> void:
 	if career.select_contract(index):
 		career.save_to_disk()
@@ -399,6 +444,8 @@ func _on_career_recruit() -> void:
 
 func _on_ludus_action(action_id: String) -> void:
 	match action_id:
+		"palus_train":
+			career.palus_train()
 		"train_strength":
 			career.train("strength")
 		"train_endurance":
@@ -407,6 +454,8 @@ func _on_ludus_action(action_id: String) -> void:
 			career.train("skill")
 		"rest":
 			career.rest_or_heal()
+		"rest_quarter":
+			career.rest_quarter()
 		"repair":
 			career.repair_gear()
 		"upgrade":

@@ -182,7 +182,7 @@ func _run() -> void:
 	var d0 := run_c.denarii
 	var win1 := run_c.record_bout_result(true, 78.0)
 	_check(str(win1["outcome"]) == "win", "Bout 1 win returns outcome 'win'")
-	_check(run_c.denarii == d0 + 12 and run_c.fame == 17, "Bout 1 clean win awards purse (12d) + fame (12 + 5 clean)")
+	_check(run_c.denarii == d0 + 14 and run_c.fame == 17, "Bout 1 clean win awards purse (12d + 20% slave share = 14d) + fame (12 + 5 clean)")
 	_check(run_c.week == 2 and run_c.bout_number == 2 and run_c.actions_left == 2, "win advances to Week 2, Bout 2 with 2 actions")
 	_check(is_equal_approx(run_c.health, 78.0) and run_c.gear_condition < 100.0, "win carries over HP and applies gear wear")
 	_check(Fighter.is_realistic_pairing(run_c.player_kind, run_c.opponent_kind), "Bout 2 opponent is still realistic")

@@ -14,9 +14,13 @@ signal career_return_ludus_pressed
 signal career_new_pressed
 signal career_title_pressed
 signal career_contract_selected(index: int)
+signal career_auctoramentum_signed(index: int)
 signal career_fighter_selected(index: int)
 signal career_recruit_pressed
 signal career_promote_pressed
+signal career_become_lanista_pressed
+signal career_continue_free_pressed
+signal career_retire_free_pressed
 signal role_chosen(role: int)
 ## who is "player" or "opponent". kind is Fighter.GladiatorClass.
 signal type_chosen(who: String, kind: int)
@@ -105,9 +109,13 @@ func _ready() -> void:
 	_ludus_screen.new_career_pressed.connect(func() -> void: career_new_pressed.emit())
 	_ludus_screen.back_to_title_pressed.connect(func() -> void: career_title_pressed.emit())
 	_ludus_screen.contract_selected.connect(func(idx: int) -> void: career_contract_selected.emit(idx))
+	_ludus_screen.auctoramentum_signed.connect(func(idx: int) -> void: career_auctoramentum_signed.emit(idx))
 	_ludus_screen.fighter_selected.connect(func(idx: int) -> void: career_fighter_selected.emit(idx))
 	_ludus_screen.recruit_requested.connect(func() -> void: career_recruit_pressed.emit())
 	_ludus_screen.promote_career_pressed.connect(func() -> void: career_promote_pressed.emit())
+	_ludus_screen.become_lanista_pressed.connect(func() -> void: career_become_lanista_pressed.emit())
+	_ludus_screen.continue_free_pressed.connect(func() -> void: career_continue_free_pressed.emit())
+	_ludus_screen.retire_free_pressed.connect(func() -> void: career_retire_free_pressed.emit())
 	_ludus_screen.save_career_pressed.connect(_on_save_career_pressed)
 	_ludus_screen.amphitheatres_pressed.connect(func() -> void: ludus_amphitheatres_requested.emit())
 	_free_play_screen = _build_free_play_screen()

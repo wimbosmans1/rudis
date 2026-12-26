@@ -17,6 +17,7 @@ const ROLE_NAMES := {
 
 var unlocked_roles: Array[int] = [ROLE_SLAVE]
 var rudis_earned := 0
+var free_retirements := 0
 var runs_played := 0
 var best_fame := 0
 var highest_role := ROLE_SLAVE
@@ -25,6 +26,7 @@ var highest_role := ROLE_SLAVE
 func reset() -> void:
 	unlocked_roles = [ROLE_SLAVE]
 	rudis_earned = 0
+	free_retirements = 0
 	runs_played = 0
 	best_fame = 0
 	highest_role = ROLE_SLAVE
@@ -63,13 +65,25 @@ func record_rudis_earned(fame_value: int) -> bool:
 	return unlock_role(ROLE_FREE_GLADIATOR)
 
 
+func record_free_retirement(fame_value: int) -> void:
+	free_retirements += 1
+	record_fame(fame_value)
+	unlock_role(ROLE_FREE_GLADIATOR)
+
+
 func record_free_gladiator_completed(fame_value: int) -> bool:
 	record_fame(fame_value)
 	return unlock_role(ROLE_LANISTA)
 
 
+func record_lanista_founded(fame_value: int) -> bool:
+	record_fame(fame_value)
+	unlock_role(ROLE_FREE_GLADIATOR)
+	return unlock_role(ROLE_LANISTA)
+
+
 func has_history() -> bool:
-	return rudis_earned > 0 or runs_played > 0
+	return rudis_earned > 0 or runs_played > 0 or free_retirements > 0
 
 
 func summary_text() -> String:
@@ -87,6 +101,7 @@ func save_to_disk(path: String = SAVE_PATH) -> bool:
 		packed.append(int(r))
 	cfg.set_value("legacy", "unlocked_roles", packed)
 	cfg.set_value("legacy", "rudis_earned", rudis_earned)
+	cfg.set_value("legacy", "free_retirements", free_retirements)
 	cfg.set_value("legacy", "runs_played", runs_played)
 	cfg.set_value("legacy", "best_fame", best_fame)
 	cfg.set_value("legacy", "highest_role", highest_role)
@@ -106,6 +121,7 @@ func load_from_disk(path: String = SAVE_PATH) -> bool:
 				unlocked_roles.append(ri)
 	unlocked_roles.sort()
 	rudis_earned = maxi(0, int(cfg.get_value("legacy", "rudis_earned", 0)))
+	free_retirements = maxi(0, int(cfg.get_value("legacy", "free_retirements", 0)))
 	runs_played = maxi(0, int(cfg.get_value("legacy", "runs_played", 0)))
 	best_fame = maxi(0, int(cfg.get_value("legacy", "best_fame", 0)))
 	highest_role = clampi(int(cfg.get_value("legacy", "highest_role", ROLE_SLAVE)), ROLE_SLAVE, ROLE_LANISTA)
@@ -115,7 +131,7 @@ func load_from_disk(path: String = SAVE_PATH) -> bool:
 	return true
 
 
-func clear_save(path: String = SAVE_PATH) -> void:
+static func clear_save(path: String = SAVE_PATH) -> void:
 	if FileAccess.file_exists(path):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 

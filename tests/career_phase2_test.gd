@@ -299,7 +299,7 @@ func _run() -> void:
 	_main.menu.show_career_result(_main.career, ui_freed)
 	await _wait(2)
 	var prim_btn: Button = _main.menu.get_ludus_screen().get_result_primary_button()
-	_check(prim_btn.text == "Continue as Free Gladiator", "Rudis result screen primary CTA is 'Continue as Free Gladiator'")
+	_check(prim_btn.text == "Sign Auctoramentum", "Rudis result screen primary CTA is 'Sign Auctoramentum'")
 	var freed_res_size: Vector2 = _main.menu.get_ludus_screen().get_result_root().get_combined_minimum_size()
 	_check(freed_res_size.x <= 1280.0 and freed_res_size.y <= 720.0,
 		"Rudis Result screen fits within 1280 x 720 (%.0f x %.0f)" % [freed_res_size.x, freed_res_size.y])
@@ -323,8 +323,8 @@ func _run() -> void:
 	var ui_champ: Dictionary = _main.career.record_bout_result(true, 76.0)
 	_main.menu.show_career_result(_main.career, ui_champ)
 	await _wait(2)
-	_check(prim_btn.text == "Found Your Ludus (Become Lanista)",
-		"Free Gladiator championship result CTA is 'Found Your Ludus (Become Lanista)'")
+	_check(prim_btn.text == "Become a Lanista",
+		"Free Gladiator championship result CTA is 'Become a Lanista'")
 	prim_btn.pressed.emit()
 	await _wait(2)
 	_check(_main.menu.is_ludus_visible() and _main.career.role == R.LANISTA and _main.career.living_roster_count() == 2,

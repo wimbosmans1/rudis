@@ -55,6 +55,44 @@ const FREE_TRAIN_CAP := 0.24         ## ASSUMED: Free Gladiator / Lanista traini
 const REST_FREE_HEAL := 25.0
 const MEDICUS_COST := 8
 const MEDICUS_HEAL := 50.0
+const REST_QUARTER_HEAL := 40.0       ## ASSUMED: full quarter recovery in ludus infirmary/barracks.
+const REST_QUARTER_XP := 25           ## ASSUMED: light palus conditioning XP during a rest quarter.
+
+## Sprint 2: Quarterly time progression (1 turn = 1 quarter / 3 months, fitting Meijer's ~2-3 bouts/year).
+const START_YEAR := -73               ## Capua ludus starting year (73 BC, negative = BC, positive = AD, no year 0).
+const QUARTER_NAMES := {
+	1: "Q1 (Winter)",
+	2: "Q2 (Spring)",
+	3: "Q3 (Summer)",
+	4: "Q4 (Autumn)",
+}
+
+## Sprint 2: Prize money bonus shares (Fik Meijer: slaves received 20%, free auctorati 25%).
+const SLAVE_BONUS_SHARE := 0.20       ## Sourced: Fik Meijer — slave gladiator bonus share (20%).
+const FREE_BONUS_SHARE := 0.25        ## Sourced: Fik Meijer — free auctoratus bonus share (25%).
+
+## Sprint 2: Authentic Roman ludus ranks (Tiro -> Veteranus -> Secundus Palus -> Primus Palus).
+enum LudusRank { TIRO, VETERANUS, SECUNDUS_PALUS, PRIMUS_PALUS }
+
+const LUDUS_RANK_NAMES := {
+	LudusRank.TIRO: "Tiro",
+	LudusRank.VETERANUS: "Veteranus",
+	LudusRank.SECUNDUS_PALUS: "Secundus Palus",
+	LudusRank.PRIMUS_PALUS: "Primus Palus",
+}
+
+## Sprint 2: Gladiator level & palus training progression (numbers marked ASSUMED).
+const XP_LEVEL_BASE := 100            ## ASSUMED: XP required for Lv 1 -> Lv 2.
+const XP_LEVEL_STEP := 50             ## ASSUMED: additional XP required per subsequent level.
+const XP_WIN_BASE := 55               ## ASSUMED: XP gained for winning a bout.
+const XP_WIN_CLEAN := 15              ## ASSUMED: extra XP for a clean victory (>= 60 HP).
+const XP_SURVIVE := 25                ## ASSUMED: XP gained for surviving via missio or draw.
+const XP_PALUS_DRILL := 35            ## ASSUMED: XP gained from double-weight wooden palus post training.
+const XP_STAT_TRAIN := 20             ## ASSUMED: XP gained from focused palus stat drill.
+const PALUS_STAT_STEP := 0.02         ## ASSUMED: +2% endurance & +2% skill per palus post drill.
+const LEVEL_STRENGTH_STEP := 0.015    ## ASSUMED: +1.5% strength/acceleration per level above 1.
+const LEVEL_ENDURANCE_STEP := 0.02    ## ASSUMED: +2.0% endurance/stamina per level above 1.
+const LEVEL_SKILL_STEP := 0.015       ## ASSUMED: +1.5% skill/technique per level above 1.
 
 # Layer 2 gear durability & upgrades (Job 18 + Phase 2 Masterwork; all ASSUMED).
 enum GearTier { WORN, STANDARD, FINE_FORGED, MASTERWORK }
@@ -143,13 +181,25 @@ var actions_left := ACTIONS_PER_WEEK
 
 var opponent_kind: int = Fighter.GladiatorClass.THRAEX
 var opponent_rank := "Novice"
-var status := "active"               ## "active", "dead", "freed", "free_champion", "bankrupt"
+var status := "active"               ## "active", "dead", "freed", "free_champion", "retired", "bankrupt"
 var last_log := ""
 var cause_of_death := ""
 
-# Phase 2: Free Gladiator contracts.
+## Sprint 2: Quarterly calendar (year < 0 = BC, year > 0 = AD; quarter 1..4).
+var year := START_YEAR
+var quarter := 1
+
+## Sprint 2: Gladiator level & XP (also tracked per fighter on Lanista roster).
+var level := 1
+var xp := 0
+
+# Phase 2: Free Gladiator weekly bout pairings (2 realistic pairings).
 var contracts: Array[Dictionary] = []
 var selected_contract_index := 0
+
+## Sprint 2: Real auctoramentum contracts (fixed bout count, locked weapon class, 25% bonus share).
+var active_contract: Dictionary = {}
+var contract_offers: Array[Dictionary] = []
 
 # Phase 2: Lanista ludus roster.
 var roster: Array[Dictionary] = []
@@ -185,10 +235,138 @@ func role_name() -> String:
 
 func stage_total_bouts() -> int:
 	if role == Role.FREE_GLADIATOR:
+		if has_active_contract():
+			return maxi(1, int(active_contract.get("bouts_total", FREE_TOTAL_BOUTS)))
 		return FREE_TOTAL_BOUTS
 	if role == Role.LANISTA:
 		return LANISTA_MILESTONE_BOUTS
 	return TOTAL_BOUTS
+
+
+static func format_year(y: int) -> String:
+	if y < 0:
+		return "%d BC" % absi(y)
+	return "AD %d" % maxi(1, y)
+
+
+func quarter_name() -> String:
+	return str(QUARTER_NAMES.get(clampi(quarter, 1, 4), "Q1 (Winter)"))
+
+
+func current_date_label() -> String:
+	return "%s · %s" % [format_year(year), quarter_name()]
+
+
+func advance_quarter() -> void:
+	week += 1
+	quarter += 1
+	if quarter > 4:
+		quarter = 1
+		year += 1
+		if year == 0:
+			year = 1
+
+
+static func xp_for_next_level(lvl: int) -> int:
+	return XP_LEVEL_BASE + maxi(0, lvl - 1) * XP_LEVEL_STEP
+
+
+static func compute_ludus_rank(w: int, missios: int, lvl: int) -> int:
+	## ASSUMED thresholds for Roman ludus rank promotion.
+	if w >= 6 and lvl >= 5:
+		return LudusRank.PRIMUS_PALUS
+	if w >= 4 and lvl >= 3:
+		return LudusRank.SECUNDUS_PALUS
+	if w >= 2 or ((w + missios) >= 3 and lvl >= 2):
+		return LudusRank.VETERANUS
+	return LudusRank.TIRO
+
+
+func ludus_rank() -> int:
+	var w := wins
+	var m := missio_count
+	if role == Role.LANISTA:
+		var f := selected_fighter()
+		if not f.is_empty():
+			w = int(f.get("wins", 0))
+			m = int(f.get("missio_count", 0))
+	return compute_ludus_rank(w, m, level)
+
+
+func ludus_rank_name() -> String:
+	return str(LUDUS_RANK_NAMES.get(ludus_rank(), "Tiro"))
+
+
+func level_stat_bonuses() -> Dictionary:
+	var lv_above := maxi(0, level - 1)
+	return {
+		"strength": float(lv_above) * LEVEL_STRENGTH_STEP,
+		"endurance": float(lv_above) * LEVEL_ENDURANCE_STEP,
+		"skill": float(lv_above) * LEVEL_SKILL_STEP,
+	}
+
+
+func effective_stat_deltas() -> Dictionary:
+	var lb := level_stat_bonuses()
+	return {
+		"strength": strength_bonus + float(lb["strength"]),
+		"endurance": endurance_bonus + float(lb["endurance"]),
+		"skill": skill_bonus + float(lb["skill"]),
+	}
+
+
+func add_xp(amount: int) -> Dictionary:
+	var gain := maxi(0, amount)
+	var old_level := level
+	var old_rank := ludus_rank()
+	xp += gain
+	while xp >= xp_for_next_level(level):
+		xp -= xp_for_next_level(level)
+		level += 1
+	_sync_to_selected_fighter()
+	var new_rank := ludus_rank()
+	return {
+		"xp_gain": gain,
+		"leveled_up": level > old_level,
+		"new_level": level,
+		"rank_changed": new_rank != old_rank,
+		"rank_name": str(LUDUS_RANK_NAMES.get(new_rank, "Tiro")),
+	}
+
+
+func bonus_share_rate() -> float:
+	if role == Role.SLAVE:
+		return SLAVE_BONUS_SHARE
+	if role == Role.FREE_GLADIATOR:
+		return float(active_contract.get("bonus_share", FREE_BONUS_SHARE)) if has_active_contract() else FREE_BONUS_SHARE
+	return 0.0
+
+
+func compute_bout_payout(base_purse: int) -> Dictionary:
+	var rate := bonus_share_rate()
+	var bonus := int(round(float(base_purse) * rate)) if rate > 0.0 else 0
+	return {
+		"base_purse": base_purse,
+		"bonus_share": rate,
+		"bonus_share_pct": int(round(rate * 100.0)),
+		"bonus_purse": bonus,
+		"total_payout": base_purse + bonus,
+	}
+
+
+func has_active_contract() -> bool:
+	return role == Role.FREE_GLADIATOR and not active_contract.is_empty() and int(active_contract.get("bouts_remaining", 0)) > 0
+
+
+func is_class_locked_by_contract() -> bool:
+	return has_active_contract()
+
+
+func set_player_class(new_kind: int) -> bool:
+	if is_class_locked_by_contract():
+		return false
+	player_kind = new_kind
+	return true
 
 
 func train_cap_for_role() -> float:
@@ -223,8 +401,14 @@ func start_role(new_role: int, kind: int, rng_seed: int = 0) -> void:
 	status = "active"
 	cause_of_death = ""
 	forced_missio_roll = -1.0
+	year = START_YEAR
+	quarter = 1
+	level = 1
+	xp = 0
 	contracts.clear()
 	selected_contract_index = 0
+	active_contract = {}
+	contract_offers.clear()
 	roster.clear()
 	selected_fighter_index = 0
 	lanista_wins = 0
@@ -251,8 +435,12 @@ func start_role(new_role: int, kind: int, rng_seed: int = 0) -> void:
 			strength_bonus = 0.0
 			endurance_bonus = 0.0
 			skill_bonus = 0.0
+			level = 2
+			xp = 0
+			generate_auctoramentum_offers()
 			generate_contracts()
-			last_log = "Signed on in Capua as a free %s. Choose a contract for Week 1." % Fighter.class_name_of(player_kind)
+			last_log = "Free %s in Capua (%s). Sign an auctoramentum contract (25%% bonus share) to begin." % [
+				Fighter.class_name_of(player_kind), current_date_label()]
 		Role.LANISTA:
 			fame = LANISTA_START_FAME
 			denarii = LANISTA_START_DENARII
@@ -281,22 +469,68 @@ func promote_to_free_gladiator() -> bool:
 	role = Role.FREE_GLADIATOR
 	active = true
 	status = "active"
-	week += 1
+	advance_quarter()
 	bout_number = 1
 	denarii += RUDIS_FREEDOM_BONUS
 	actions_left = ACTIONS_PER_WEEK
+	active_contract = {}
 	contracts.clear()
 	selected_contract_index = 0
+	generate_auctoramentum_offers()
 	generate_contracts()
-	last_log = "Freed with the Rudis (+%dd freedom purse)! Choose your first Free Gladiator contract." % RUDIS_FREEDOM_BONUS
+	last_log = "Freed with the Rudis (+%dd freedom purse)! Sign an auctoramentum contract (25%% bonus share)." % RUDIS_FREEDOM_BONUS
 	save_to_disk()
 	return true
 
 
-## Seamless promotion after completing the Free Gladiator circuit (Free Gladiator -> Lanista).
-func promote_to_lanista() -> bool:
+## Sprint 2: After completing an auctoramentum contract, sign a new one as Free Gladiator.
+func continue_as_free_gladiator() -> bool:
 	if role != Role.FREE_GLADIATOR or status != "free_champion":
 		return false
+	active = true
+	status = "active"
+	advance_quarter()
+	bout_number = 1
+	actions_left = ACTIONS_PER_WEEK
+	active_contract = {}
+	contracts.clear()
+	selected_contract_index = 0
+	generate_auctoramentum_offers()
+	generate_contracts()
+	last_log = "Contract fulfilled! Choose a new auctoramentum contract for %s." % current_date_label()
+	save_to_disk()
+	return true
+
+
+## Sprint 2: Honorable retirement as a free man after winning the Rudis or completing a contract.
+func retire_as_free_man() -> bool:
+	var can_retire := (role == Role.SLAVE and status == "freed") or (role == Role.FREE_GLADIATOR and status == "free_champion")
+	if not can_retire:
+		return false
+	var leg := LegacyState.load_or_default(legacy_path)
+	leg.record_free_retirement(fame)
+	leg.save_to_disk(legacy_path)
+	if role == Role.SLAVE:
+		denarii += RUDIS_FREEDOM_BONUS
+	status = "retired"
+	active = false
+	active_contract = {}
+	last_log = "Retired honorably as a free man in %s with %d Wins, %d Fame, and %dd." % [
+		current_date_label(), wins, fame, denarii]
+	clear_save()
+	return true
+
+
+## Seamless promotion to Lanista — available both directly after earning the Rudis
+## (3-way choice) AND after completing a Free Gladiator auctoramentum circuit.
+func promote_to_lanista() -> bool:
+	var from_rudis := role == Role.SLAVE and status == "freed"
+	var from_free := role == Role.FREE_GLADIATOR and status == "free_champion"
+	if not from_rudis and not from_free:
+		return false
+	var leg := LegacyState.load_or_default(legacy_path)
+	leg.record_lanista_founded(fame)
+	leg.save_to_disk(legacy_path)
 	var champ_name := _pick_unused_name()
 	var champ := _make_roster_fighter(
 		champ_name, player_kind, gear_tier, strength_bonus, endurance_bonus, skill_bonus
@@ -305,6 +539,9 @@ func promote_to_lanista() -> bool:
 	champ["gear_condition"] = gear_condition
 	champ["wins"] = wins
 	champ["losses"] = losses
+	champ["missio_count"] = missio_count
+	champ["level"] = level
+	champ["xp"] = xp
 	var second_kind := _pick_recruit_kind(player_kind)
 	var rookie := _make_roster_fighter(
 		_pick_unused_name([champ_name]),
@@ -317,12 +554,15 @@ func promote_to_lanista() -> bool:
 	role = Role.LANISTA
 	active = true
 	status = "active"
-	week += 1
+	advance_quarter()
 	bout_number = 1
 	lanista_wins = 0
 	lanista_milestone_reached = false
-	denarii += LANISTA_PROMOTION_BONUS
+	var founding_bonus := LANISTA_PROMOTION_BONUS + (RUDIS_FREEDOM_BONUS if from_rudis else 0)
+	denarii += founding_bonus
 	actions_left = ACTIONS_PER_WEEK
+	active_contract = {}
+	contract_offers.clear()
 	contracts.clear()
 	selected_contract_index = 0
 	roster = [champ, rookie]
@@ -330,7 +570,7 @@ func promote_to_lanista() -> bool:
 	_sync_from_selected_fighter()
 	schedule_next_bout()
 	last_log = "Founded your Capua ludus (+%dd capital)! %s leads your roster alongside rookie %s." % [
-		LANISTA_PROMOTION_BONUS, champ_name, str(rookie["name"])]
+		founding_bonus, champ_name, str(rookie["name"])]
 	save_to_disk()
 	return true
 
@@ -363,7 +603,78 @@ func schedule_next_bout() -> void:
 	opponent_rank = str(current_bout_spec()["rank"])
 
 
-## Generates 2 realistic bout contracts for the current Free Gladiator week.
+## Sprint 2: Generates 3 real auctoramentum contract offers (fixed bout count,
+## locked gladiator weapon class, signing fee, purse per bout, 25% bonus share).
+func generate_auctoramentum_offers() -> void:
+	contract_offers.clear()
+	var alt_kind := _pick_recruit_kind(player_kind)
+	var specs := [
+		{
+			"id": "short_3",
+			"label": "Short Auctoramentum",
+			"bouts_total": 3,               ## ASSUMED: 3-bout seasonal contract.
+			"bouts_remaining": 3,
+			"locked_class": player_kind,
+			"signing_fee": 15,              ## ASSUMED: upfront signing bonus.
+			"purse_per_bout": 24,           ## ASSUMED: base purse per bout.
+			"fame_per_bout": 14,            ## ASSUMED: base fame per bout.
+			"bonus_share": FREE_BONUS_SHARE,
+			"tier": "short",
+		},
+		{
+			"id": "standard_5",
+			"label": "Standard Auctoramentum",
+			"bouts_total": 5,               ## ASSUMED: 5-bout full-year contract.
+			"bouts_remaining": 5,
+			"locked_class": player_kind,
+			"signing_fee": 25,              ## ASSUMED: upfront signing bonus.
+			"purse_per_bout": 30,           ## ASSUMED: base purse per bout.
+			"fame_per_bout": 18,            ## ASSUMED: base fame per bout.
+			"bonus_share": FREE_BONUS_SHARE,
+			"tier": "standard",
+		},
+		{
+			"id": "grand_8",
+			"label": "Grand Auctoramentum",
+			"bouts_total": 8,               ## ASSUMED: 8-bout multi-year star contract.
+			"bouts_remaining": 8,
+			"locked_class": alt_kind,
+			"signing_fee": 45,              ## ASSUMED: upfront signing bonus.
+			"purse_per_bout": 38,           ## ASSUMED: base purse per bout.
+			"fame_per_bout": 24,            ## ASSUMED: base fame per bout.
+			"bonus_share": FREE_BONUS_SHARE,
+			"tier": "grand",
+		},
+	]
+	for s in specs:
+		contract_offers.append(s)
+
+
+func sign_auctoramentum(offer_index: int) -> Dictionary:
+	if role != Role.FREE_GLADIATOR or not active:
+		return {"ok": false, "message": "Only an active Free Gladiator can sign an auctoramentum."}
+	if has_active_contract():
+		return {"ok": false, "message": "Already bound by an active auctoramentum."}
+	if offer_index < 0 or offer_index >= contract_offers.size():
+		return {"ok": false, "message": "Invalid contract offer."}
+	var chosen: Dictionary = contract_offers[offer_index].duplicate(true)
+	active_contract = chosen
+	player_kind = int(chosen["locked_class"])
+	var fee := int(chosen.get("signing_fee", 0))
+	denarii += fee
+	bout_number = 1
+	generate_contracts()
+	last_log = "Signed %s (%d bouts, locked %s, +%dd fee, 25%% bonus share)." % [
+		str(chosen["label"]),
+		int(chosen["bouts_total"]),
+		Fighter.class_name_of(player_kind),
+		fee,
+	]
+	save_to_disk()
+	return {"ok": true, "contract": active_contract, "message": last_log}
+
+
+## Generates 2 realistic bout contracts for the current Free Gladiator quarter.
 func generate_contracts() -> void:
 	_sync_arena_and_timeline()
 	contracts.clear()
@@ -380,6 +691,8 @@ func generate_contracts() -> void:
 		if not alt.is_empty():
 			kind_high = int(alt[_rng.randi_range(0, alt.size() - 1)])
 
+	var base_purse := int(active_contract.get("purse_per_bout", int(base["purse"]))) if has_active_contract() else int(base["purse"])
+	var base_fame := int(active_contract.get("fame_per_bout", int(base["fame"]))) if has_active_contract() else int(base["fame"])
 	var std_contract := {
 		"tier": "standard",
 		"label": "Standard Contract",
@@ -389,8 +702,8 @@ func generate_contracts() -> void:
 		"block_chance": float(base["block_chance"]),
 		"stat_delta": float(base["stat_delta"]),
 		"gear_tier": int(base["gear_tier"]),
-		"purse": int(base["purse"]),
-		"fame": int(base["fame"]),
+		"purse": base_purse,
+		"fame": base_fame,
 	}
 	var high_gear := mini(int(base["gear_tier"]) + 1, GearTier.MASTERWORK)
 	var high_contract := {
@@ -492,10 +805,11 @@ func can_enter_arena() -> bool:
 func player_modifiers() -> Dictionary:
 	if role == Role.LANISTA:
 		_sync_from_selected_fighter()
+	var eff := effective_stat_deltas()
 	return {
-		"strength_delta": strength_bonus,
-		"endurance_delta": endurance_bonus,
-		"skill_delta": skill_bonus,
+		"strength_delta": float(eff["strength"]),
+		"endurance_delta": float(eff["endurance"]),
+		"skill_delta": float(eff["skill"]),
 		"gear_tier": gear_tier,
 		"gear_condition": gear_condition,
 		"start_health": health,
@@ -545,6 +859,9 @@ func _make_roster_fighter(
 		"skill_bonus": skl_b,
 		"wins": 0,
 		"losses": 0,
+		"missio_count": 0,
+		"level": 1,
+		"xp": 0,
 		"alive": true,
 	}
 
@@ -603,6 +920,8 @@ func _sync_from_selected_fighter() -> void:
 	strength_bonus = float(f["strength_bonus"])
 	endurance_bonus = float(f["endurance_bonus"])
 	skill_bonus = float(f["skill_bonus"])
+	level = maxi(1, int(f.get("level", 1)))
+	xp = maxi(0, int(f.get("xp", 0)))
 
 
 func _sync_to_selected_fighter() -> void:
@@ -616,6 +935,8 @@ func _sync_to_selected_fighter() -> void:
 	f["strength_bonus"] = strength_bonus
 	f["endurance_bonus"] = endurance_bonus
 	f["skill_bonus"] = skill_bonus
+	f["level"] = level
+	f["xp"] = xp
 	roster[selected_fighter_index] = f
 
 
@@ -717,8 +1038,70 @@ func train(stat: String) -> Dictionary:
 		"skill":
 			skill_bonus = minf(cap, skill_bonus + TRAIN_STEP)
 			last_log = "Sparred with the doctores. Skill is now %+d%%." % int(round(skill_bonus * 100.0))
+	var xp_res := add_xp(XP_STAT_TRAIN)
+	if bool(xp_res["leveled_up"]):
+		last_log += " Reached Lv %d (%s)!" % [level, ludus_rank_name()]
 	_sync_to_selected_fighter()
-	return {"ok": true, "message": last_log}
+	return {"ok": true, "message": last_log, "xp_gain": XP_STAT_TRAIN, "leveled_up": bool(xp_res["leveled_up"])}
+
+
+## Sprint 2: Authentic Roman palus post training using double-weight wooden
+## weapons (rudis) and wicker shield against the wooden post.
+func can_palus_train() -> bool:
+	return active and actions_left > 0 and _has_living_active_fighter()
+
+
+func palus_train() -> Dictionary:
+	if not can_palus_train():
+		return {"ok": false, "message": "No actions left for palus post training."}
+	actions_left -= 1
+	var cap := train_cap_for_role()
+	endurance_bonus = minf(cap, endurance_bonus + PALUS_STAT_STEP)
+	skill_bonus = minf(cap, skill_bonus + PALUS_STAT_STEP)
+	var xp_res := add_xp(XP_PALUS_DRILL)
+	last_log = "Palus drill (double-weight wooden weapons): +%d XP, END %+d%%, SKL %+d%%." % [
+		XP_PALUS_DRILL, int(round(endurance_bonus * 100.0)), int(round(skill_bonus * 100.0))]
+	if bool(xp_res["leveled_up"]):
+		last_log += " Level up -> Lv %d (%s)!" % [level, ludus_rank_name()]
+	_sync_to_selected_fighter()
+	return {
+		"ok": true,
+		"message": last_log,
+		"xp_gain": XP_PALUS_DRILL,
+		"leveled_up": bool(xp_res["leveled_up"]),
+		"level": level,
+		"ludus_rank": ludus_rank_name(),
+	}
+
+
+## Sprint 2: Spend a full off-bout quarter recovering & conditioning in the ludus.
+func can_rest_quarter() -> bool:
+	return active and _has_living_active_fighter()
+
+
+func rest_quarter() -> Dictionary:
+	if not can_rest_quarter():
+		return {"ok": false, "message": "Cannot rest a quarter right now."}
+	var before_hp := health
+	health = minf(START_HEALTH, health + REST_QUARTER_HEAL)
+	var xp_res := add_xp(REST_QUARTER_XP)
+	advance_quarter()
+	actions_left = ACTIONS_PER_WEEK
+	_sync_to_selected_fighter()
+	last_log = "Rested a full quarter (%s): +%d HP, +%d XP. Ready with %d actions." % [
+		current_date_label(), int(round(health - before_hp)), REST_QUARTER_XP, actions_left]
+	if bool(xp_res["leveled_up"]):
+		last_log += " Reached Lv %d (%s)!" % [level, ludus_rank_name()]
+	save_to_disk()
+	return {
+		"ok": true,
+		"message": last_log,
+		"healed": int(round(health - before_hp)),
+		"xp_gain": REST_QUARTER_XP,
+		"leveled_up": bool(xp_res["leveled_up"]),
+		"year": year,
+		"quarter": quarter,
+	}
 
 
 func will_use_medicus() -> bool:
@@ -865,7 +1248,10 @@ func record_bout_result(player_won: bool, remaining_health: float) -> Dictionary
 
 	if player_won:
 		wins += 1
-		var purse := int(spec["purse"])
+		var payout := compute_bout_payout(int(spec["purse"]))
+		var purse := int(payout["total_payout"])
+		var bonus_purse := int(payout["bonus_purse"])
+		var bonus_pct := int(payout["bonus_share_pct"])
 		var fame_gain := int(spec["fame"])
 		var clean := remaining_health >= CLEAN_WIN_HP
 		if clean:
@@ -873,6 +1259,7 @@ func record_bout_result(player_won: bool, remaining_health: float) -> Dictionary
 		denarii += purse
 		fame += fame_gain
 		health = clampf(remaining_health, MIN_SURVIVAL_HP, START_HEALTH)
+		var xp_res := add_xp(XP_WIN_BASE + (XP_WIN_CLEAN if clean else 0))
 
 		# Update Legacy best_fame on every victory.
 		var leg := LegacyState.load_or_default(legacy_path)
@@ -884,70 +1271,105 @@ func record_bout_result(player_won: bool, remaining_health: float) -> Dictionary
 				active = false
 				var newly_unlocked := leg.record_rudis_earned(fame)
 				leg.save_to_disk(legacy_path)
-				last_log = "Defeated %s and earned the Rudis — a free gladiator!" % opp_name
+				last_log = "Defeated %s and earned the Rudis — choose your path as a free man!" % opp_name
 				clear_save()
 				return {
 					"outcome": "freed",
 					"opponent_name": opp_name,
 					"purse": purse,
+					"base_purse": int(payout["base_purse"]),
+					"bonus_purse": bonus_purse,
+					"bonus_share_pct": bonus_pct,
 					"fame_gain": fame_gain,
 					"clean_win": clean,
 					"gear_wear": int(round(wear)),
 					"remaining_hp": int(round(health)),
+					"xp_gain": int(xp_res["xp_gain"]),
+					"leveled_up": bool(xp_res["leveled_up"]),
+					"level": level,
+					"ludus_rank": ludus_rank_name(),
 					"unlocked_role": Role.FREE_GLADIATOR,
 					"newly_unlocked": newly_unlocked,
 				}
 			leg.save_to_disk(legacy_path)
-			week += 1
+			advance_quarter()
 			bout_number += 1
 			actions_left = ACTIONS_PER_WEEK
 			schedule_next_bout()
-			last_log = "Defeated %s! Earned %dd and +%d Fame." % [opp_name, purse, fame_gain]
+			last_log = "Defeated %s! Earned %dd (+%d%% share) and +%d Fame." % [opp_name, purse, bonus_pct, fame_gain]
 			save_to_disk()
 			return {
 				"outcome": "win",
 				"opponent_name": opp_name,
 				"purse": purse,
+				"base_purse": int(payout["base_purse"]),
+				"bonus_purse": bonus_purse,
+				"bonus_share_pct": bonus_pct,
 				"fame_gain": fame_gain,
 				"clean_win": clean,
 				"gear_wear": int(round(wear)),
 				"remaining_hp": int(round(health)),
+				"xp_gain": int(xp_res["xp_gain"]),
+				"leveled_up": bool(xp_res["leveled_up"]),
+				"level": level,
+				"ludus_rank": ludus_rank_name(),
 			}
 
 		if role == Role.FREE_GLADIATOR:
-			if bout_number >= FREE_TOTAL_BOUTS:
+			var contract_finished := false
+			if has_active_contract():
+				active_contract["bouts_remaining"] = maxi(0, int(active_contract.get("bouts_remaining", 1)) - 1)
+				contract_finished = int(active_contract["bouts_remaining"]) <= 0
+			else:
+				contract_finished = bout_number >= FREE_TOTAL_BOUTS
+			if contract_finished:
 				status = "free_champion"
 				active = false
+				active_contract = {}
 				var newly_lanista := leg.record_free_gladiator_completed(fame)
 				leg.save_to_disk(legacy_path)
-				last_log = "Conquered %s and completed the Capua Free Gladiator circuit — Lanista unlocked!" % opp_name
+				last_log = "Conquered %s and fulfilled your auctoramentum — choose your next path!" % opp_name
 				clear_save()
 				return {
 					"outcome": "free_champion",
 					"opponent_name": opp_name,
 					"purse": purse,
+					"base_purse": int(payout["base_purse"]),
+					"bonus_purse": bonus_purse,
+					"bonus_share_pct": bonus_pct,
 					"fame_gain": fame_gain,
 					"clean_win": clean,
 					"gear_wear": int(round(wear)),
 					"remaining_hp": int(round(health)),
+					"xp_gain": int(xp_res["xp_gain"]),
+					"leveled_up": bool(xp_res["leveled_up"]),
+					"level": level,
+					"ludus_rank": ludus_rank_name(),
 					"unlocked_role": Role.LANISTA,
 					"newly_unlocked": newly_lanista,
 				}
 			leg.save_to_disk(legacy_path)
-			week += 1
+			advance_quarter()
 			bout_number += 1
 			actions_left = ACTIONS_PER_WEEK
 			generate_contracts()
-			last_log = "Defeated %s! Earned %dd and +%d Fame." % [opp_name, purse, fame_gain]
+			last_log = "Defeated %s! Earned %dd (+%d%% share) and +%d Fame." % [opp_name, purse, bonus_pct, fame_gain]
 			save_to_disk()
 			return {
 				"outcome": "win",
 				"opponent_name": opp_name,
 				"purse": purse,
+				"base_purse": int(payout["base_purse"]),
+				"bonus_purse": bonus_purse,
+				"bonus_share_pct": bonus_pct,
 				"fame_gain": fame_gain,
 				"clean_win": clean,
 				"gear_wear": int(round(wear)),
 				"remaining_hp": int(round(health)),
+				"xp_gain": int(xp_res["xp_gain"]),
+				"leveled_up": bool(xp_res["leveled_up"]),
+				"level": level,
+				"ludus_rank": ludus_rank_name(),
 			}
 
 		# Role.LANISTA victory
@@ -956,7 +1378,7 @@ func record_bout_result(player_won: bool, remaining_health: float) -> Dictionary
 			roster[selected_fighter_index]["wins"] = int(roster[selected_fighter_index]["wins"]) + 1
 		_sync_to_selected_fighter()
 		leg.save_to_disk(legacy_path)
-		week += 1
+		advance_quarter()
 		bout_number = mini(bout_number + 1, LANISTA_BOUT_LADDER.size())
 		actions_left = ACTIONS_PER_WEEK
 		schedule_next_bout()
@@ -972,6 +1394,10 @@ func record_bout_result(player_won: bool, remaining_health: float) -> Dictionary
 				"clean_win": clean,
 				"gear_wear": int(round(wear)),
 				"remaining_hp": int(round(health)),
+				"xp_gain": int(xp_res["xp_gain"]),
+				"leveled_up": bool(xp_res["leveled_up"]),
+				"level": level,
+				"ludus_rank": ludus_rank_name(),
 				"fighter_name": active_fighter_display_name(),
 			}
 		last_log = "%s defeated %s! House earned %dd and +%d Fame." % [
@@ -985,6 +1411,10 @@ func record_bout_result(player_won: bool, remaining_health: float) -> Dictionary
 			"clean_win": clean,
 			"gear_wear": int(round(wear)),
 			"remaining_hp": int(round(health)),
+			"xp_gain": int(xp_res["xp_gain"]),
+			"leveled_up": bool(xp_res["leveled_up"]),
+			"level": level,
+			"ludus_rank": ludus_rank_name(),
 			"fighter_name": active_fighter_display_name(),
 		}
 
@@ -1002,10 +1432,13 @@ func record_bout_result(player_won: bool, remaining_health: float) -> Dictionary
 		if periit_chance > 0.0 and periit_roll < periit_chance:
 			return _record_missus_periit(opp_name, chance, wear)
 		missio_count += 1
+		if role == Role.LANISTA and selected_fighter_index >= 0 and selected_fighter_index < roster.size():
+			roster[selected_fighter_index]["missio_count"] = int(roster[selected_fighter_index].get("missio_count", 0)) + 1
 		health = MISSIO_RECOVERY_HP
 		fame += MISSIO_CONSOLATION_FAME
+		add_xp(XP_SURVIVE)
 		_sync_to_selected_fighter()
-		week += 1
+		advance_quarter()
 		actions_left = ACTIONS_PER_WEEK
 		schedule_next_bout()
 		last_log = "Defeated by %s, but the crowd granted missio. Recover and fight again." % opp_name
@@ -1034,7 +1467,7 @@ func record_bout_result(player_won: bool, remaining_health: float) -> Dictionary
 			if not living.is_empty():
 				selected_fighter_index = living[0]
 				_sync_from_selected_fighter()
-			week += 1
+			advance_quarter()
 			actions_left = ACTIONS_PER_WEEK
 			schedule_next_bout()
 			cause_of_death = "%s was slain by a %s (Week %d)" % [fallen_name, opp_name, week - 1]
@@ -1098,7 +1531,7 @@ func _record_missus_periit(opp_name: String, chance: float, wear: float) -> Dict
 			if not living.is_empty():
 				selected_fighter_index = living[0]
 				_sync_from_selected_fighter()
-			week += 1
+			advance_quarter()
 			actions_left = ACTIONS_PER_WEEK
 			schedule_next_bout()
 			cause_of_death = "%s was spared, but died of his wounds in the infirmary (Week %d)" % [fallen_name, week - 1]
@@ -1135,7 +1568,8 @@ func record_draw(ovation: bool) -> Dictionary:
 	gear_condition = maxf(0.0, gear_condition - wear)
 	var fame_gain := DRAW_FAME if ovation else 0
 	fame += fame_gain
-	week += 1
+	add_xp(XP_SURVIVE)
+	advance_quarter()
 	actions_left = ACTIONS_PER_WEEK
 	if role == Role.FREE_GLADIATOR:
 		generate_contracts()
@@ -1191,6 +1625,12 @@ func save_to_disk(path: String = SAVE_PATH) -> bool:
 	cfg.set_value("career", "current_slot", current_slot)
 	cfg.set_value("career", "current_arena_id", current_arena_id)
 	cfg.set_value("career", "timeline_index", timeline_index)
+	cfg.set_value("career", "year", year)
+	cfg.set_value("career", "quarter", quarter)
+	cfg.set_value("career", "level", level)
+	cfg.set_value("career", "xp", xp)
+	cfg.set_value("career", "active_contract", active_contract)
+	cfg.set_value("career", "contract_offers", contract_offers)
 	return cfg.save(path) == OK
 
 
@@ -1261,6 +1701,26 @@ func load_from_disk(path: String = SAVE_PATH) -> bool:
 	current_arena_id = loaded_arena if HistoricalData.has_amphitheatre(loaded_arena) else default_arena
 	var default_tl := HistoricalData.career_timeline_index_for(role, bout_number, lanista_wins)
 	timeline_index = clampi(int(cfg.get_value("career", "timeline_index", default_tl)), 0, HistoricalData.TIMELINE.size() - 1)
+	# Sprint 2: load quarterly calendar, level/XP, and auctoramentum contracts with backward-compatible defaults.
+	year = int(cfg.get_value("career", "year", START_YEAR))
+	if year == 0:
+		year = 1
+	quarter = clampi(int(cfg.get_value("career", "quarter", 1)), 1, 4)
+	level = maxi(1, int(cfg.get_value("career", "level", 1)))
+	xp = maxi(0, int(cfg.get_value("career", "xp", 0)))
+	var raw_ac = cfg.get_value("career", "active_contract", {})
+	active_contract = raw_ac if raw_ac is Dictionary else {}
+	contract_offers.clear()
+	var raw_offers = cfg.get_value("career", "contract_offers", [])
+	if raw_offers is Array:
+		for item in raw_offers:
+			if item is Dictionary:
+				contract_offers.append(item)
+	if role == Role.FREE_GLADIATOR:
+		if has_active_contract():
+			bout_number = clampi(int(cfg.get_value("career", "bout_number", 1)), 1, stage_total_bouts())
+		elif contract_offers.is_empty():
+			generate_auctoramentum_offers()
 	return true
 
 
