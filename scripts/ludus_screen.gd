@@ -528,6 +528,7 @@ func get_result_gate_text() -> String:
 
 
 func hide_screen() -> void:
+	close_world()
 	close_ledger()
 	close_politics()
 	close_cena()
@@ -665,9 +666,12 @@ func refresh(career: CareerState) -> void:
 	_cena_career = career
 	_politics_career = career
 	_ledger_career = career
+	_world_career = career
 	_refresh_politics_buttons(career)
 	if is_ledger_visible():
 		_refresh_ledger()
+	if is_world_visible():
+		_refresh_world()
 	_refresh_sprint3(career)
 	_gear_career = career
 	if is_gear_visible():
@@ -939,13 +943,13 @@ func _build_ludus_view() -> Control:
 	_header_label.clip_text = true
 	top_bar.add_child(_header_label)
 
-	_gear_button = _make_styled_button("Equipment", Vector2(138, 48), 17)
+	_gear_button = _make_styled_button("Equipment", Vector2(126, 48), 17)
 	_gear_button.pressed.connect(func() -> void:
 		if _gear_career != null:
 			open_gear(_gear_career))
 	top_bar.add_child(_gear_button)
 
-	_ledger_button = _make_styled_button("Ledger", Vector2(112, 48), 17)
+	_ledger_button = _make_styled_button("Ledger", Vector2(100, 48), 17)
 	_ledger_button.pressed.connect(func() -> void:
 		if _ledger_career != null:
 			open_ledger(_ledger_career)
@@ -953,7 +957,15 @@ func _build_ludus_view() -> Control:
 			open_ledger(_cena_career))
 	top_bar.add_child(_ledger_button)
 
-	_arenas_button = _make_styled_button("Arenas", Vector2(126, 48), 17)
+	_world_button = _make_styled_button("World", Vector2(96, 48), 17)
+	_world_button.pressed.connect(func() -> void:
+		if _world_career != null:
+			open_world(_world_career)
+		elif _cena_career != null:
+			open_world(_cena_career))
+	top_bar.add_child(_world_button)
+
+	_arenas_button = _make_styled_button("Arenas", Vector2(118, 48), 17)
 	_arenas_button.icon = UiArt.tex(UiArt.ICON_ARENAS)
 	_arenas_button.add_theme_constant_override("icon_max_width", 26)
 	_arenas_button.add_theme_constant_override("h_separation", 6)
@@ -2132,3 +2144,243 @@ func _on_ledger_cancel_wager() -> void:
 	_ledger_career.cancel_wager()
 	_refresh_ledger()
 	_refresh_status_bar(_ledger_career)
+
+
+# ---------------------------------------------------------------------------
+# Sprint 7 (Jobs 36 & 34): Lazy World Chronicle, Regional Munera & AI Market
+# ---------------------------------------------------------------------------
+
+var _world_button: Button
+var _world_overlay: Control
+var _world_career: CareerState = null
+var _wld_title: Label
+var _wld_munera_label: Label
+var _wld_chronicle_label: Label
+var _wld_rivals_label: Label
+var _wld_market_note: Label
+var _wld_market_rows: Array[Dictionary] = []
+var _wld_close_button: Button
+
+
+func _build_world_overlay() -> Control:
+	var overlay := Control.new()
+	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	var dim := ColorRect.new()
+	dim.color = Color(0.03, 0.02, 0.01, 0.88)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay.add_child(dim)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay.add_child(center)
+
+	var card := _make_card(14)
+	card.custom_minimum_size = Vector2(1180, 640)
+	center.add_child(card)
+
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 8)
+	card.add_child(col)
+
+	_wld_title = _make_label("ROMAN WORLD", 21, Color(0.98, 0.84, 0.42))
+	col.add_child(_wld_title)
+
+	_wld_munera_label = _make_left_label("", 13, Color(0.94, 0.89, 0.76))
+	_wld_munera_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(_wld_munera_label)
+
+	var cols := HBoxContainer.new()
+	cols.add_theme_constant_override("separation", 12)
+	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	col.add_child(cols)
+
+	var left_card := _make_card(10)
+	left_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left_card.size_flags_stretch_ratio = 1.08
+	cols.add_child(left_card)
+	var left_box := VBoxContainer.new()
+	left_box.add_theme_constant_override("separation", 6)
+	left_card.add_child(left_box)
+	left_box.add_child(_make_left_label("WORLD CHRONICLE (HISTORY & AI ECOSYSTEM)", 15, Color(0.95, 0.78, 0.40)))
+	_wld_chronicle_label = _make_left_label("", 13, Color(0.92, 0.87, 0.75))
+	_wld_chronicle_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	left_box.add_child(_wld_chronicle_label)
+	_wld_rivals_label = _make_left_label("", 12, Color(0.84, 0.78, 0.66))
+	_wld_rivals_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	left_box.add_child(_wld_rivals_label)
+
+	var right_card := _make_card(10)
+	right_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_card.size_flags_stretch_ratio = 0.92
+	cols.add_child(right_card)
+	var right_box := VBoxContainer.new()
+	right_box.add_theme_constant_override("separation", 6)
+	right_card.add_child(right_box)
+	right_box.add_child(_make_left_label("LIVING AI RECRUITING MARKET (ASSUMED TIER FEES)", 15, Color(0.95, 0.78, 0.40)))
+	_wld_market_note = _make_left_label("", 13, Color(0.88, 0.83, 0.70))
+	_wld_market_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	right_box.add_child(_wld_market_note)
+
+	_wld_market_rows.clear()
+	for i in 4:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		right_box.add_child(row)
+		var lbl := _make_left_label("", 13, Color(0.94, 0.90, 0.78))
+		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		row.add_child(lbl)
+		var btn := _make_styled_button("Recruit", Vector2(118, 42), 15)
+		btn.pressed.connect(_on_world_recruit_pressed.bind(i))
+		row.add_child(btn)
+		_wld_market_rows.append({"row": row, "label": lbl, "button": btn, "ai_id": -1})
+
+	var footer := HBoxContainer.new()
+	footer.alignment = BoxContainer.ALIGNMENT_CENTER
+	col.add_child(footer)
+	_wld_close_button = _make_styled_button("Skip / Back", Vector2(180, 48), 16)
+	_wld_close_button.pressed.connect(close_world)
+	footer.add_child(_wld_close_button)
+
+	return overlay
+
+
+func _ensure_world_overlay() -> void:
+	if _world_overlay == null:
+		_world_overlay = _build_world_overlay()
+		add_child(_world_overlay)
+		_world_overlay.visible = false
+
+
+func open_world(career: CareerState) -> void:
+	if career == null:
+		return
+	_ensure_world_overlay()
+	_world_career = career
+	_refresh_world()
+	_world_overlay.visible = true
+
+
+func close_world() -> void:
+	if _world_overlay != null:
+		_world_overlay.visible = false
+
+
+func is_world_visible() -> bool:
+	return _world_overlay != null and _world_overlay.visible
+
+
+func get_world_button() -> Button:
+	return _world_button
+
+
+func get_world_close_button() -> Button:
+	_ensure_world_overlay()
+	return _wld_close_button
+
+
+func get_world_recruit_buttons() -> Array[Button]:
+	_ensure_world_overlay()
+	var out: Array[Button] = []
+	for entry in _wld_market_rows:
+		out.append(entry["button"] as Button)
+	return out
+
+
+func get_world_texts() -> Dictionary:
+	_ensure_world_overlay()
+	return {
+		"title": _wld_title.text,
+		"munera": _wld_munera_label.text,
+		"chronicle": _wld_chronicle_label.text,
+		"rivals": _wld_rivals_label.text,
+		"market_note": _wld_market_note.text,
+	}
+
+
+func world_overlay_rect() -> Rect2:
+	_ensure_world_overlay()
+	var card := _world_overlay.get_child(1).get_child(0) as Control
+	return card.get_global_rect()
+
+
+func _refresh_world() -> void:
+	var c := _world_career
+	if c == null or _world_overlay == null:
+		return
+	c.ensure_world_state()
+	var era_lbl := RomanUniverse.era_label_for_year(c.year)
+	var age := c.active_fighter_age()
+	var am := c.active_aging_modifiers()
+	_wld_title.text = "ROMAN WORLD — %s · %s · Fighter Age %d (%s)" % [
+		era_lbl, c.current_date_label(), age, str(am["stage"])]
+
+	var munera := c.active_regional_munera()
+	if munera.is_empty():
+		_wld_munera_label.text = "Active Regional Munera this quarter: none scheduled in the surviving stone amphitheatres."
+	else:
+		var m_parts: Array[String] = []
+		var shown := mini(munera.size(), 3)
+		for i in shown:
+			var m: Dictionary = munera[i]
+			m_parts.append("%s (%s — %s, %s)" % [
+				str(m["arena_name"]), str(m["region"]), str(m["festival"]), str(m["organizer"])])
+		_wld_munera_label.text = "Active Regional Munera (%d venues): %s" % [munera.size(), "  |  ".join(m_parts)]
+
+	var chron := c.world_chronicle()
+	var c_lines: Array[String] = []
+	var start_idx := maxi(0, chron.size() - 7)
+	for i in range(chron.size() - 1, start_idx - 1, -1):
+		var e: Dictionary = chron[i]
+		c_lines.append("[%s] %s" % [str(e.get("date", "")), str(e.get("text", ""))])
+	_wld_chronicle_label.text = "
+".join(c_lines)
+
+	var r_parts: Array[String] = []
+	for r in c.rival_ludi():
+		r_parts.append("%s (%s, renown %d)" % [str(r["name"]), str(r["region"]), int(r["renown"])])
+	_wld_rivals_label.text = "Rival Ludi: " + " · ".join(r_parts)
+
+	var can_manage := c.manages_roster()
+	if can_manage:
+		_wld_market_note.text = "Treasury: %dd  |  Roster: %d/%d  |  Hire named AI fighters directly into your house." % [
+			c.denarii, c.living_roster_count(), CareerState.LANISTA_MAX_ROSTER]
+	else:
+		_wld_market_note.text = "Viewing the regional market (recruiting unlocks as Lanista, Editor, Senator, or Emperor)."
+
+	var market := c.market_gladiators()
+	for i in _wld_market_rows.size():
+		var slot: Dictionary = _wld_market_rows[i]
+		var row_ctl: Control = slot["row"]
+		var lbl: Label = slot["label"]
+		var btn: Button = slot["button"]
+		if i < market.size():
+			var af: Dictionary = market[i]
+			var ai_id := int(af.get("id", -1))
+			slot["ai_id"] = ai_id
+			var cost := int(af.get("cost", 35))
+			lbl.text = "%s (%s) · Age %d · %dW-%dL · T%d · %dd" % [
+				str(af["name"]), Fighter.class_name_of(int(af["kind"])),
+				int(af["age"]), int(af["wins"]), int(af["losses"]),
+				int(af["tier"]), cost]
+			btn.text = "Hire %dd" % cost
+			btn.disabled = not c.can_recruit_market_gladiator(ai_id)
+			row_ctl.visible = true
+		else:
+			slot["ai_id"] = -1
+			row_ctl.visible = false
+
+
+func _on_world_recruit_pressed(row_index: int) -> void:
+	if _world_career == null or row_index < 0 or row_index >= _wld_market_rows.size():
+		return
+	var ai_id := int(_wld_market_rows[row_index].get("ai_id", -1))
+	if ai_id < 0:
+		return
+	var res := _world_career.recruit_market_gladiator(ai_id)
+	_wld_market_note.text = str(res.get("reason", ""))
+	if bool(res.get("ok", false)):
+		_refresh_world()
+		refresh(_world_career)
+		politics_changed.emit()

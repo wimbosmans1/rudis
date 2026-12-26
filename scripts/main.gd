@@ -182,7 +182,7 @@ func _start_fresh_career() -> void:
 	var chosen_role: int = menu.get_selected_role()
 	if not legacy.is_role_unlocked(chosen_role):
 		chosen_role = CareerState.Role.SLAVE
-	career.start_role(chosen_role, menu.get_player_kind())
+	career.start_role(chosen_role, menu.get_player_kind(), 0, menu.get_selected_era_id_for_start())
 	legacy.record_run_started(chosen_role)
 	legacy.save_to_disk(career.legacy_path)
 	career.save_to_disk()

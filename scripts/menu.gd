@@ -60,6 +60,13 @@ var _violence_level := BloodFx.Level.FAMILY_FRIENDLY
 var _violence_buttons: Array[Button] = []
 var _selected_role: int = CareerState.Role.SLAVE
 var _role_buttons: Array[Button] = []
+## Sprint 7 (Job 34): selectable historical starting era on New Career.
+var _selected_era_id: String = "spartacus_73bc"
+var _era_explicitly_chosen := false
+var _new_career_subtitle: Label
+var _era_prev_button: Button
+var _era_value_button: Button
+var _era_next_button: Button
 var _legacy_label: Label
 var _legacy_state: LegacyState = LegacyState.new()
 var _has_saved_career := false
@@ -679,6 +686,73 @@ func _make_role_row() -> VBoxContainer:
 
 func _on_role_button(role: int) -> void:
 	select_role(role)
+	if not _era_explicitly_chosen:
+		_selected_era_id = "decree_177ad" if role >= CareerState.Role.EDITOR else "spartacus_73bc"
+		_refresh_era_selector()
+
+
+func _make_era_row() -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 10)
+	var label := _make_label("Era", 22, Color.WHITE)
+	label.custom_minimum_size = Vector2(96, 0)
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(label)
+	_era_prev_button = UiArt.make_button("<", Vector2(64, 48), 24)
+	_era_prev_button.pressed.connect(cycle_era.bind(-1))
+	row.add_child(_era_prev_button)
+	_era_value_button = UiArt.make_button("", Vector2(360, 48), 19)
+	_era_value_button.pressed.connect(cycle_era.bind(1))
+	row.add_child(_era_value_button)
+	_era_next_button = UiArt.make_button(">", Vector2(64, 48), 24)
+	_era_next_button.pressed.connect(cycle_era.bind(1))
+	row.add_child(_era_next_button)
+	_refresh_era_selector()
+	return row
+
+
+func select_era(era_id: String) -> void:
+	if not RomanUniverse.has_era(era_id):
+		return
+	_selected_era_id = era_id
+	_era_explicitly_chosen = true
+	_refresh_era_selector()
+
+
+func cycle_era(delta: int) -> void:
+	var eras := RomanUniverse.STARTING_ERAS
+	var idx := 0
+	for i in eras.size():
+		if str(eras[i]["id"]) == _selected_era_id:
+			idx = i
+			break
+	var next_idx := posmod(idx + delta, eras.size())
+	select_era(str(eras[next_idx]["id"]))
+
+
+func get_selected_era_id() -> String:
+	return _selected_era_id
+
+
+func get_selected_era_id_for_start() -> String:
+	return _selected_era_id if _era_explicitly_chosen else ""
+
+
+func get_era_buttons() -> Dictionary:
+	return {
+		"prev": _era_prev_button,
+		"value": _era_value_button,
+		"next": _era_next_button,
+	}
+
+
+func _refresh_era_selector() -> void:
+	var era := RomanUniverse.get_era(_selected_era_id)
+	if _era_value_button != null:
+		_era_value_button.text = str(era["label"])
+	if _new_career_subtitle != null:
+		_new_career_subtitle.text = str(era["subtitle"])
 
 
 func _refresh_role_buttons() -> void:
@@ -917,15 +991,18 @@ func _refresh_arena_selector() -> void:
 func _build_new_career_screen() -> Control:
 	var screen := _make_screen()
 	var column := _panel_column(screen)
-	column.add_child(_make_label("START NEW CAREER", 52, Color(0.95, 0.8, 0.4)))
-	column.add_child(_make_label("Capua, 73 BC", 22, Color.WHITE))
+	column.add_theme_constant_override("separation", 8)
+	column.add_child(_make_label("START NEW CAREER", 46, Color(0.95, 0.8, 0.4)))
+	_new_career_subtitle = _make_label("Capua, 73 BC", 20, Color.WHITE)
+	column.add_child(_new_career_subtitle)
 	column.add_child(_make_role_row())
 	column.add_child(_make_career_type_row())
+	column.add_child(_make_era_row())
 	# Sprint 1: show (and allow changing) the slot the new career autosaves into.
 	var slot_row := HBoxContainer.new()
 	slot_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	column.add_child(slot_row)
-	_new_career_slot_button = UiArt.make_button("Autosave slot: 1", Vector2(420, 96), 22)
+	_new_career_slot_button = UiArt.make_button("Autosave slot: 1", Vector2(420, 56), 20)
 	_new_career_slot_button.pressed.connect(func() -> void: new_career_slot_pressed.emit())
 	slot_row.add_child(_new_career_slot_button)
 	var cta := HBoxContainer.new()

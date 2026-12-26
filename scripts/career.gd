@@ -264,6 +264,14 @@ var active_wager: Dictionary = {}
 var economy_ledger: Array[Dictionary] = []
 var last_economy_note := ""
 
+## Sprint 7 (Jobs 36 & 34): living Roman universe, fighter aging & historical eras.
+var fighter_age: int = RomanUniverse.DEFAULT_FIGHTER_AGE
+var _quarters_lived := 0
+var starting_era_id: String = "spartacus_73bc"
+var world_state: Dictionary = {}
+var seen_historical_events: Array[String] = []
+var last_world_note := ""
+
 var _rng := RandomNumberGenerator.new()
 
 
@@ -320,6 +328,21 @@ func advance_quarter() -> void:
 		year += 1
 		if year == 0:
 			year = 1
+	_quarters_lived += 1
+	if _quarters_lived >= 4:
+		_quarters_lived -= 4
+		fighter_age += 1
+		if manages_roster():
+			for i in roster.size():
+				if bool(roster[i].get("alive", false)):
+					roster[i]["age"] = int(roster[i].get("age", RomanUniverse.DEFAULT_FIGHTER_AGE)) + 1
+	ensure_world_state()
+	var tick := RomanUniverse.tick_world(world_state, year, quarter, seen_historical_events, _rng)
+	var evs: Array = tick.get("historical_events", [])
+	if not evs.is_empty():
+		last_world_note = "%s — %s" % [str(evs[0]["title"]), str(evs[0]["summary"])]
+	else:
+		last_world_note = ""
 
 
 static func xp_for_next_level(lvl: int) -> int:
@@ -361,12 +384,25 @@ func level_stat_bonuses() -> Dictionary:
 	}
 
 
+func active_fighter_age() -> int:
+	if manages_roster():
+		var f := selected_fighter()
+		if not f.is_empty():
+			return int(f.get("age", fighter_age))
+	return fighter_age
+
+
+func active_aging_modifiers() -> Dictionary:
+	return RomanUniverse.aging_modifiers(active_fighter_age())
+
+
 func effective_stat_deltas() -> Dictionary:
 	var lb := level_stat_bonuses()
+	var am := active_aging_modifiers()
 	return {
 		"strength": strength_bonus + float(lb["strength"]),
-		"endurance": endurance_bonus + float(lb["endurance"]),
-		"skill": skill_bonus + float(lb["skill"]),
+		"endurance": endurance_bonus + float(lb["endurance"]) + float(am["endurance_delta"]),
+		"skill": skill_bonus + float(lb["skill"]) + float(am["skill_delta"]),
 	}
 
 
@@ -438,8 +474,9 @@ func start_new(kind: int, rng_seed: int = 0) -> void:
 	start_role(Role.SLAVE, kind, rng_seed)
 
 
-## Starts a fresh career in any role (Slave, Free Gladiator, or Lanista).
-func start_role(new_role: int, kind: int, rng_seed: int = 0) -> void:
+## Starts a fresh career in any role (Slave, Free Gladiator, Lanista, or Political).
+## Optional era_id selects a historical starting era from RomanUniverse.STARTING_ERAS.
+func start_role(new_role: int, kind: int, rng_seed: int = 0, era_id: String = "") -> void:
 	if rng_seed != 0:
 		_rng.seed = rng_seed
 	else:
@@ -477,6 +514,12 @@ func start_role(new_role: int, kind: int, rng_seed: int = 0) -> void:
 	active_wager = {}
 	economy_ledger.clear()
 	last_economy_note = ""
+	fighter_age = RomanUniverse.DEFAULT_FIGHTER_AGE
+	_quarters_lived = 0
+	starting_era_id = "spartacus_73bc"
+	world_state = {}
+	seen_historical_events.clear()
+	last_world_note = ""
 
 	match role:
 		Role.SLAVE:
@@ -526,6 +569,15 @@ func start_role(new_role: int, kind: int, rng_seed: int = 0) -> void:
 				str(first_f["name"]), str(second_f["name"])]
 		Role.EDITOR, Role.SENATOR, Role.EMPEROR:
 			_setup_political_start(kind)
+			starting_era_id = "decree_177ad"
+	if not era_id.is_empty() and RomanUniverse.has_era(era_id):
+		var era := RomanUniverse.get_era(era_id)
+		year = int(era["year"])
+		quarter = int(era["quarter"])
+		starting_era_id = era_id
+		current_arena_id = str(era["arena_id"])
+	world_state = RomanUniverse.create_initial_world(year, quarter, _rng)
+	_record_initial_historical_events()
 
 
 ## Seamless continuation after winning the Rudis (Slave Bout 6 -> Free Gladiator).
@@ -945,6 +997,7 @@ func _make_roster_fighter(
 		"missio_count": 0,
 		"level": 1,
 		"xp": 0,
+		"age": RomanUniverse.DEFAULT_FIGHTER_AGE,
 		"alive": true,
 	}
 
@@ -1892,6 +1945,12 @@ func save_to_disk(path: String = SAVE_PATH) -> bool:
 	# Sprint 6: unified economy wager & ledger.
 	cfg.set_value("career", "active_wager", active_wager)
 	cfg.set_value("career", "economy_ledger", economy_ledger)
+	# Sprint 7: living Roman universe, fighter aging & historical events.
+	cfg.set_value("career", "fighter_age", fighter_age)
+	cfg.set_value("career", "quarters_lived", _quarters_lived)
+	cfg.set_value("career", "starting_era_id", starting_era_id)
+	cfg.set_value("career", "world_state", world_state)
+	cfg.set_value("career", "seen_historical_events", seen_historical_events)
 	return cfg.save(path) == OK
 
 
@@ -2017,8 +2076,21 @@ func load_from_disk(path: String = SAVE_PATH) -> bool:
 			if item is Dictionary:
 				economy_ledger.append(item)
 	last_economy_note = ""
+	# Sprint 7: backward-compatible defaults for older saves.
+	fighter_age = maxi(16, int(cfg.get_value("career", "fighter_age", RomanUniverse.DEFAULT_FIGHTER_AGE)))
+	_quarters_lived = clampi(int(cfg.get_value("career", "quarters_lived", 0)), 0, 3)
+	starting_era_id = str(cfg.get_value("career", "starting_era_id", "decree_177ad" if is_political_role() else "spartacus_73bc"))
+	var raw_world = cfg.get_value("career", "world_state", {})
+	world_state = raw_world.duplicate(true) if raw_world is Dictionary else {}
+	seen_historical_events.clear()
+	var raw_seen = cfg.get_value("career", "seen_historical_events", [])
+	if raw_seen is Array:
+		for ev_id in raw_seen:
+			seen_historical_events.append(str(ev_id))
+	last_world_note = ""
 	if is_political_role() and roster.is_empty():
 		_setup_political_roster(player_kind)
+	ensure_world_state()
 	return true
 
 
@@ -2856,3 +2928,128 @@ func _settle_active_wager(bout_outcome: String, res: Dictionary) -> void:
 	res["wager_result"] = settled
 	res["economy_note"] = last_economy_note
 	last_log = "%s %s" % [last_log, last_economy_note]
+
+
+# ---------------------------------------------------------------------------
+# Sprint 7 (Jobs 36 & 34): Living Roman Universe & AI Recruiting Market
+# ---------------------------------------------------------------------------
+
+func ensure_world_state() -> void:
+	if world_state.is_empty() or not world_state.has("ai_gladiators"):
+		world_state = RomanUniverse.create_initial_world(year, quarter, _rng)
+
+
+func _record_initial_historical_events() -> void:
+	ensure_world_state()
+	var evs := RomanUniverse.check_historical_events(year, quarter, seen_historical_events)
+	var chronicle: Array = world_state.get("chronicle", [])
+	var date_lbl := "%s · Q%d" % [format_year(year), clampi(quarter, 1, 4)]
+	for ev in evs:
+		var ev_id := str(ev["id"])
+		if not seen_historical_events.has(ev_id):
+			seen_historical_events.append(ev_id)
+		chronicle.append({
+			"date": date_lbl,
+			"kind": "historical",
+			"text": "[HISTORY] %s: %s" % [str(ev["title"]), str(ev["summary"])],
+		})
+	while chronicle.size() > RomanUniverse.MAX_CHRONICLE_ENTRIES:
+		chronicle.remove_at(0)
+	world_state["chronicle"] = chronicle
+	if not evs.is_empty():
+		last_world_note = "%s — %s" % [str(evs[0]["title"]), str(evs[0]["summary"])]
+
+
+func active_regional_munera() -> Array[Dictionary]:
+	return RomanUniverse.active_munera_for_quarter(year, quarter)
+
+
+func world_chronicle() -> Array:
+	ensure_world_state()
+	return world_state.get("chronicle", [])
+
+
+func market_gladiators() -> Array:
+	ensure_world_state()
+	var out: Array = []
+	for f in world_state.get("ai_gladiators", []):
+		if f is Dictionary and bool(f.get("alive", false)) and bool(f.get("available", false)):
+			out.append(f)
+	return out
+
+
+func rival_ludi() -> Array:
+	ensure_world_state()
+	return world_state.get("rival_ludi", [])
+
+
+func can_recruit_market_gladiator(ai_id: int) -> bool:
+	if not active or not manages_roster():
+		return false
+	if living_roster_count() >= LANISTA_MAX_ROSTER:
+		return false
+	for f in market_gladiators():
+		if int(f.get("id", -1)) == ai_id:
+			return denarii >= int(f.get("cost", 35))
+	return false
+
+
+## Recruits a named AI gladiator directly from the living regional market
+## (available to Lanista, Editor, Senator, and Emperor careers).
+func recruit_market_gladiator(ai_id: int) -> Dictionary:
+	if not active or not manages_roster():
+		return {"ok": false, "reason": "Only Lanista or Political careers can recruit from the market."}
+	if living_roster_count() >= LANISTA_MAX_ROSTER:
+		return {"ok": false, "reason": "Your ludus roster is full (%d/%d)." % [living_roster_count(), LANISTA_MAX_ROSTER]}
+	ensure_world_state()
+	var pool: Array = world_state.get("ai_gladiators", [])
+	var found_idx := -1
+	for i in pool.size():
+		if int(pool[i].get("id", -1)) == ai_id and bool(pool[i].get("available", false)):
+			found_idx = i
+			break
+	if found_idx < 0:
+		return {"ok": false, "reason": "Fighter is no longer available on the market."}
+	var af: Dictionary = pool[found_idx]
+	var cost := int(af.get("cost", RomanUniverse.market_cost_for_tier(int(af.get("tier", 1)))))
+	if denarii < cost:
+		return {"ok": false, "reason": "Not enough denarii (%dd needed, %dd held)." % [cost, denarii]}
+	denarii -= cost
+	var tier_i := clampi(int(af.get("tier", 1)), 0, 4)
+	var g_tier: int = GearTier.WORN if tier_i == 0 else (GearTier.STANDARD if tier_i <= 2 else GearTier.FINE_FORGED)
+	var stat_b := -0.02 + float(tier_i) * 0.025
+	var kind_i := int(af.get("kind", Fighter.GladiatorClass.MURMILLO))
+	var f_name := str(af.get("name", "Gladiator"))
+	var recruit := _make_roster_fighter(f_name, kind_i, g_tier, stat_b, stat_b, stat_b)
+	recruit["age"] = int(af.get("age", RomanUniverse.DEFAULT_FIGHTER_AGE))
+	recruit["wins"] = int(af.get("wins", 0))
+	recruit["losses"] = int(af.get("losses", 0))
+	recruit["level"] = maxi(1, 1 + tier_i)
+	var placed_idx := -1
+	for i in roster.size():
+		if not bool(roster[i].get("alive", false)):
+			roster[i] = recruit
+			placed_idx = i
+			break
+	if placed_idx < 0:
+		roster.append(recruit)
+		placed_idx = roster.size() - 1
+	af["available"] = false
+	pool.remove_at(found_idx)
+	world_state["ai_gladiators"] = pool
+	var chronicle: Array = world_state.get("chronicle", [])
+	chronicle.append({
+		"date": "%s · Q%d" % [format_year(year), clampi(quarter, 1, 4)],
+		"kind": "market",
+		"text": "Your house recruited %s (%s, age %d, %dW-%dL) from the market for %dd." % [
+			f_name, Fighter.class_name_of(kind_i), int(recruit["age"]),
+			int(recruit["wins"]), int(recruit["losses"]), cost],
+	})
+	while chronicle.size() > RomanUniverse.MAX_CHRONICLE_ENTRIES:
+		chronicle.remove_at(0)
+	world_state["chronicle"] = chronicle
+	record_ledger("recruit", -cost, "Market recruit: %s (%s)" % [f_name, Fighter.class_name_of(kind_i)])
+	last_log = "Recruited %s (%s, age %d) from the market for %dd." % [
+		f_name, Fighter.class_name_of(kind_i), int(recruit["age"]), cost]
+	save_to_disk()
+	return {"ok": true, "reason": last_log, "index": placed_idx, "cost": cost, "name": f_name}
