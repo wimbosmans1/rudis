@@ -34,11 +34,53 @@ var sub_caption := ""
 var _umpire_x := 0.0
 var _cloth_phase := 0.0
 
+## Job 40: approved Art Specialist assets (nearest-neighbour pixel art).
+const EDITOR_MITTE_TEX := "res://assets/art/verdict/editor_mitte.png"
+const EDITOR_IUGULA_TEX := "res://assets/art/verdict/editor_iugula.png"
+const SUMMA_RUDIS_TEX := "res://assets/art/verdict/summa_rudis_sprite.png"
+## Plate is 384x216, drawn at 1x on the right side of the stands, below the
+## verdict banner / subtitle and above the sand line.
+const PLATE_RECT := Rect2(872, 292, 384, 216)
+const PLATE_FRAME := 6.0
+## summa_rudis_sprite.png is 192x192; the figure spans x 28..163, feet at y 188.
+const UMPIRE_FEET_Y := 188.0
+const UMPIRE_CENTER_X := 95.5
+var _tex_mitte: Texture2D = null
+var _tex_iugula: Texture2D = null
+var _tex_umpire: Texture2D = null
+
 
 func _ready() -> void:
 	z_index = 20
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_tex_mitte = _load_tex(EDITOR_MITTE_TEX)
+	_tex_iugula = _load_tex(EDITOR_IUGULA_TEX)
+	_tex_umpire = _load_tex(SUMMA_RUDIS_TEX)
 	visible = false
 	set_process(false)
+
+
+static func _load_tex(path: String) -> Texture2D:
+	if not ResourceLoader.exists(path):
+		return null
+	return load(path) as Texture2D
+
+
+## True when the approved verdict art is available (otherwise the old
+## code-drawn placeholder figures are used as a fallback).
+func has_approved_art() -> bool:
+	return _tex_mitte != null and _tex_iugula != null and _tex_umpire != null
+
+
+## The pulvinar plate shown for the current verdict: IUGULA plate only for an
+## Iugula verdict; MITTE plate for Mitte, missus periit (shown as MITTE),
+## stantes missi and draws.
+func editor_plate() -> Texture2D:
+	return _tex_iugula if verdict == "iugula" else _tex_mitte
+
+
+func umpire_texture() -> Texture2D:
+	return _tex_umpire
 
 
 ## verdict_kind: mitte / iugula / stantes_missi / draw.
@@ -183,6 +225,22 @@ func _subtitle() -> String:
 ## Summa rudis: tunic, long wooden staff (rudis).
 func _draw_umpire(x: float) -> void:
 	var floor_y := Arena.FLOOR_Y
+	if _tex_umpire != null:
+		# Face the fallen fighter when there is one, else face the arena centre.
+		var face_left := true
+		if loser != null:
+			face_left = loser.position.x <= x
+		elif x < 640.0:
+			face_left = false
+		var top := floor_y - UMPIRE_FEET_Y
+		if face_left:
+			# Sprite faces right; mirror it around x.
+			draw_set_transform(Vector2(x, top), 0.0, Vector2(-1.0, 1.0))
+			draw_texture(_tex_umpire, Vector2(-UMPIRE_CENTER_X, 0.0))
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		else:
+			draw_texture(_tex_umpire, Vector2(x - UMPIRE_CENTER_X, top))
+		return
 	# legs
 	draw_rect(Rect2(x - 12, floor_y - 70, 9, 70), Color(0.80, 0.62, 0.46))
 	draw_rect(Rect2(x + 3, floor_y - 70, 9, 70), Color(0.72, 0.54, 0.40))
@@ -205,6 +263,8 @@ func _draw_crowd_reaction() -> void:
 	var spared := verdict != "iugula"
 	for i in 22:
 		var x := 70.0 + float(i) * 54.0
+		if editor_plate() != null and x > PLATE_RECT.position.x - 24.0:
+			continue  # the approved pulvinar plate already shows the crowd there
 		var y := 318.0 + float((i * 7) % 3) * 10.0
 		var wave := sin(_cloth_phase * 7.0 + float(i)) * 8.0
 		if spared:
@@ -217,8 +277,17 @@ func _draw_crowd_reaction() -> void:
 			draw_line(Vector2(x + 14, y - 4), Vector2(x + 26, y + 2 + wave * 0.2), Color(0.86, 0.66, 0.50), 4.0)
 
 
-## The editor / emperor in the pulvinar gives the verdict signal.
+## The editor / emperor in the pulvinar gives the verdict signal: the approved
+## pulvinar plate (Job 40) as a framed inset, or the old placeholder figure.
 func _draw_pulvinar_signal() -> void:
+	var plate := editor_plate()
+	if plate != null:
+		var col := Color(0.92, 0.36, 0.30) if verdict == "iugula" else Color(0.95, 0.85, 0.45)
+		var frame := PLATE_RECT.grow(PLATE_FRAME)
+		draw_rect(frame.grow(3.0), Color(0.05, 0.03, 0.02, 0.85))
+		draw_texture_rect(plate, PLATE_RECT, false)
+		draw_rect(frame, col, false, 4.0)
+		return
 	var px := 640.0
 	var py := 372.0
 	var spared := verdict != "iugula"
