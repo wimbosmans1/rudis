@@ -665,6 +665,11 @@ var _step_pace := 1.0
 ## Layer 2 (Equipment) and Layer 3 (Style).
 func apply_class(kind: GladiatorClass) -> void:
 	gladiator_class = kind
+	# Job 26: a fresh type starts in Standard-looking gear; career bouts set
+	# the visible tier right afterwards in apply_career_modifiers().
+	weapon_tier = STANDARD_GEAR_TIER
+	armor_tier = STANDARD_GEAR_TIER
+	shield_tier = STANDARD_GEAR_TIER
 	# Layer 1: human fighter physiology & training
 	var prof: Dictionary = FIGHTER_PROFILES[kind]
 	body_mass_kg = float(prof["body_mass_kg"])
@@ -733,6 +738,8 @@ func apply_career_modifiers(mods: Dictionary) -> void:
 		var tier := int(mods.get("gear_tier", CareerState.GearTier.STANDARD))
 		var cond := float(mods.get("gear_condition", 100.0))
 		var mults := CareerState.gear_multipliers(tier, cond)
+		# Job 26: the career gear tier is also shown on the sprite.
+		set_gear_tier(tier)
 		damage_multiplier *= float(mults["weapon_mult"])
 		taken_scale *= float(mults["taken_mult"])
 		block_strength = clampf(block_strength * float(mults["block_mult"]), 0.20, 0.96)
@@ -1800,10 +1807,10 @@ func _draw_pixel_murmillo() -> void:
 		MURMILLO_FRAME_H * MURMILLO_SCALE
 	)
 	var mod := Color(1.0, 1.0, 1.0, 0.72) if state == State.DODGE else Color.WHITE
-	draw_texture_rect_region(_murmillo_texture_for(body_color), dest, src, mod)
+	draw_texture_rect_region(_layered_texture_for(GladiatorClass.MURMILLO, body_color), dest, src, mod)
 	if _flash > 0.0:
 		var flash_alpha := clampf(_flash / FLASH_TIME, 0.0, 1.0)
-		draw_texture_rect_region(_murmillo_flash_texture(), dest, src, Color(1.0, 1.0, 1.0, flash_alpha))
+		draw_texture_rect_region(_layered_flash_texture(GladiatorClass.MURMILLO), dest, src, Color(1.0, 1.0, 1.0, flash_alpha))
 
 
 ## Pixel-art sheets for the other five types (tools/make_type_sheets.py).
@@ -1897,10 +1904,226 @@ func _draw_pixel_type() -> void:
 		TYPE_FRAME_H * MURMILLO_SCALE
 	)
 	var mod := Color(1.0, 1.0, 1.0, 0.72) if state == State.DODGE else Color.WHITE
-	draw_texture_rect_region(_type_texture_for(gladiator_class, body_color), dest, src, mod)
+	draw_texture_rect_region(_layered_texture_for(gladiator_class, body_color), dest, src, mod)
 	if _flash > 0.0:
 		var flash_alpha := clampf(_flash / FLASH_TIME, 0.0, 1.0)
-		draw_texture_rect_region(_type_flash_texture(gladiator_class), dest, src, Color(1.0, 1.0, 1.0, flash_alpha))
+		draw_texture_rect_region(_layered_flash_texture(gladiator_class), dest, src, Color(1.0, 1.0, 1.0, flash_alpha))
+
+
+# ---------------------------------------------------------------------------
+# Job 26: layered gladiator sprites (body / armour / shield / weapon).
+# Sheets from tools/make_layered_sprites.py: 4 rows, one per gear tier
+# (0 Worn, 1 Standard = the approved art, 2 Fine Forged, 3 Masterwork).
+# The layers are stacked in that depth order into one cached sheet per
+# (type, team colour, weapon tier, armour tier, shield tier), so frame
+# alignment, anchors, scale, facing (scale.x), dodge alpha and the hit
+# flash stay exactly as before.
+# ---------------------------------------------------------------------------
+const GEAR_TIER_COUNT := 4
+const STANDARD_GEAR_TIER := 1
+const SPRITE_LAYERS := ["body", "armour", "shield", "weapon"]
+const LAYER_SHEETS := {
+	GladiatorClass.MURMILLO: {
+		"body": preload("res://assets/art/layers/murmillo_body.png"),
+		"armour": preload("res://assets/art/layers/murmillo_armour.png"),
+		"shield": preload("res://assets/art/layers/murmillo_shield.png"),
+		"weapon": preload("res://assets/art/layers/murmillo_weapon.png"),
+	},
+	GladiatorClass.RETIARIUS: {
+		"body": preload("res://assets/art/layers/retiarius_body.png"),
+		"armour": preload("res://assets/art/layers/retiarius_armour.png"),
+		"shield": preload("res://assets/art/layers/retiarius_shield.png"),
+		"weapon": preload("res://assets/art/layers/retiarius_weapon.png"),
+	},
+	GladiatorClass.SECUTOR: {
+		"body": preload("res://assets/art/layers/secutor_body.png"),
+		"armour": preload("res://assets/art/layers/secutor_armour.png"),
+		"shield": preload("res://assets/art/layers/secutor_shield.png"),
+		"weapon": preload("res://assets/art/layers/secutor_weapon.png"),
+	},
+	GladiatorClass.THRAEX: {
+		"body": preload("res://assets/art/layers/thraex_body.png"),
+		"armour": preload("res://assets/art/layers/thraex_armour.png"),
+		"shield": preload("res://assets/art/layers/thraex_shield.png"),
+		"weapon": preload("res://assets/art/layers/thraex_weapon.png"),
+	},
+	GladiatorClass.HOPLOMACHUS: {
+		"body": preload("res://assets/art/layers/hoplomachus_body.png"),
+		"armour": preload("res://assets/art/layers/hoplomachus_armour.png"),
+		"shield": preload("res://assets/art/layers/hoplomachus_shield.png"),
+		"weapon": preload("res://assets/art/layers/hoplomachus_weapon.png"),
+	},
+	GladiatorClass.PROVOCATOR: {
+		"body": preload("res://assets/art/layers/provocator_body.png"),
+		"armour": preload("res://assets/art/layers/provocator_armour.png"),
+		"shield": preload("res://assets/art/layers/provocator_shield.png"),
+		"weapon": preload("res://assets/art/layers/provocator_weapon.png"),
+	},
+}
+
+## Visible gear tiers (look only; combat stats still come from
+## apply_career_modifiers). Free Play keeps Standard.
+var weapon_tier := STANDARD_GEAR_TIER
+var armor_tier := STANDARD_GEAR_TIER
+var shield_tier := STANDARD_GEAR_TIER
+
+static var _layered_cache: Dictionary = {}
+static var _layered_flash_cache: Dictionary = {}
+static var _layer_image_cache: Dictionary = {}
+
+
+func _clamp_tier(tier: int) -> int:
+	return clampi(tier, 0, GEAR_TIER_COUNT - 1)
+
+
+## Sets weapon, armour and shield to the same gear tier (0 Worn .. 3 Masterwork).
+func set_gear_tier(tier: int) -> void:
+	set_equipment(tier, tier, tier)
+
+
+## Sets the three visible gear pieces independently.
+func set_equipment(weapon: int, armor: int, shield: int) -> void:
+	weapon_tier = _clamp_tier(weapon)
+	armor_tier = _clamp_tier(armor)
+	shield_tier = _clamp_tier(shield)
+	queue_redraw()
+
+
+func set_weapon_tier(tier: int) -> void:
+	weapon_tier = _clamp_tier(tier)
+	queue_redraw()
+
+
+func set_armor_tier(tier: int) -> void:
+	armor_tier = _clamp_tier(tier)
+	queue_redraw()
+
+
+func set_shield_tier(tier: int) -> void:
+	shield_tier = _clamp_tier(tier)
+	queue_redraw()
+
+
+## Gear tier drawn for one sprite layer.
+func layer_tier(layer: String) -> int:
+	match layer:
+		"armour":
+			return armor_tier
+		"shield":
+			return shield_tier
+		"weapon":
+			return weapon_tier
+		_:
+			return STANDARD_GEAR_TIER
+
+
+func layer_sheet(kind: int, layer: String) -> Texture2D:
+	if not LAYER_SHEETS.has(kind):
+		return null
+	return LAYER_SHEETS[kind][layer]
+
+
+## Frame size of this type's sprite sheet.
+func sprite_frame_size(kind: int = -1) -> Vector2i:
+	if kind < 0:
+		kind = gladiator_class
+	if kind == GladiatorClass.MURMILLO:
+		return Vector2i(MURMILLO_FRAME_W, MURMILLO_FRAME_H)
+	return Vector2i(TYPE_FRAME_W, TYPE_FRAME_H)
+
+
+## One layer image for a tier, cropped out of its sheet (cached).
+func layer_image(kind: int, layer: String, tier: int) -> Image:
+	var key := "%d:%s:%d" % [kind, layer, tier]
+	if _layer_image_cache.has(key):
+		return _layer_image_cache[key]
+	var sheet: Texture2D = layer_sheet(kind, layer)
+	if sheet == null:
+		return null
+	var img := sheet.get_image()
+	if img == null:
+		return null
+	var fh := sprite_frame_size(kind).y
+	var row := img.get_region(Rect2i(0, _clamp_tier(tier) * fh, img.get_width(), fh))
+	row.convert(Image.FORMAT_RGBA8)
+	_layer_image_cache[key] = row
+	return row
+
+
+## Same team-colour swap as before, applied to a copy of a layer row.
+func _team_recolour(img: Image, color: Color) -> Image:
+	var copy := img.duplicate() as Image
+	var is_default_red := color.r > 0.65 and color.g < 0.30 and color.b < 0.30
+	if is_default_red:
+		return copy
+	var hi := color.lightened(0.28)
+	var mid := color
+	var shd := color.darkened(0.28)
+	var drk := color.darkened(0.52)
+	for y in copy.get_height():
+		for x in copy.get_width():
+			var p := copy.get_pixel(x, y)
+			if p.a < 0.5:
+				continue
+			var r := int(round(p.r * 255.0))
+			var g := int(round(p.g * 255.0))
+			var b := int(round(p.b * 255.0))
+			if r == 228 and g == 72 and b == 62:
+				copy.set_pixel(x, y, Color(hi.r, hi.g, hi.b, p.a))
+			elif r == 194 and g == 42 and b == 36:
+				copy.set_pixel(x, y, Color(mid.r, mid.g, mid.b, p.a))
+			elif r == 142 and g == 26 and b == 24:
+				copy.set_pixel(x, y, Color(shd.r, shd.g, shd.b, p.a))
+			elif r == 92 and g == 16 and b == 18:
+				copy.set_pixel(x, y, Color(drk.r, drk.g, drk.b, p.a))
+	return copy
+
+
+## Stacks body, armour, shield and weapon (in that depth order) for the
+## fighter's current gear tiers, with the team colour applied.
+func layered_composite_image(kind: int, color: Color) -> Image:
+	var body := layer_image(kind, "body", STANDARD_GEAR_TIER)
+	if body == null:
+		return null
+	var out := Image.create(body.get_width(), body.get_height(), false, Image.FORMAT_RGBA8)
+	out.fill(Color(0, 0, 0, 0))
+	for layer in SPRITE_LAYERS:
+		var img := layer_image(kind, layer, layer_tier(layer))
+		if img == null:
+			continue
+		var tinted := _team_recolour(img, color)
+		out.blend_rect(tinted, Rect2i(0, 0, tinted.get_width(), tinted.get_height()), Vector2i.ZERO)
+	return out
+
+
+func _layered_texture_for(kind: int, color: Color) -> Texture2D:
+	var key := "%d:%d:%d:%d:%d" % [kind, color.to_rgba32(), weapon_tier, armor_tier, shield_tier]
+	if _layered_cache.has(key):
+		return _layered_cache[key]
+	var img := layered_composite_image(kind, color)
+	if img == null:
+		return MURMILLO_SHEET if kind == GladiatorClass.MURMILLO else TYPE_SHEETS[kind]
+	var tex := ImageTexture.create_from_image(img)
+	_layered_cache[key] = tex
+	return tex
+
+
+func _layered_flash_texture(kind: int) -> Texture2D:
+	var key := "%d:%d:%d:%d" % [kind, weapon_tier, armor_tier, shield_tier]
+	if _layered_flash_cache.has(key):
+		return _layered_flash_cache[key]
+	var img := layered_composite_image(kind, Color(0.8, 0.1, 0.1))
+	if img == null:
+		return MURMILLO_SHEET
+	for y in img.get_height():
+		for x in img.get_width():
+			var p := img.get_pixel(x, y)
+			if p.a > 0.0:
+				img.set_pixel(x, y, Color(1.0, 1.0, 1.0, p.a))
+	var tex := ImageTexture.create_from_image(img)
+	_layered_flash_cache[key] = tex
+	return tex
+
 
 
 func _draw() -> void:
