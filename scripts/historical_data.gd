@@ -326,9 +326,8 @@ const AMPHITHEATRES: Dictionary = {
 		"games_to": "c. AD 400 (est.)",
 		"games_period": "3rd century AD - c. AD 400 (est.)",
 		"era_year": 250,
-		# Bespoke postcard pending (dedicated art); reuses the closest existing regional postcard.
-		"picture_path": "res://assets/art/amphitheatres/verona.png",
-		"picture_placeholder": true,
+		"picture_path": "res://assets/art/amphitheatres/albenga.png",
+		"picture_placeholder": false,
 		"summary": "A late northern Italian amphitheatre on the Ligurian coast, dated by Meijer to the third century AD, with a listed arena floor of 70 by 50 metres.",
 		"arena_theme": {
 			"sky_tint": Color(0.95, 0.99, 1.06),
@@ -357,9 +356,8 @@ const AMPHITHEATRES: Dictionary = {
 		"games_to": "c. AD 400 (est.)",
 		"games_period": "c. AD 200 - c. AD 400 (est.)",
 		"era_year": 200,
-		# Bespoke postcard pending (dedicated art); reuses the closest existing regional postcard.
-		"picture_path": "res://assets/art/amphitheatres/colosseum.png",
-		"picture_placeholder": true,
+		"picture_path": "res://assets/art/amphitheatres/albano_laziale.png",
+		"picture_placeholder": false,
 		"summary": "Built around AD 200 in the Alban Hills near Rome, beside the imperial camp of the Legio II Parthica. Meijer lists its arena floor as 67 by 45 metres.",
 		"arena_theme": {
 			"sky_tint": Color(1.00, 1.00, 0.98),
@@ -388,9 +386,8 @@ const AMPHITHEATRES: Dictionary = {
 		"games_to": "c. AD 400 (est.)",
 		"games_period": "c. AD 120 - c. AD 400 (est.)",
 		"era_year": 120,
-		# Bespoke postcard pending (dedicated art); reuses the closest existing regional postcard.
-		"picture_path": "res://assets/art/amphitheatres/verona.png",
-		"picture_placeholder": true,
+		"picture_path": "res://assets/art/amphitheatres/ancona.png",
+		"picture_placeholder": false,
 		"summary": "An Adriatic port amphitheatre dated to about AD 120, with outer walls measuring 111 by 97 metres.",
 		"arena_theme": {
 			"sky_tint": Color(0.90, 1.02, 1.08),
@@ -419,9 +416,8 @@ const AMPHITHEATRES: Dictionary = {
 		"games_to": "c. AD 400 (est.)",
 		"games_period": "c. AD 100 - c. AD 400 (est.)",
 		"era_year": 100,
-		# Bespoke postcard pending (dedicated art); reuses the closest existing regional postcard.
-		"picture_path": "res://assets/art/amphitheatres/capua.png",
-		"picture_placeholder": true,
+		"picture_path": "res://assets/art/amphitheatres/arezzo.png",
+		"picture_placeholder": false,
 		"summary": "The amphitheatre of ancient Arretium in inland Etruria, dated to about AD 100 and measuring 121 by 92 metres outside.",
 		"arena_theme": {
 			"sky_tint": Color(1.00, 1.00, 0.98),
@@ -450,9 +446,8 @@ const AMPHITHEATRES: Dictionary = {
 		"games_to": "c. AD 400 (est.)",
 		"games_period": "c. AD 150 - c. AD 400 (est.)",
 		"era_year": 150,
-		# Bespoke postcard pending (dedicated art); reuses the closest existing regional postcard.
-		"picture_path": "res://assets/art/amphitheatres/verona.png",
-		"picture_placeholder": true,
+		"picture_path": "res://assets/art/amphitheatres/augst.png",
+		"picture_placeholder": false,
 		"summary": "A compact amphitheatre of the Roman colony Augusta Raurica on the Rhine near Basel, dated to about AD 150, with an arena of 48 by 33 metres.",
 		"arena_theme": {
 			"sky_tint": Color(0.92, 0.98, 1.08),
@@ -481,9 +476,8 @@ const AMPHITHEATRES: Dictionary = {
 		"games_to": "c. AD 400 (est.)",
 		"games_period": "late 1st century AD - c. AD 400 (est.)",
 		"era_year": 90,
-		# Bespoke postcard pending (dedicated art); reuses the closest existing regional postcard.
-		"picture_path": "res://assets/art/amphitheatres/verona.png",
-		"picture_placeholder": true,
+		"picture_path": "res://assets/art/amphitheatres/avenches.png",
+		"picture_placeholder": false,
 		"summary": "The amphitheatre of Aventicum, capital of the Helvetii, built in the late first century AD and measuring 115 by 87 metres outside.",
 		"arena_theme": {
 			"sky_tint": Color(0.92, 0.98, 1.08),
@@ -512,9 +506,8 @@ const AMPHITHEATRES: Dictionary = {
 		"games_to": "c. AD 400 (est.)",
 		"games_period": "3rd century AD - c. AD 400 (est.)",
 		"era_year": 250,
-		# Bespoke postcard pending (dedicated art); reuses the closest existing regional postcard.
-		"picture_path": "res://assets/art/amphitheatres/arles.png",
-		"picture_placeholder": true,
+		"picture_path": "res://assets/art/amphitheatres/bordeaux.png",
+		"picture_placeholder": false,
 		"summary": "The amphitheatre of Burdigala in western Gaul, dated to the third century AD, with outer walls of 132 by 110 metres.",
 		"arena_theme": {
 			"sky_tint": Color(0.94, 0.99, 1.04),
@@ -543,9 +536,8 @@ const AMPHITHEATRES: Dictionary = {
 		"games_to": "c. AD 400 (est.)",
 		"games_period": "mid-2nd century AD - c. AD 400 (est.)",
 		"era_year": 150,
-		# Bespoke postcard pending (dedicated art); reuses the closest existing regional postcard.
-		"picture_path": "res://assets/art/amphitheatres/verona.png",
-		"picture_placeholder": true,
+		"picture_path": "res://assets/art/amphitheatres/budapest.png",
+		"picture_placeholder": false,
 		"summary": "The military-town amphitheatre of Aquincum on the Danube frontier, dated to the mid-second century AD and measuring 130 by 107 metres outside.",
 		"arena_theme": {
 			"sky_tint": Color(0.94, 0.98, 1.04),
@@ -574,9 +566,8 @@ const AMPHITHEATRES: Dictionary = {
 		"games_to": "c. AD 400 (est.)",
 		"games_period": "2nd century AD - c. AD 400 (est.)",
 		"era_year": 150,
-		# Bespoke postcard pending (dedicated art); reuses the closest existing regional postcard.
-		"picture_path": "res://assets/art/amphitheatres/puteoli.png",
-		"picture_placeholder": true,
+		"picture_path": "res://assets/art/amphitheatres/cagliari.png",
+		"picture_placeholder": false,
 		"summary": "A rock-cut amphitheatre in the Sardinian capital Caralis, dated to the second century AD, with an arena floor of 47 by 31 metres.",
 		"arena_theme": {
 			"sky_tint": Color(0.90, 1.03, 1.10),
@@ -605,9 +596,8 @@ const AMPHITHEATRES: Dictionary = {
 		"games_to": "c. AD 400 (est.)",
 		"games_period": "c. AD 240 - c. AD 400 (est.)",
 		"era_year": 240,
-		# Bespoke postcard pending (dedicated art); reuses the closest existing regional postcard.
-		"picture_path": "res://assets/art/amphitheatres/pompeii.png",
-		"picture_placeholder": true,
+		"picture_path": "res://assets/art/amphitheatres/catania.png",
+		"picture_placeholder": false,
 		"summary": "A late Sicilian amphitheatre at Catana, dated to about AD 240; Meijer lists its arena floor as 51 metres long.",
 		"arena_theme": {
 			"sky_tint": Color(0.90, 1.03, 1.10),
@@ -636,9 +626,8 @@ const AMPHITHEATRES: Dictionary = {
 		"games_to": "c. AD 400 (est.)",
 		"games_period": "1st-2nd century AD - c. AD 400 (est.)",
 		"era_year": 50,
-		# Bespoke postcard pending (dedicated art); reuses the closest existing regional postcard.
-		"picture_path": "res://assets/art/amphitheatres/el_djem.png",
-		"picture_placeholder": true,
+		"picture_path": "res://assets/art/amphitheatres/carthage.png",
+		"picture_placeholder": false,
 		"summary": "The great amphitheatre of Roman Carthage, dated to the first and second centuries AD, measuring 156 by 128 metres outside.",
 		"arena_theme": {
 			"sky_tint": Color(1.16, 0.97, 0.76),
@@ -667,9 +656,8 @@ const AMPHITHEATRES: Dictionary = {
 		"games_to": "c. AD 400 (est.)",
 		"games_period": "early 3rd century AD - c. AD 400 (est.)",
 		"era_year": 215,
-		# Bespoke postcard pending (dedicated art); reuses the closest existing regional postcard.
-		"picture_path": "res://assets/art/amphitheatres/nimes.png",
-		"picture_placeholder": true,
+		"picture_path": "res://assets/art/amphitheatres/cimiez.png",
+		"picture_placeholder": false,
 		"summary": "A small amphitheatre at Cemenelum above Nice, dated to the first quarter of the third century AD, only 65 by 54 metres outside.",
 		"arena_theme": {
 			"sky_tint": Color(0.92, 1.01, 1.08),
@@ -698,9 +686,8 @@ const AMPHITHEATRES: Dictionary = {
 		"games_to": "c. AD 400 (est.)",
 		"games_period": "mid-2nd century AD - c. AD 400 (est.)",
 		"era_year": 150,
-		# Bespoke postcard pending (dedicated art); reuses the closest existing regional postcard.
-		"picture_path": "res://assets/art/amphitheatres/colosseum.png",
-		"picture_placeholder": true,
+		"picture_path": "res://assets/art/amphitheatres/frascati.png",
+		"picture_placeholder": false,
 		"summary": "A modest amphitheatre near ancient Tusculum in the hills south-east of Rome, dated to the mid-second century AD.",
 		"arena_theme": {
 			"sky_tint": Color(1.00, 1.00, 0.98),
@@ -729,9 +716,8 @@ const AMPHITHEATRES: Dictionary = {
 		"games_to": "c. AD 400 (est.)",
 		"games_period": "c. AD 100 - c. AD 400 (est.)",
 		"era_year": 100,
-		# Bespoke postcard pending (dedicated art); reuses the closest existing regional postcard.
-		"picture_path": "res://assets/art/amphitheatres/arles.png",
-		"picture_placeholder": true,
+		"picture_path": "res://assets/art/amphitheatres/frejus.png",
+		"picture_placeholder": false,
 		"summary": "The amphitheatre of the veteran colony Forum Iulii on the Provencal coast, dated to about AD 100.",
 		"arena_theme": {
 			"sky_tint": Color(0.92, 1.01, 1.08),
@@ -760,9 +746,8 @@ const AMPHITHEATRES: Dictionary = {
 		"games_to": "c. AD 400 (est.)",
 		"games_period": "late 1st century AD - c. AD 400 (est.)",
 		"era_year": 75,
-		# Bespoke postcard pending (dedicated art); reuses the closest existing regional postcard.
-		"picture_path": "res://assets/art/amphitheatres/capua.png",
-		"picture_placeholder": true,
+		"picture_path": "res://assets/art/amphitheatres/nocera.png",
+		"picture_placeholder": false,
 		"summary": "The amphitheatre of Nuceria, the Campanian town whose clash with Pompeii in AD 59 led to a ten-year ban on Pompeian games.",
 		"arena_theme": {
 			"sky_tint": Color(1.04, 0.99, 0.93),
@@ -791,9 +776,8 @@ const AMPHITHEATRES: Dictionary = {
 		"games_to": "c. AD 400 (est.)",
 		"games_period": "c. AD 90 - c. AD 400 (est.)",
 		"era_year": 90,
-		# Bespoke postcard pending (dedicated art); reuses the closest existing regional postcard.
-		"picture_path": "res://assets/art/amphitheatres/arles.png",
-		"picture_placeholder": true,
+		"picture_path": "res://assets/art/amphitheatres/italica.png",
+		"picture_placeholder": false,
 		"summary": "One of the largest amphitheatres in Hispania, at Italica near Seville, dated to about AD 90 and 156 metres long outside.",
 		"arena_theme": {
 			"sky_tint": Color(1.08, 1.00, 0.88),
@@ -822,9 +806,8 @@ const AMPHITHEATRES: Dictionary = {
 		"games_to": "c. AD 400 (est.)",
 		"games_period": "c. AD 60 - c. AD 400 (est.)",
 		"era_year": 60,
-		# Bespoke postcard pending (dedicated art); reuses the closest existing regional postcard.
-		"picture_path": "res://assets/art/amphitheatres/el_djem.png",
-		"picture_placeholder": true,
+		"picture_path": "res://assets/art/amphitheatres/leptis_magna.png",
+		"picture_placeholder": false,
 		"summary": "The amphitheatre of Leptis Magna on the Libyan coast, dated to about AD 60, with outer walls of roughly 100 by 80 metres.",
 		"arena_theme": {
 			"sky_tint": Color(1.16, 0.97, 0.76),
@@ -853,9 +836,8 @@ const AMPHITHEATRES: Dictionary = {
 		"games_to": "c. AD 400 (est.)",
 		"games_period": "1st century AD - c. AD 400 (est.)",
 		"era_year": 50,
-		# Bespoke postcard pending (dedicated art); reuses the closest existing regional postcard.
-		"picture_path": "res://assets/art/amphitheatres/pompeii.png",
-		"picture_placeholder": true,
+		"picture_path": "res://assets/art/amphitheatres/lecce.png",
+		"picture_placeholder": false,
 		"summary": "The amphitheatre of Lupiae in Apulia, dated to the first century AD, measuring 102 by 83 metres outside.",
 		"arena_theme": {
 			"sky_tint": Color(0.90, 1.02, 1.08),
@@ -884,9 +866,8 @@ const AMPHITHEATRES: Dictionary = {
 		"games_to": "c. AD 400 (est.)",
 		"games_period": "early 2nd century AD - c. AD 400 (est.)",
 		"era_year": 115,
-		# Bespoke postcard pending (dedicated art); reuses the closest existing regional postcard.
-		"picture_path": "res://assets/art/amphitheatres/nimes.png",
-		"picture_placeholder": true,
+		"picture_path": "res://assets/art/amphitheatres/limoges.png",
+		"picture_placeholder": false,
 		"summary": "A large amphitheatre at Augustoritum in central-western Gaul, dated to the early second century AD, 138 by 116 metres outside.",
 		"arena_theme": {
 			"sky_tint": Color(0.94, 0.99, 1.04),
@@ -915,9 +896,8 @@ const AMPHITHEATRES: Dictionary = {
 		"games_to": "c. AD 400 (est.)",
 		"games_period": "c. AD 100 - c. AD 400 (est.)",
 		"era_year": 100,
-		# Bespoke postcard pending (dedicated art); reuses the closest existing regional postcard.
-		"picture_path": "res://assets/art/amphitheatres/capua.png",
-		"picture_placeholder": true,
+		"picture_path": "res://assets/art/amphitheatres/lucera.png",
+		"picture_placeholder": false,
 		"summary": "The amphitheatre of Luceria in northern Apulia, dated to about AD 100, with a spacious arena floor of 75 by 46 metres.",
 		"arena_theme": {
 			"sky_tint": Color(0.90, 1.02, 1.08),
@@ -946,9 +926,8 @@ const AMPHITHEATRES: Dictionary = {
 		"games_to": "c. AD 400 (est.)",
 		"games_period": "19 BC - c. AD 400 (est.)",
 		"era_year": -19,
-		# Bespoke postcard pending (dedicated art); reuses the closest existing regional postcard.
-		"picture_path": "res://assets/art/amphitheatres/arles.png",
-		"picture_placeholder": true,
+		"picture_path": "res://assets/art/amphitheatres/lyon.png",
+		"picture_placeholder": false,
 		"summary": "The federal sanctuary amphitheatre of the Three Gauls at Lugdunum, begun in 19 BC, enlarged around AD 20 and again around AD 80.",
 		"arena_theme": {
 			"sky_tint": Color(0.94, 0.99, 1.04),
@@ -977,9 +956,8 @@ const AMPHITHEATRES: Dictionary = {
 		"games_to": "c. AD 400 (est.)",
 		"games_period": "8 BC - c. AD 400 (est.)",
 		"era_year": -8,
-		# Bespoke postcard pending (dedicated art); reuses the closest existing regional postcard.
-		"picture_path": "res://assets/art/amphitheatres/nimes.png",
-		"picture_placeholder": true,
+		"picture_path": "res://assets/art/amphitheatres/merida.png",
+		"picture_placeholder": false,
 		"summary": "Spain's first amphitheatre, built around 8 BC in the inland colony Emerita Augusta, with high raised seating and outer walls of 126 by 102 metres.",
 		"arena_theme": {
 			"sky_tint": Color(1.08, 1.00, 0.88),
@@ -1008,9 +986,8 @@ const AMPHITHEATRES: Dictionary = {
 		"games_to": "c. AD 400 (est.)",
 		"games_period": "c. AD 80 - c. AD 400 (est.)",
 		"era_year": 80,
-		# Bespoke postcard pending (dedicated art); reuses the closest existing regional postcard.
-		"picture_path": "res://assets/art/amphitheatres/verona.png",
-		"picture_placeholder": true,
+		"picture_path": "res://assets/art/amphitheatres/milan.png",
+		"picture_placeholder": false,
 		"summary": "A very large northern Italian amphitheatre at Mediolanum, dated to about AD 80 and measuring 155 by 125 metres outside.",
 		"arena_theme": {
 			"sky_tint": Color(0.95, 0.99, 1.06),
@@ -1039,9 +1016,8 @@ const AMPHITHEATRES: Dictionary = {
 		"games_to": "c. AD 400 (est.)",
 		"games_period": "early 1st century AD - c. AD 400 (est.)",
 		"era_year": 25,
-		# Bespoke postcard pending (dedicated art); reuses the closest existing regional postcard.
-		"picture_path": "res://assets/art/amphitheatres/pompeii.png",
-		"picture_placeholder": true,
+		"picture_path": "res://assets/art/amphitheatres/paestum.png",
+		"picture_placeholder": false,
 		"summary": "An early imperial amphitheatre at Paestum south of Naples, built in the first half of the first century AD, 100 by 65 metres outside.",
 		"arena_theme": {
 			"sky_tint": Color(1.04, 0.99, 0.93),
@@ -1070,9 +1046,8 @@ const AMPHITHEATRES: Dictionary = {
 		"games_to": "c. AD 400 (est.)",
 		"games_period": "early 1st century AD - c. AD 400 (est.)",
 		"era_year": 20,
-		# Bespoke postcard pending (dedicated art); reuses the closest existing regional postcard.
-		"picture_path": "res://assets/art/amphitheatres/nimes.png",
-		"picture_placeholder": true,
+		"picture_path": "res://assets/art/amphitheatres/perigueux.png",
+		"picture_placeholder": false,
 		"summary": "The amphitheatre of Vesunna in south-western Gaul, dated to the early first century AD, with an arena floor of 65 by 40 metres.",
 		"arena_theme": {
 			"sky_tint": Color(0.94, 0.99, 1.04),
@@ -1101,9 +1076,8 @@ const AMPHITHEATRES: Dictionary = {
 		"games_to": "c. AD 400 (est.)",
 		"games_period": "c. AD 130 - c. AD 400 (est.)",
 		"era_year": 130,
-		# Bespoke postcard pending (dedicated art); reuses the closest existing regional postcard.
-		"picture_path": "res://assets/art/amphitheatres/verona.png",
-		"picture_placeholder": true,
+		"picture_path": "res://assets/art/amphitheatres/carnuntum.png",
+		"picture_placeholder": false,
 		"summary": "The civilian-town amphitheatre of the Danube legionary base Carnuntum, dated to about AD 130, with an arena of 68 by 50 metres.",
 		"arena_theme": {
 			"sky_tint": Color(0.94, 0.98, 1.04),
@@ -1132,9 +1106,8 @@ const AMPHITHEATRES: Dictionary = {
 		"games_to": "c. AD 400 (est.)",
 		"games_period": "late 1st century BC - c. AD 400 (est.)",
 		"era_year": -20,
-		# Bespoke postcard pending (dedicated art); reuses the closest existing regional postcard.
-		"picture_path": "res://assets/art/amphitheatres/puteoli.png",
-		"picture_placeholder": true,
+		"picture_path": "res://assets/art/amphitheatres/puteoli_republican.png",
+		"picture_placeholder": false,
 		"summary": "The earlier stone amphitheatre of Puteoli, built in the last quarter of the first century BC and measuring 130 by 95 metres outside, before the larger Flavian amphitheatre replaced it.",
 		"arena_theme": {
 			"sky_tint": Color(1.04, 0.99, 0.93),
@@ -1163,9 +1136,8 @@ const AMPHITHEATRES: Dictionary = {
 		"games_to": "c. AD 400 (est.)",
 		"games_period": "AD 80-100 - c. AD 400 (est.)",
 		"era_year": 80,
-		# Bespoke postcard pending (dedicated art); reuses the closest existing regional postcard.
-		"picture_path": "res://assets/art/amphitheatres/nimes.png",
-		"picture_placeholder": true,
+		"picture_path": "res://assets/art/amphitheatres/pula.png",
+		"picture_placeholder": false,
 		"summary": "The seaside amphitheatre of Pola, built in AD 80-100 with double arcades in its outer walls, in the same tradition as Arles and Nimes.",
 		"arena_theme": {
 			"sky_tint": Color(0.88, 1.02, 1.10),
@@ -1194,9 +1166,8 @@ const AMPHITHEATRES: Dictionary = {
 		"games_to": "c. AD 400 (est.)",
 		"games_period": "late 1st century AD - c. AD 400 (est.)",
 		"era_year": 90,
-		# Bespoke postcard pending (dedicated art); reuses the closest existing regional postcard.
-		"picture_path": "res://assets/art/amphitheatres/verona.png",
-		"picture_placeholder": true,
+		"picture_path": "res://assets/art/amphitheatres/rimini.png",
+		"picture_placeholder": false,
 		"summary": "The amphitheatre of Ariminum on the Adriatic, dated to the late first century AD, measuring 118 by 88 metres outside.",
 		"arena_theme": {
 			"sky_tint": Color(0.90, 1.02, 1.08),
@@ -1225,9 +1196,8 @@ const AMPHITHEATRES: Dictionary = {
 		"games_to": "c. AD 400 (est.)",
 		"games_period": "c. AD 60 - c. AD 400 (est.)",
 		"era_year": 60,
-		# Bespoke postcard pending (dedicated art); reuses the closest existing regional postcard.
-		"picture_path": "res://assets/art/amphitheatres/arles.png",
-		"picture_placeholder": true,
+		"picture_path": "res://assets/art/amphitheatres/saintes.png",
+		"picture_placeholder": false,
 		"summary": "An early Gallic amphitheatre at Mediolanum Santonum, dated to about AD 60, measuring 125 by 102 metres outside.",
 		"arena_theme": {
 			"sky_tint": Color(0.94, 0.99, 1.04),
@@ -1256,9 +1226,8 @@ const AMPHITHEATRES: Dictionary = {
 		"games_to": "c. AD 400 (est.)",
 		"games_period": "c. AD 200 - c. AD 400 (est.)",
 		"era_year": 200,
-		# Bespoke postcard pending (dedicated art); reuses the closest existing regional postcard.
-		"picture_path": "res://assets/art/amphitheatres/nimes.png",
-		"picture_placeholder": true,
+		"picture_path": "res://assets/art/amphitheatres/split.png",
+		"picture_placeholder": false,
 		"summary": "The amphitheatre of Salona, capital of Dalmatia, dated to about AD 200; Meijer lists its outer size as 110 by 125 metres.",
 		"arena_theme": {
 			"sky_tint": Color(0.88, 1.02, 1.10),
@@ -1287,9 +1256,8 @@ const AMPHITHEATRES: Dictionary = {
 		"games_to": "c. AD 400 (est.)",
 		"games_period": "53 BC - c. AD 400 (est.)",
 		"era_year": -53,
-		# Bespoke postcard pending (dedicated art); reuses the closest existing regional postcard.
-		"picture_path": "res://assets/art/amphitheatres/colosseum.png",
-		"picture_placeholder": true,
+		"picture_path": "res://assets/art/amphitheatres/sutri.png",
+		"picture_placeholder": false,
 		"summary": "A small amphitheatre at Sutrium north of Rome, dated to 53 BC and cut largely from the local tuff, 55 by 45 metres outside.",
 		"arena_theme": {
 			"sky_tint": Color(1.00, 1.00, 0.98),
@@ -1318,9 +1286,8 @@ const AMPHITHEATRES: Dictionary = {
 		"games_to": "c. AD 400 (est.)",
 		"games_period": "early 3rd century AD - c. AD 400 (est.)",
 		"era_year": 210,
-		# Bespoke postcard pending (dedicated art); reuses the closest existing regional postcard.
-		"picture_path": "res://assets/art/amphitheatres/pompeii.png",
-		"picture_placeholder": true,
+		"picture_path": "res://assets/art/amphitheatres/syracuse.png",
+		"picture_placeholder": false,
 		"summary": "A large late amphitheatre at Syracuse, dated to the early third century AD, measuring 141 by 118 metres outside.",
 		"arena_theme": {
 			"sky_tint": Color(0.90, 1.03, 1.10),
@@ -1349,9 +1316,8 @@ const AMPHITHEATRES: Dictionary = {
 		"games_to": "c. AD 400 (est.)",
 		"games_period": "AD 80 - c. AD 400 (est.)",
 		"era_year": 80,
-		# Bespoke postcard pending (dedicated art); reuses the closest existing regional postcard.
-		"picture_path": "res://assets/art/amphitheatres/arles.png",
-		"picture_placeholder": true,
+		"picture_path": "res://assets/art/amphitheatres/tarragona.png",
+		"picture_placeholder": false,
 		"summary": "The seaside amphitheatre of Tarraco, capital of Hispania Tarraconensis, dated to AD 80; Meijer lists its arena as 62 by 67 metres.",
 		"arena_theme": {
 			"sky_tint": Color(1.08, 1.00, 0.88),
@@ -1380,9 +1346,8 @@ const AMPHITHEATRES: Dictionary = {
 		"games_to": "c. AD 400 (est.)",
 		"games_period": "c. AD 100 - c. AD 400 (est.)",
 		"era_year": 100,
-		# Bespoke postcard pending (dedicated art); reuses the closest existing regional postcard.
-		"picture_path": "res://assets/art/amphitheatres/verona.png",
-		"picture_placeholder": true,
+		"picture_path": "res://assets/art/amphitheatres/trier.png",
+		"picture_placeholder": false,
 		"summary": "The amphitheatre of Augusta Treverorum on the Moselle, dated to about AD 100, measuring 140 by 120 metres outside.",
 		"arena_theme": {
 			"sky_tint": Color(0.92, 0.97, 1.02),
@@ -1411,9 +1376,8 @@ const AMPHITHEATRES: Dictionary = {
 		"games_to": "c. AD 400 (est.)",
 		"games_period": "c. AD 300 - c. AD 400 (est.)",
 		"era_year": 300,
-		# Bespoke postcard pending (dedicated art); reuses the closest existing regional postcard.
-		"picture_path": "res://assets/art/amphitheatres/verona.png",
-		"picture_placeholder": true,
+		"picture_path": "res://assets/art/amphitheatres/windisch.png",
+		"picture_placeholder": false,
 		"summary": "A late amphitheatre at the legionary base Vindonissa, dated to about AD 300, measuring 112 by 98 metres outside.",
 		"arena_theme": {
 			"sky_tint": Color(0.92, 0.98, 1.08),
@@ -1442,9 +1406,8 @@ const AMPHITHEATRES: Dictionary = {
 		"games_to": "c. AD 400 (est.)",
 		"games_period": "c. AD 100 - c. AD 400 (est.)",
 		"era_year": 100,
-		# Bespoke postcard pending (dedicated art); reuses the closest existing regional postcard.
-		"picture_path": "res://assets/art/amphitheatres/verona.png",
-		"picture_placeholder": true,
+		"picture_path": "res://assets/art/amphitheatres/xanten.png",
+		"picture_placeholder": false,
 		"summary": "The amphitheatre of the Rhine colony Colonia Ulpia Traiana, dated to about AD 100, measuring 100 by 87 metres outside.",
 		"arena_theme": {
 			"sky_tint": Color(0.92, 0.97, 1.02),

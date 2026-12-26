@@ -25,7 +25,6 @@ var _list_scroll: ScrollContainer
 var _region_button: Button
 var _list_header: Label
 var _region_filter: String = "All"
-var _picture_note_label: Label
 var _picture_rect: TextureRect
 var _name_label: Label
 var _latin_label: Label
@@ -141,8 +140,6 @@ func select_amphitheatre(id: String) -> void:
 	_picture_rect.texture = UiArt.tex(str(data["picture_path"]))
 	_name_label.text = str(data["name"]).to_upper()
 	_latin_label.text = str(data["latin_name"])
-	if _picture_note_label != null:
-		_picture_note_label.visible = bool(data.get("picture_placeholder", false))
 	_location_label.text = "Location: %s" % str(data["location"])
 	_dimensions_label.text = "Dimensions: %s" % str(data["dimensions"])
 	_capacity_label.text = "Crowd Capacity: %s" % str(data["capacity"])
@@ -345,13 +342,13 @@ func _build_atlas_body() -> Control:
 	_career_badge_label.visible = false
 	header_row.add_child(_career_badge_label)
 
-	# Middle row: pixel-art picture + specs
+	# Middle row: illustrated 384x216 plate + specs
 	var mid_row := HBoxContainer.new()
 	mid_row.add_theme_constant_override("separation", 18)
 	detail_col.add_child(mid_row)
 
 	_picture_rect = TextureRect.new()
-	_picture_rect.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_picture_rect.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	_picture_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_picture_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_picture_rect.custom_minimum_size = Vector2(384, 216)
@@ -359,9 +356,6 @@ func _build_atlas_body() -> Control:
 	pic_col.add_theme_constant_override("separation", 2)
 	mid_row.add_child(pic_col)
 	pic_col.add_child(_picture_rect)
-	_picture_note_label = _make_label("Stand-in picture (regional postcard)", 14, Color(0.78, 0.74, 0.66))
-	_picture_note_label.visible = false
-	pic_col.add_child(_picture_note_label)
 
 	var specs_col := VBoxContainer.new()
 	specs_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL

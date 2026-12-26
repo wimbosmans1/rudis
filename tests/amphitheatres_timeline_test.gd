@@ -73,11 +73,20 @@ func _run() -> void:
 		_check(HistoricalData.has_amphitheatre(legacy_id), "Original Sprint 4 ID kept for save compatibility: %s" % legacy_id)
 	var bad_fields: Array[String] = []
 	var bad_pics: Array[String] = []
+	var standins: Array[String] = []
+	var seen_pics: Dictionary = {}
+	var shared_pics: Array[String] = []
 	for v in venues:
 		var id := str(v["id"])
 		var pic := str(v["picture_path"])
+		var expected_pic := "res://assets/art/amphitheatres/%s.png" % id
+		if pic != expected_pic or bool(v.get("picture_placeholder", false)):
+			standins.append(id)
+		if seen_pics.has(pic):
+			shared_pics.append(id)
+		seen_pics[pic] = id
 		var tex := UiArt.tex(pic) if ResourceLoader.exists(pic) else null
-		if tex == null or tex.get_width() != 192 or tex.get_height() != 108:
+		if tex == null or tex.get_width() != 384 or tex.get_height() != 216:
 			bad_pics.append(id)
 		var cap := str(v["capacity"])
 		var cap_ok := not cap.is_empty() and (int(v["capacity_num"]) > 0 or cap == "Unknown")
@@ -88,7 +97,9 @@ func _run() -> void:
 				or str(v.get("region", "")).is_empty() or not v.has("era_year") \
 				or not theme.has("sky_tint") or not theme.has("landmark"):
 			bad_fields.append(id)
-	_check(bad_pics.is_empty(), "Every venue picture loads at 192x108 (bad: %s)" % str(bad_pics))
+	_check(bad_pics.is_empty(), "Every venue picture loads at 384x216 (bad: %s)" % str(bad_pics))
+	_check(standins.is_empty() and shared_pics.is_empty() and seen_pics.size() == 45,
+		"All 45 venues use their own distinct assets/art/amphitheatres/<id>.png with no stand-ins (stand-ins: %s, shared: %s)" % [str(standins), str(shared_pics)])
 	_check(bad_fields.is_empty(), "Every venue has name, location, dimensions, capacity, dates, region, era, theme & summary (bad: %s)" % str(bad_fields))
 	var region_total := 0
 	for rg in HistoricalData.REGIONS:
