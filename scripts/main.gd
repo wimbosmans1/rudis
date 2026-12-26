@@ -68,6 +68,11 @@ func _ready() -> void:
 	menu.set_violence_level(blood_fx.level)
 	menu.set_legacy(legacy)
 	menu.set_has_saved_career(CareerState.has_saved_career())
+	menu.slot_load_requested.connect(_on_slot_load)
+	menu.slot_save_requested.connect(_on_slot_save)
+	menu.slot_delete_requested.connect(_on_slot_delete)
+	menu.save_career_requested.connect(_on_save_career)
+	menu.slots_back_to_ludus_pressed.connect(_on_slots_back_to_ludus)
 	_apply_chosen_types()
 
 	# On phones the screen is used edge to edge: the arena plus big buttons
@@ -167,7 +172,54 @@ func _on_start_button() -> void:
 
 func _on_career_button() -> void:
 	sfx.unlock()
-	start_career_mode(false)
+	# Job 24: "Start Career" on the New Career setup always begins a fresh career.
+	# Older careers are reached through Main Menu > Load Career.
+	start_career_mode(true)
+
+
+func _on_save_career() -> void:
+	sfx.unlock()
+	menu.show_save_slots(career)
+
+
+func _on_slots_back_to_ludus() -> void:
+	menu.show_ludus(career)
+
+
+func _on_slot_save(slot_index: int) -> void:
+	var slots: SaveSlotsScreen = menu.get_slots_screen()
+	if career.save_to_slot(slot_index):
+		career.save_to_disk()
+		slots.current_slot = slot_index
+		slots.refresh()
+		slots.set_status("Saved to Slot %d" % slot_index)
+	else:
+		slots.set_status("Could not save to Slot %d" % slot_index)
+
+
+func _on_slot_load(slot_index: int) -> void:
+	if not career.load_from_slot(slot_index):
+		menu.get_slots_screen().set_status("Could not load Slot %d" % slot_index)
+		return
+	career.save_to_disk()
+	in_career_mode = true
+	legacy.load_from_disk(career.legacy_path)
+	menu.set_legacy(legacy)
+	_preview_career_fighters()
+	_set_controls_enabled(false)
+	menu.show_ludus(career)
+
+
+func _on_slot_delete(slot_index: int) -> void:
+	CareerState.delete_slot(slot_index)
+	if career.current_slot == slot_index:
+		career.current_slot = 0
+		if career.active:
+			career.save_to_disk()
+	var slots: SaveSlotsScreen = menu.get_slots_screen()
+	slots.current_slot = career.current_slot
+	slots.refresh()
+	slots.set_status("Slot %d cleared" % slot_index)
 
 
 func _on_career_enter_arena() -> void:

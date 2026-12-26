@@ -262,26 +262,28 @@ func _run() -> void:
 	_main.career.legacy_path = TEST_LEGACY_SAVE
 	var fresh_leg := LegacyState.new()
 	_main.menu.set_legacy(fresh_leg)
-	_check(not _main.menu.get_role_button(R.SLAVE).disabled, "Title: Slave role button is enabled initially")
+	_check(not _main.menu.get_role_button(R.SLAVE).disabled, "New Career: Slave role button is enabled initially")
 	_check(_main.menu.get_role_button(R.FREE_GLADIATOR).disabled and _main.menu.get_role_button(R.FREE_GLADIATOR).text.contains("Locked"),
-		"Title: Free Gladiator role button is disabled & marked Locked initially")
+		"New Career: Free Gladiator role button is disabled & marked Locked initially")
 	_check(_main.menu.get_role_button(R.LANISTA).disabled and _main.menu.get_role_button(R.LANISTA).text.contains("Locked"),
-		"Title: Lanista role button is disabled & marked Locked initially")
-	_check(not _main.menu.get_legacy_label().visible, "Title: Legacy summary hidden before any runs/Rudis")
+		"New Career: Lanista role button is disabled & marked Locked initially")
+	_check(not _main.menu.get_legacy_label().visible, "Main Menu: Legacy summary hidden before any runs/Rudis")
 
 	var full_leg := LegacyState.load_or_default(TEST_LEGACY_SAVE)
 	full_leg.record_run_started(R.SLAVE)
 	_main.menu.set_legacy(full_leg)
 	await _wait(2)
 	_check(not _main.menu.get_role_button(R.FREE_GLADIATOR).disabled and not _main.menu.get_role_button(R.LANISTA).disabled,
-		"Title: unlocked roles become enabled in role selector")
+		"New Career: unlocked roles become enabled in role selector")
 	_check(_main.menu.get_legacy_label().visible and _main.menu.get_legacy_label().text.contains("Legacy:"),
-		"Title: 1-line Legacy summary displays when history exists")
+		"Main Menu: 1-line Legacy summary displays when history exists")
 
-	var title_col: VBoxContainer = _main.menu._title_screen.get_child(0).get_child(0)
+	_main.menu.show_new_career()
+	await _wait(2)
+	var title_col: Control = _main.menu._new_career_screen.get_child(0).get_child(0)
 	var title_size := title_col.get_combined_minimum_size()
 	_check(title_size.x <= 1280.0 and title_size.y <= 720.0,
-		"Title screen with Role selector & Legacy summary fits within 1280 x 720 (%.0f x %.0f)" % [title_size.x, title_size.y])
+		"New Career setup with Role selector fits within 1280 x 720 (%.0f x %.0f)" % [title_size.x, title_size.y])
 
 	# UI flow: Slave Bout 6 win -> Continue as Free Gladiator -> select contract -> Free Champ -> Become Lanista -> Enter Arena.
 	_main.menu.select_role(R.SLAVE)

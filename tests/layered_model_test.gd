@@ -42,7 +42,7 @@ func _setup(player_kind: int, opponent_kind: int, gap: float) -> void:
 
 
 func _button(who: String, kind: int, on_result: bool) -> Button:
-	var screen: Control = _main.menu._result_screen if on_result else _main.menu._title_screen
+	var screen: Control = _main.menu._result_screen if on_result else _main.menu._free_play_screen
 	for button in _main.menu._type_buttons:
 		if button.get_meta("who") == who and int(button.get_meta("kind")) == kind and screen.is_ancestor_of(button):
 			return button

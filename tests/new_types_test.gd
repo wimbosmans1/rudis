@@ -23,7 +23,7 @@ func _wait(frames: int) -> void:
 		await physics_frame
 
 func _button(who: String, kind: int, on_result: bool) -> Button:
-	var screen: Control = _main.menu._result_screen if on_result else _main.menu._title_screen
+	var screen: Control = _main.menu._result_screen if on_result else _main.menu._free_play_screen
 	for button in _main.menu._type_buttons:
 		if button.get_meta("who") == who and int(button.get_meta("kind")) == kind and screen.is_ancestor_of(button):
 			return button
@@ -227,11 +227,11 @@ func _run() -> void:
 	_check(p.gladiator_class == G.HOPLOMACHUS and o.gladiator_class == G.THRAEX, "restart uses realistic hoplomachus against thraex from the result screen")
 
 	# ---- Screens fit, buttons are big enough to tap ----
-	_main.menu.show_title()
+	_main.menu.show_free_play()
 	await _wait(2)
-	var title_col: Control = _main.menu._title_screen.get_child(0).get_child(0)
+	var title_col: Control = _main.menu._free_play_screen.get_child(0).get_child(0)
 	var needed := title_col.get_combined_minimum_size()
-	_check(needed.y <= 720.0 and needed.x <= 1280.0, "title choices fit the 1280x720 screen (%.0f x %.0f)" % [needed.x, needed.y])
+	_check(needed.y <= 720.0 and needed.x <= 1280.0, "Free Play choices fit the 1280x720 screen (%.0f x %.0f)" % [needed.x, needed.y])
 	var result_col: Control = _main.menu._result_screen.get_child(0).get_child(0)
 	var result_needed := result_col.get_combined_minimum_size()
 	_check(result_needed.y <= 720.0 and result_needed.x <= 1280.0, "result choices fit the 1280x720 screen (%.0f x %.0f)" % [result_needed.x, result_needed.y])

@@ -13,6 +13,8 @@ signal contract_selected(index: int)
 signal fighter_selected(index: int)
 signal recruit_requested
 signal promote_career_pressed
+## Job 24: open the 10-slot screen in Save mode.
+signal save_career_pressed
 
 var _ludus_view: Control
 var _result_view: Control
@@ -29,6 +31,7 @@ var _log_label: Label
 var _action_buttons: Dictionary = {}
 var _enter_arena_button: Button
 var _title_button: Button
+var _save_button: Button
 
 # Phase 2: Free Gladiator contracts.
 var _contract_row: HBoxContainer
@@ -50,6 +53,7 @@ var _last_outcome := "win"
 func _init() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	visible = false
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 
 
 func _ready() -> void:
@@ -304,6 +308,10 @@ func get_recruit_button() -> Button:
 	return _recruit_button
 
 
+func get_save_career_button() -> Button:
+	return _save_button
+
+
 func get_result_primary_button() -> Button:
 	return _res_primary_button
 
@@ -478,7 +486,14 @@ func _build_ludus_view() -> Control:
 	_header_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top_bar.add_child(_header_label)
 
-	_title_button = _make_styled_button("Title", Vector2(128, 44), 20)
+	_save_button = _make_styled_button("Save Career", Vector2(230, 56), 22)
+	_save_button.icon = UiArt.tex(UiArt.ICON_SAVE)
+	_save_button.add_theme_constant_override("icon_max_width", 40)
+	_save_button.add_theme_constant_override("h_separation", 10)
+	_save_button.pressed.connect(func() -> void: save_career_pressed.emit())
+	top_bar.add_child(_save_button)
+
+	_title_button = _make_styled_button("Title", Vector2(128, 56), 20)
 	_title_button.pressed.connect(func() -> void: back_to_title_pressed.emit())
 	top_bar.add_child(_title_button)
 
@@ -642,6 +657,8 @@ func _on_result_primary() -> void:
 
 
 func _make_card(pad: int = 14) -> PanelContainer:
+	var framed := UiArt.make_panel(float(pad))
+	return framed
 	var panel := PanelContainer.new()
 	var box := StyleBoxFlat.new()
 	box.bg_color = Color(0.12, 0.08, 0.06, 0.94)
@@ -698,4 +715,6 @@ func _make_styled_button(
 		box.set_border_width_all(2)
 		box.set_corner_radius_all(6)
 		btn.add_theme_stylebox_override(state, box)
+	# Job 24: pixel-art Roman button frames.
+	UiArt.style_button(btn, bg.r > 0.4)
 	return btn

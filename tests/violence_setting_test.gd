@@ -33,7 +33,7 @@ func _wait(frames: int) -> void:
 
 
 func _button(level: int, on_result: bool) -> Button:
-	var screen: Control = _main.menu._result_screen if on_result else _main.menu._title_screen
+	var screen: Control = _main.menu._result_screen if on_result else _main.menu._free_play_screen
 	for button in _main.menu._violence_buttons:
 		if int(button.get_meta("violence")) == level and screen.is_ancestor_of(button):
 			return button
@@ -81,16 +81,16 @@ func _run() -> void:
 	_check(fx.level == L.FAMILY_FRIENDLY, "default violence mode is Family-Friendly")
 	_check(_main.menu.get_violence_level() == L.FAMILY_FRIENDLY, "menu shows Family-Friendly by default")
 	for lvl in [L.FAMILY_FRIENDLY, L.LIGHT, L.REALISTIC]:
-		_check(_button(lvl, false) != null, "title screen has a %s button" % BloodFx.LEVEL_NAMES[lvl])
+		_check(_button(lvl, false) != null, "Free Play setup has a %s button" % BloodFx.LEVEL_NAMES[lvl])
 		_check(_button(lvl, true) != null, "result screen has a %s button" % BloodFx.LEVEL_NAMES[lvl])
 
 	# UI switching on the title screen.
 	_button(L.LIGHT, false).pressed.emit()
-	_check(fx.level == L.LIGHT and _main.menu.get_violence_level() == L.LIGHT, "title Light button switches to Light")
+	_check(fx.level == L.LIGHT and _main.menu.get_violence_level() == L.LIGHT, "Free Play Light button switches to Light")
 	_button(L.REALISTIC, false).pressed.emit()
-	_check(fx.level == L.REALISTIC and _main.menu.get_violence_level() == L.REALISTIC, "title Realistic button switches to Realistic")
+	_check(fx.level == L.REALISTIC and _main.menu.get_violence_level() == L.REALISTIC, "Free Play Realistic button switches to Realistic")
 	_button(L.FAMILY_FRIENDLY, false).pressed.emit()
-	_check(fx.level == L.FAMILY_FRIENDLY, "title Family-Friendly button switches back")
+	_check(fx.level == L.FAMILY_FRIENDLY, "Free Play Family-Friendly button switches back")
 
 	# Family-Friendly: no blood.
 	var drops := await _hit(Fighter.AttackKind.HIGH, false)

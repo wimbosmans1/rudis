@@ -39,7 +39,8 @@ func _run() -> void:
 
 	# 1. Title screen layout & Quick Duel preserved.
 	_check(_main.menu.is_title_visible(), "title screen is showing")
-	_check(_main.menu.get_career_button() != null, "title screen has Career (Capua 73 BC) button")
+	_check(_main.menu.get_career_button() != null and _main.menu.get_career_button().text == "Start New Career",
+		"Main Menu has the Start New Career button")
 	var title_col: VBoxContainer = _main.menu._title_screen.get_child(0).get_child(0)
 	var title_size := title_col.get_combined_minimum_size()
 	_check(title_size.x <= 1280.0 and title_size.y <= 720.0,
@@ -215,8 +216,11 @@ func _run() -> void:
 
 	# 7. End-to-end UI flow & 1280 x 720 fit for Ludus & Career Result screens.
 	_main.menu.get_career_button().pressed.emit()
+	await _wait(2)
+	_check(_main.menu.is_new_career_visible(), "clicking Start New Career opens the New Career setup")
+	_main.menu.get_start_career_button().pressed.emit()
 	await _wait(3)
-	_check(_main.menu.is_ludus_visible(), "clicking Career opens the Capua Ludus screen")
+	_check(_main.menu.is_ludus_visible(), "clicking Start Career opens the Capua Ludus screen")
 	var ludus_root: Control = _main.menu.get_ludus_screen().get_ludus_root()
 	var ludus_min: Vector2 = ludus_root.get_combined_minimum_size()
 	_check(ludus_min.x <= 1280.0 and ludus_min.y <= 720.0,

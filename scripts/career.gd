@@ -159,6 +159,8 @@ var lanista_milestone_reached := false
 
 ## Optional path override for LegacyState persistence (handy for isolated tests).
 var legacy_path: String = LegacyState.SAVE_PATH
+## Job 24: which of the 10 manual save slots this career is linked to (0 = none).
+var current_slot := 0
 
 ## Optional deterministic hook for tests (if >= 0.0, used instead of RNG for missio roll).
 var forced_missio_roll := -1.0
@@ -207,6 +209,7 @@ func start_role(new_role: int, kind: int, rng_seed: int = 0) -> void:
 		_rng.randomize()
 	role = clampi(new_role, Role.SLAVE, Role.LANISTA)
 	active = true
+	current_slot = 0
 	player_kind = kind
 	week = 1
 	bout_number = 1
@@ -1039,6 +1042,8 @@ func save_to_disk(path: String = SAVE_PATH) -> bool:
 	cfg.set_value("career", "selected_fighter_index", selected_fighter_index)
 	cfg.set_value("career", "lanista_wins", lanista_wins)
 	cfg.set_value("career", "lanista_milestone_reached", lanista_milestone_reached)
+	cfg.set_value("career", "status", status)
+	cfg.set_value("career", "current_slot", current_slot)
 	return cfg.save(path) == OK
 
 
@@ -1049,7 +1054,11 @@ func load_from_disk(path: String = SAVE_PATH) -> bool:
 	if not bool(cfg.get_value("career", "active", false)):
 		return false
 	active = true
-	status = "active"
+	# Older autosaves have no status key and load as "active" (unchanged behaviour).
+	status = str(cfg.get_value("career", "status", "active"))
+	if status.is_empty():
+		status = "active"
+	current_slot = clampi(int(cfg.get_value("career", "current_slot", 0)), 0, SLOT_COUNT)
 	role = clampi(int(cfg.get_value("career", "role", Role.SLAVE)), Role.SLAVE, Role.LANISTA)
 	player_kind = int(cfg.get_value("career", "player_kind", Fighter.GladiatorClass.MURMILLO))
 	week = int(cfg.get_value("career", "week", 1))
@@ -1112,3 +1121,112 @@ static func has_saved_career(path: String = SAVE_PATH) -> bool:
 	if cfg.load(path) != OK:
 		return false
 	return bool(cfg.get_value("career", "active", false))
+
+
+# ---------------------------------------------------------------------------
+# Job 24: 10 manual career save slots (user://career_slot_1.cfg .. _10.cfg).
+# The autosave (user://career.cfg) and the legacy (user://legacy.cfg) are separate;
+# deleting a slot never touches user://legacy.cfg.
+# ---------------------------------------------------------------------------
+
+const SLOT_COUNT := 10
+const SLOT_PATH_FORMAT := "user://career_slot_%d.cfg"
+
+
+static func slot_path(slot_index: int) -> String:
+	return SLOT_PATH_FORMAT % slot_index
+
+
+static func is_valid_slot(slot_index: int) -> bool:
+	return slot_index >= 1 and slot_index <= SLOT_COUNT
+
+
+## Short description of who is being played, for slot cards.
+func fighter_summary() -> String:
+	if role == Role.LANISTA:
+		var living := living_roster_count()
+		return "Ludus (%d fighter%s)" % [living, "" if living == 1 else "s"]
+	return Fighter.class_name_of(player_kind)
+
+
+## Saves the full career state into slot 1..10 and links this career to it.
+func save_to_slot(slot_index: int) -> bool:
+	if not is_valid_slot(slot_index) or not active:
+		return false
+	var previous := current_slot
+	current_slot = slot_index
+	var path := slot_path(slot_index)
+	if not save_to_disk(path):
+		current_slot = previous
+		return false
+	var cfg := ConfigFile.new()
+	if cfg.load(path) != OK:
+		current_slot = previous
+		return false
+	cfg.set_value("meta", "slot", slot_index)
+	cfg.set_value("meta", "role_name", role_name())
+	cfg.set_value("meta", "fighter_summary", fighter_summary())
+	cfg.set_value("meta", "week", week)
+	cfg.set_value("meta", "bout", bout_number)
+	cfg.set_value("meta", "denarii", denarii)
+	cfg.set_value("meta", "fame", fame)
+	cfg.set_value("meta", "saved_at", Time.get_datetime_string_from_system(false, true))
+	cfg.set_value("meta", "saved_unix", int(Time.get_unix_time_from_system()))
+	return cfg.save(path) == OK
+
+
+## Loads slot 1..10 into this career and links it to that slot.
+func load_from_slot(slot_index: int) -> bool:
+	if not is_valid_slot(slot_index):
+		return false
+	if not load_from_disk(slot_path(slot_index)):
+		return false
+	current_slot = slot_index
+	return true
+
+
+static func slot_occupied(slot_index: int) -> bool:
+	if not is_valid_slot(slot_index):
+		return false
+	return has_saved_career(slot_path(slot_index))
+
+
+static func delete_slot(slot_index: int) -> void:
+	if not is_valid_slot(slot_index):
+		return
+	var path := slot_path(slot_index)
+	if FileAccess.file_exists(path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
+
+## Always 10 entries, slots 1..10.
+static func list_slots() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for i in range(1, SLOT_COUNT + 1):
+		var entry := {
+			"slot": i,
+			"occupied": false,
+			"role_name": "",
+			"fighter_summary": "",
+			"week": 0,
+			"bout": 0,
+			"denarii": 0,
+			"fame": 0,
+			"saved_at": "",
+		}
+		var cfg := ConfigFile.new()
+		if cfg.load(slot_path(i)) == OK and bool(cfg.get_value("career", "active", false)):
+			var r := clampi(int(cfg.get_value("career", "role", Role.SLAVE)), Role.SLAVE, Role.LANISTA)
+			entry["occupied"] = true
+			entry["role_name"] = str(cfg.get_value("meta", "role_name", role_name_of(r)))
+			var summary := str(cfg.get_value("meta", "fighter_summary", ""))
+			if summary.is_empty():
+				summary = Fighter.class_name_of(int(cfg.get_value("career", "player_kind", 0)))
+			entry["fighter_summary"] = summary
+			entry["week"] = int(cfg.get_value("meta", "week", cfg.get_value("career", "week", 1)))
+			entry["bout"] = int(cfg.get_value("meta", "bout", cfg.get_value("career", "bout_number", 1)))
+			entry["denarii"] = int(cfg.get_value("meta", "denarii", cfg.get_value("career", "denarii", 0)))
+			entry["fame"] = int(cfg.get_value("meta", "fame", cfg.get_value("career", "fame", 0)))
+			entry["saved_at"] = str(cfg.get_value("meta", "saved_at", ""))
+		out.append(entry)
+	return out

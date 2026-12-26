@@ -1,5 +1,7 @@
 extends CanvasLayer
-## The title screen ("RUDIS" + Start / Career + Starting Role & Legacy),
+## Job 24: the Main Menu has three options (Free Play, Start New Career, Load Career).
+## Free Play and Start New Career open their own setup screens; Load Career opens
+## the 10-slot screen. Also the
 ## end-of-round screen ("Victory" / "Defeat" + Restart), and the Capua Ludus screen.
 ## Only realistic Roman pairings are allowed.
 
@@ -20,6 +22,14 @@ signal role_chosen(role: int)
 signal type_chosen(who: String, kind: int)
 ## Violence setting (job 6). level is BloodFx.Level.
 signal violence_chosen(level: int)
+## Job 24 save slots.
+signal slot_load_requested(slot_index: int)
+signal slot_save_requested(slot_index: int)
+signal slot_delete_requested(slot_index: int)
+signal save_career_requested
+signal slots_back_to_ludus_pressed
+
+enum Page { MAIN, FREE_PLAY, NEW_CAREER, LOAD_SLOTS, SAVE_SLOTS }
 
 var _title_screen: Control
 var _result_screen: Control
@@ -39,6 +49,19 @@ var _legacy_label: Label
 var _legacy_state: LegacyState = LegacyState.new()
 var _has_saved_career := false
 
+# Job 24 navigation.
+var _free_play_screen: Control
+var _new_career_screen: Control
+var _slots_screen: SaveSlotsScreen
+var _free_play_button: Button
+var _load_career_button: Button
+var _start_fight_button: Button
+var _start_career_button: Button
+var _free_play_back_button: Button
+var _new_career_back_button: Button
+var _career_type_buttons: Array[Button] = []
+var _page: int = Page.MAIN
+
 
 func _ready() -> void:
 	layer = 10
@@ -55,27 +78,157 @@ func _ready() -> void:
 	_ludus_screen.fighter_selected.connect(func(idx: int) -> void: career_fighter_selected.emit(idx))
 	_ludus_screen.recruit_requested.connect(func() -> void: career_recruit_pressed.emit())
 	_ludus_screen.promote_career_pressed.connect(func() -> void: career_promote_pressed.emit())
+	_ludus_screen.save_career_pressed.connect(_on_save_career_pressed)
+	_free_play_screen = _build_free_play_screen()
+	_new_career_screen = _build_new_career_screen()
+	_slots_screen = SaveSlotsScreen.new()
+	add_child(_slots_screen)
+	_slots_screen.slot_load_requested.connect(func(i: int) -> void: slot_load_requested.emit(i))
+	_slots_screen.slot_save_requested.connect(func(i: int) -> void: slot_save_requested.emit(i))
+	_slots_screen.slot_delete_requested.connect(func(i: int) -> void: slot_delete_requested.emit(i))
+	_slots_screen.back_pressed.connect(_on_slots_back)
+	texture_filter_nearest()
 	show_title()
 
 
+func texture_filter_nearest() -> void:
+	# Pixel-art UI must stay crisp (no blurry linear upscaling).
+	for screen in [_title_screen, _free_play_screen, _new_career_screen, _result_screen, _slots_screen]:
+		if screen is CanvasItem:
+			(screen as CanvasItem).texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+
+
+func _hide_pages() -> void:
+	_title_screen.visible = false
+	_free_play_screen.visible = false
+	_new_career_screen.visible = false
+	_slots_screen.close()
+
+
+## Main Menu (the 3-option hub).
 func show_title() -> void:
+	_hide_pages()
 	_title_screen.visible = true
 	_result_screen.visible = false
 	_ludus_screen.hide_screen()
-	_start_button.grab_focus()
+	_page = Page.MAIN
+	_free_play_button.grab_focus()
+
+
+func show_free_play() -> void:
+	_hide_pages()
+	_result_screen.visible = false
+	_ludus_screen.hide_screen()
+	_free_play_screen.visible = true
+	_page = Page.FREE_PLAY
+	_start_fight_button.grab_focus()
+
+
+func show_new_career() -> void:
+	_hide_pages()
+	_result_screen.visible = false
+	_ludus_screen.hide_screen()
+	_new_career_screen.visible = true
+	_page = Page.NEW_CAREER
+	_refresh_role_buttons()
+	_start_career_button.grab_focus()
+
+
+func show_load_slots() -> void:
+	_hide_pages()
+	_result_screen.visible = false
+	_ludus_screen.hide_screen()
+	_slots_screen.open(SaveSlotsScreen.Mode.LOAD)
+	_page = Page.LOAD_SLOTS
+
+
+func show_save_slots(career: CareerState) -> void:
+	_hide_pages()
+	_result_screen.visible = false
+	_ludus_screen.hide_screen()
+	_slots_screen.open(SaveSlotsScreen.Mode.SAVE, career)
+	_page = Page.SAVE_SLOTS
+
+
+func _on_save_career_pressed() -> void:
+	save_career_requested.emit()
+
+
+func _on_slots_back() -> void:
+	if _page == Page.SAVE_SLOTS:
+		slots_back_to_ludus_pressed.emit()
+	else:
+		show_title()
+
+
+func get_page() -> int:
+	return _page
+
+
+func is_free_play_visible() -> bool:
+	return _free_play_screen.visible
+
+
+func is_new_career_visible() -> bool:
+	return _new_career_screen.visible
+
+
+func is_slots_visible() -> bool:
+	return _slots_screen.visible
+
+
+func get_slots_screen() -> SaveSlotsScreen:
+	return _slots_screen
+
+
+func get_free_play_button() -> Button:
+	return _free_play_button
+
+
+func get_load_career_button() -> Button:
+	return _load_career_button
+
+
+func get_start_fight_button() -> Button:
+	return _start_fight_button
+
+
+func get_start_career_button() -> Button:
+	return _start_career_button
+
+
+func get_free_play_back_button() -> Button:
+	return _free_play_back_button
+
+
+func get_new_career_back_button() -> Button:
+	return _new_career_back_button
+
+
+func get_free_play_screen() -> Control:
+	return _free_play_screen
+
+
+func get_new_career_screen() -> Control:
+	return _new_career_screen
+
+
+func get_main_menu_screen() -> Control:
+	return _title_screen
 
 
 func show_result(won: bool) -> void:
 	_result_label.text = "Victory" if won else "Defeat"
 	_result_label.add_theme_color_override("font_color",
 		Color(1.0, 0.85, 0.35) if won else Color(0.85, 0.85, 0.9))
-	_title_screen.visible = false
+	_hide_pages()
 	_result_screen.visible = true
 	_ludus_screen.hide_screen()
 	_restart_button.grab_focus()
 
 
 func show_ludus(career: CareerState) -> void:
+	_hide_pages()
 	_title_screen.visible = false
 	_result_screen.visible = false
 	_ludus_screen.show_ludus(career)
@@ -86,13 +239,14 @@ func refresh_ludus(career: CareerState) -> void:
 
 
 func show_career_result(career: CareerState, outcome: Dictionary) -> void:
+	_hide_pages()
 	_title_screen.visible = false
 	_result_screen.visible = false
 	_ludus_screen.show_career_result(career, outcome)
 
 
 func hide_all() -> void:
-	_title_screen.visible = false
+	_hide_pages()
 	_result_screen.visible = false
 	_ludus_screen.hide_screen()
 
@@ -164,8 +318,11 @@ func set_has_saved_career(has_save: bool) -> void:
 
 
 func _refresh_career_button_text() -> void:
+	# Job 24: the Main Menu always reads "Start New Career".
 	if _career_button == null:
 		return
+	_career_button.text = "Start New Career"
+	return
 	if _has_saved_career:
 		_career_button.text = "Continue Career (Capua)"
 	elif _selected_role == CareerState.Role.SLAVE:
@@ -323,6 +480,7 @@ func _on_type_button(who: String, kind: int) -> void:
 
 
 func _refresh_type_buttons() -> void:
+	_refresh_career_type_buttons()
 	for button in _type_buttons:
 		var who: String = button.get_meta("who")
 		var kind: int = button.get_meta("kind")
@@ -345,44 +503,124 @@ func _refresh_type_buttons() -> void:
 func _build_title_screen() -> Control:
 	var screen := _make_screen()
 	var column := _make_column(screen)
-	# Compact vertical spacing so Title + Role selector + Legacy line fit cleanly in 1280 x 720.
-	column.add_theme_constant_override("separation", 6)
-	column.add_child(_make_label("RUDIS", 104, Color(0.95, 0.8, 0.4)))
-	var logo := RudisLogo.new()
-	logo.custom_minimum_size = Vector2(340, 28)
-	column.add_child(logo)
+	column.add_theme_constant_override("separation", 10)
+
+	var banner := UiArt.make_icon(UiArt.BANNER, Vector2(448, 160))
+	banner.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	column.add_child(banner)
+	column.add_child(_make_label("RUDIS", 84, Color(0.95, 0.8, 0.4)))
 	column.add_child(_make_label("From Slave to Legend", 24, Color.WHITE))
 	_legacy_label = _make_label("", 18, Color(0.98, 0.86, 0.48))
 	_legacy_label.visible = false
 	column.add_child(_legacy_label)
+
+	_free_play_button = UiArt.make_button("Free Play", Vector2(520, 84), 34, UiArt.ICON_FREE_PLAY, true)
+	_free_play_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_free_play_button.pressed.connect(show_free_play)
+	column.add_child(_free_play_button)
+
+	# Kept as the career entry point for older callers; now opens New Career setup.
+	_career_button = UiArt.make_button("Start New Career", Vector2(520, 84), 34, UiArt.ICON_NEW_CAREER)
+	_career_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_career_button.pressed.connect(show_new_career)
+	column.add_child(_career_button)
+
+	_load_career_button = UiArt.make_button("Load Career", Vector2(520, 84), 34, UiArt.ICON_LOAD_CAREER)
+	_load_career_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_load_career_button.pressed.connect(show_load_slots)
+	column.add_child(_load_career_button)
+	_start_button = _free_play_button
+	return screen
+
+
+func _panel_column(screen: Control) -> VBoxContainer:
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	screen.add_child(center)
+	var panel := UiArt.make_panel(22)
+	center.add_child(panel)
+	var column := VBoxContainer.new()
+	column.alignment = BoxContainer.ALIGNMENT_CENTER
+	column.add_theme_constant_override("separation", 12)
+	panel.add_child(column)
+	return column
+
+
+func _build_free_play_screen() -> Control:
+	var screen := _make_screen()
+	var column := _panel_column(screen)
+	column.add_child(_make_label("FREE PLAY", 52, Color(0.95, 0.8, 0.4)))
 	column.add_child(_make_type_row("You", "player"))
 	column.add_child(_make_type_row("Opponent", "opponent"))
-	column.add_child(_make_role_row())
 	column.add_child(_make_violence_row())
-	var cta_row := HBoxContainer.new()
-	cta_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	cta_row.add_theme_constant_override("separation", 18)
-	_start_button = _make_button("Start")
-	_start_button.custom_minimum_size = Vector2(260, 62)
-	_start_button.add_theme_font_size_override("font_size", 32)
-	_start_button.pressed.connect(func() -> void: start_pressed.emit())
-	cta_row.add_child(_start_button)
-	_career_button = _make_button("Career (Capua 73 BC)")
-	_career_button.custom_minimum_size = Vector2(400, 62)
-	_career_button.add_theme_font_size_override("font_size", 28)
-	for state in ["normal", "hover", "pressed", "focus"]:
-		var box := StyleBoxFlat.new()
-		box.bg_color = Color(0.45, 0.14, 0.09, 0.94) if state == "normal" else Color(0.56, 0.19, 0.11, 0.98)
-		box.border_color = Color(0.95, 0.78, 0.38, 0.98)
-		box.set_border_width_all(2)
-		box.set_corner_radius_all(6)
-		_career_button.add_theme_stylebox_override(state, box)
-	_career_button.pressed.connect(func() -> void: career_pressed.emit())
-	cta_row.add_child(_career_button)
-	column.add_child(cta_row)
+	var cta := HBoxContainer.new()
+	cta.alignment = BoxContainer.ALIGNMENT_CENTER
+	cta.add_theme_constant_override("separation", 24)
+	column.add_child(cta)
+	_free_play_back_button = UiArt.make_button("Back", Vector2(220, 76), 28, UiArt.ICON_BACK)
+	_free_play_back_button.pressed.connect(show_title)
+	cta.add_child(_free_play_back_button)
+	_start_fight_button = UiArt.make_button("Start Fight", Vector2(340, 76), 32, "", true)
+	_start_fight_button.pressed.connect(func() -> void: start_pressed.emit())
+	cta.add_child(_start_fight_button)
 	column.add_child(_make_label(
 		"Move: A / D or arrows    Attacks: J / K    Signature: U    Block: L or Shift    Roll: Space", 18, Color(0.9, 0.9, 0.9)))
+	screen.visible = false
 	return screen
+
+
+func _build_new_career_screen() -> Control:
+	var screen := _make_screen()
+	var column := _panel_column(screen)
+	column.add_child(_make_label("START NEW CAREER", 52, Color(0.95, 0.8, 0.4)))
+	column.add_child(_make_label("Capua, 73 BC", 22, Color.WHITE))
+	column.add_child(_make_role_row())
+	column.add_child(_make_career_type_row())
+	column.add_child(_make_violence_row())
+	var cta := HBoxContainer.new()
+	cta.alignment = BoxContainer.ALIGNMENT_CENTER
+	cta.add_theme_constant_override("separation", 24)
+	column.add_child(cta)
+	_new_career_back_button = UiArt.make_button("Back", Vector2(220, 76), 28, UiArt.ICON_BACK)
+	_new_career_back_button.pressed.connect(show_title)
+	cta.add_child(_new_career_back_button)
+	_start_career_button = UiArt.make_button("Start Career", Vector2(340, 76), 32, UiArt.ICON_NEW_CAREER, true)
+	_start_career_button.pressed.connect(func() -> void: career_pressed.emit())
+	cta.add_child(_start_career_button)
+	screen.visible = false
+	return screen
+
+
+func _make_career_type_row() -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 10)
+	var label := _make_label("You", 24, Color.WHITE)
+	label.custom_minimum_size = Vector2(140, 0)
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(label)
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 5)
+	row.add_child(grid)
+	for kind in Fighter.CLASS_ORDER:
+		var button := _make_button(Fighter.class_name_of(kind))
+		button.custom_minimum_size = Vector2(190, 56)
+		button.add_theme_font_size_override("font_size", 22)
+		button.set_meta("kind", kind)
+		UiArt.style_button(button)
+		button.pressed.connect(_on_type_button.bind("player", kind))
+		_career_type_buttons.append(button)
+		grid.add_child(button)
+	_refresh_career_type_buttons()
+	return row
+
+
+func _refresh_career_type_buttons() -> void:
+	for button in _career_type_buttons:
+		var selected := int(button.get_meta("kind")) == _player_kind
+		button.modulate = Color(1.0, 0.86, 0.4) if selected else Color(0.82, 0.82, 0.86)
 
 
 func _build_result_screen() -> Control:
@@ -401,6 +639,7 @@ func _build_result_screen() -> Control:
 
 func _make_screen() -> Control:
 	var screen := ColorRect.new()
+	screen.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	screen.color = Color(0, 0, 0, 0.55)
 	screen.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(screen)
@@ -435,6 +674,7 @@ func _make_button(text: String) -> Button:
 	button.custom_minimum_size = Vector2(280, 72)
 	button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	button.add_theme_font_size_override("font_size", 36)
+	UiArt.style_button(button)
 	return button
 
 

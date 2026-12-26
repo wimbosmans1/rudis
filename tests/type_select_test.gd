@@ -21,7 +21,7 @@ func _wait(frames: int) -> void:
 		await physics_frame
 
 func _button(who: String, kind: int, on_result: bool) -> Button:
-	var screen: Control = _main.menu._result_screen if on_result else _main.menu._title_screen
+	var screen: Control = _main.menu._result_screen if on_result else _main.menu._free_play_screen
 	for button in _main.menu._type_buttons:
 		if button.get_meta("who") == who and int(button.get_meta("kind")) == kind and screen.is_ancestor_of(button):
 			return button
@@ -35,10 +35,10 @@ func _run() -> void:
 	_check(_main.menu.is_title_visible(), "title screen is showing")
 	_check(p.gladiator_class == G.MURMILLO, "you start as the murmillo")
 	_check(o.gladiator_class == G.THRAEX, "opponent starts as the realistic thraex pairing")
-	_check(_button("player", G.MURMILLO, false) != null, "title has a Murmillo choice for you")
-	_check(_button("player", G.RETIARIUS, false) != null, "title has a Retiarius choice for you")
-	_check(_button("opponent", G.THRAEX, false) != null, "title has a Thraex choice for the opponent")
-	_check(_button("opponent", G.SECUTOR, false) != null, "title has a Secutor choice for the opponent")
+	_check(_button("player", G.MURMILLO, false) != null, "Free Play setup has a Murmillo choice for you")
+	_check(_button("player", G.RETIARIUS, false) != null, "Free Play setup has a Retiarius choice for you")
+	_check(_button("opponent", G.THRAEX, false) != null, "Free Play setup has a Thraex choice for the opponent")
+	_check(_button("opponent", G.SECUTOR, false) != null, "Free Play setup has a Secutor choice for the opponent")
 
 	_button("player", G.RETIARIUS, false).pressed.emit()
 	await _wait(2)
@@ -89,9 +89,11 @@ func _run() -> void:
 	await _wait(2)
 	_check(p.gladiator_class == G.PROVOCATOR and o.gladiator_class == G.PROVOCATOR, "provocator auto-pairs as mirror match")
 
-	var title_col: Control = _main.menu._title_screen.get_child(0).get_child(0)
+	_main.menu.show_free_play()
+	await _wait(2)
+	var title_col: Control = _main.menu._free_play_screen.get_child(0).get_child(0)
 	var needed := title_col.get_combined_minimum_size()
-	_check(needed.y <= 720.0 and needed.x <= 1280.0, "title choices fit the screen (%.0f x %.0f)" % [needed.x, needed.y])
+	_check(needed.y <= 720.0 and needed.x <= 1280.0, "Free Play choices fit the screen (%.0f x %.0f)" % [needed.x, needed.y])
 	var result_col: Control = _main.menu._result_screen.get_child(0).get_child(0)
 	var result_needed := result_col.get_combined_minimum_size()
 	_check(result_needed.y <= 720.0 and result_needed.x <= 1280.0, "result choices fit the screen (%.0f x %.0f)" % [result_needed.x, result_needed.y])
