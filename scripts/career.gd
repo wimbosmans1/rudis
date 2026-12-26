@@ -17,12 +17,16 @@ extends RefCounted
 
 const SAVE_PATH := "user://career.cfg"
 
-enum Role { SLAVE, FREE_GLADIATOR, LANISTA }
+## Sprint 5 (Job 33): political roles appended; SLAVE/FREE_GLADIATOR/LANISTA keep their values.
+enum Role { SLAVE, FREE_GLADIATOR, LANISTA, EDITOR, SENATOR, EMPEROR }
 
 const ROLE_NAMES := {
 	Role.SLAVE: "Slave",
 	Role.FREE_GLADIATOR: "Free Gladiator",
 	Role.LANISTA: "Lanista",
+	Role.EDITOR: "Editor",
+	Role.SENATOR: "Senator",
+	Role.EMPEROR: "Emperor",
 }
 
 const TOTAL_BOUTS := 6               ## ASSUMED: 6 scheduled Capua bouts to earn the Rudis.
@@ -242,6 +246,19 @@ var cena_choice := ""
 ## Sprint 3: summary of the faction outcome of the last bout (for the result screen).
 var last_faction_note := ""
 
+## Sprint 5 (Job 33): politics.
+var public_opinion := 50            ## 0-100, arena as barometer of public opinion (Cicero, via Meijer).
+var editor_munera_hosted := 0
+var emperor_bouts_fought := 0
+var last_card_tiers: Array = []
+## Bout-scoped: missilia thrown and emperor stepping into the sand for the next headline bout.
+var missilia_pending := false
+var emperor_steps_in := false
+## Summary of the political outcome of the last bout (for the result screen).
+var last_politics_note := ""
+## Political munus card prepared and paid for, waiting for its headline bout.
+var munus_card_ready := false
+
 var _rng := RandomNumberGenerator.new()
 
 
@@ -257,12 +274,21 @@ func role_name() -> String:
 	return role_name_of(role)
 
 
+## Sprint 5: Lanista and the political roles manage a roster of hired fighters.
+func manages_roster() -> bool:
+	return role == Role.LANISTA or is_political_role()
+
+
+func is_political_role() -> bool:
+	return role == Role.EDITOR or role == Role.SENATOR or role == Role.EMPEROR
+
+
 func stage_total_bouts() -> int:
 	if role == Role.FREE_GLADIATOR:
 		if has_active_contract():
 			return maxi(1, int(active_contract.get("bouts_total", FREE_TOTAL_BOUTS)))
 		return FREE_TOTAL_BOUTS
-	if role == Role.LANISTA:
+	if role == Role.LANISTA or is_political_role():
 		return LANISTA_MILESTONE_BOUTS
 	return TOTAL_BOUTS
 
@@ -309,7 +335,7 @@ static func compute_ludus_rank(w: int, missios: int, lvl: int) -> int:
 func ludus_rank() -> int:
 	var w := wins
 	var m := missio_count
-	if role == Role.LANISTA:
+	if manages_roster():
 		var f := selected_fighter()
 		if not f.is_empty():
 			w = int(f.get("wins", 0))
@@ -413,7 +439,7 @@ func start_role(new_role: int, kind: int, rng_seed: int = 0) -> void:
 		_rng.seed = rng_seed
 	else:
 		_rng.randomize()
-	role = clampi(new_role, Role.SLAVE, Role.LANISTA)
+	role = clampi(new_role, Role.SLAVE, Role.EMPEROR)
 	active = true
 	current_slot = 0
 	player_kind = kind
@@ -442,6 +468,7 @@ func start_role(new_role: int, kind: int, rng_seed: int = 0) -> void:
 	parmularii_rep = 0
 	cena_choice = ""
 	last_faction_note = ""
+	_reset_politics()
 
 	match role:
 		Role.SLAVE:
@@ -489,6 +516,8 @@ func start_role(new_role: int, kind: int, rng_seed: int = 0) -> void:
 			schedule_next_bout()
 			last_log = "Founded your Capua ludus with %s and %s. Manage your roster and enter the arena." % [
 				str(first_f["name"]), str(second_f["name"])]
+		Role.EDITOR, Role.SENATOR, Role.EMPEROR:
+			_setup_political_start(kind)
 
 
 ## Seamless continuation after winning the Rudis (Slave Bout 6 -> Free Gladiator).
@@ -785,7 +814,7 @@ func _apply_selected_contract() -> void:
 func current_bout_spec() -> Dictionary:
 	if role == Role.FREE_GLADIATOR and not contracts.is_empty():
 		return current_contract()
-	if role == Role.LANISTA:
+	if role == Role.LANISTA or is_political_role():
 		var l_idx := clampi(bout_number - 1, 0, LANISTA_BOUT_LADDER.size() - 1)
 		return LANISTA_BOUT_LADDER[l_idx]
 	var idx := clampi(bout_number - 1, 0, BOUT_LADDER.size() - 1)
@@ -818,7 +847,9 @@ func gear_tier_name() -> String:
 
 
 func active_fighter_display_name() -> String:
-	if role == Role.LANISTA:
+	if emperor_fights_personally():
+		return "the Emperor (%s)" % Fighter.class_name_of(player_kind)
+	if manages_roster():
 		var f := selected_fighter()
 		if not f.is_empty():
 			return "%s (%s)" % [str(f["name"]), Fighter.class_name_of(int(f["kind"]))]
@@ -828,6 +859,14 @@ func active_fighter_display_name() -> String:
 func can_enter_arena() -> bool:
 	if not active:
 		return false
+	if is_political_role():
+		# Sprint 5: a political headline bout needs a valid, paid munus card.
+		if not munus_card_ready or not bool(PoliticsDecree.validate_munus_card(last_card_tiers)["ok"]):
+			return false
+		if emperor_fights_personally():
+			return true
+		var pf := selected_fighter()
+		return not pf.is_empty() and bool(pf.get("alive", false))
 	if role == Role.LANISTA:
 		var f := selected_fighter()
 		return not f.is_empty() and bool(f.get("alive", false))
@@ -835,7 +874,7 @@ func can_enter_arena() -> bool:
 
 
 func player_modifiers() -> Dictionary:
-	if role == Role.LANISTA:
+	if manages_roster():
 		_sync_from_selected_fighter()
 	var eff := effective_stat_deltas()
 	return {
@@ -938,7 +977,7 @@ func living_roster_count() -> int:
 
 
 func selected_fighter() -> Dictionary:
-	if role != Role.LANISTA or roster.is_empty():
+	if not manages_roster() or roster.is_empty():
 		return {}
 	if selected_fighter_index < 0 or selected_fighter_index >= roster.size():
 		return {}
@@ -964,7 +1003,7 @@ func _sync_from_selected_fighter() -> void:
 
 
 func _sync_to_selected_fighter() -> void:
-	if role != Role.LANISTA or selected_fighter_index < 0 or selected_fighter_index >= roster.size():
+	if not manages_roster() or selected_fighter_index < 0 or selected_fighter_index >= roster.size():
 		return
 	var f: Dictionary = roster[selected_fighter_index]
 	f["kind"] = player_kind
@@ -982,7 +1021,7 @@ func _sync_to_selected_fighter() -> void:
 
 
 func select_fighter(index: int) -> bool:
-	if role != Role.LANISTA or index < 0 or index >= roster.size():
+	if not manages_roster() or index < 0 or index >= roster.size():
 		return false
 	if not bool(roster[index].get("alive", false)):
 		return false
@@ -996,7 +1035,7 @@ func select_fighter(index: int) -> bool:
 
 
 func can_recruit() -> bool:
-	if not active or role != Role.LANISTA:
+	if not active or not manages_roster():
 		return false
 	if living_roster_count() >= LANISTA_MAX_ROSTER:
 		return false
@@ -1043,7 +1082,7 @@ func recruit_gladiator(preferred_kind: int = -1) -> Dictionary:
 # ---------------------------------------------------------------------------
 
 func _has_living_active_fighter() -> bool:
-	if role != Role.LANISTA:
+	if not manages_roster():
 		return true
 	var f := selected_fighter()
 	return not f.is_empty() and bool(f.get("alive", false))
@@ -1357,6 +1396,14 @@ func missus_periit_chance(loser_hp_at_defeat: float) -> float:
 
 
 func record_bout_result(player_won: bool, remaining_health: float) -> Dictionary:
+	var political := is_political_role()
+	# Meijer: no gladiator would dare to inflict real wounds on an emperor.
+	var imperial := emperor_fights_personally() and not player_won
+	var saved_missio := forced_missio_roll
+	var saved_periit := forced_periit_roll
+	if imperial:
+		forced_missio_roll = 0.0
+		forced_periit_roll = 1.0
 	var pk := player_kind
 	var ok_ := opponent_kind
 	var brav := last_loser_bravery() if not player_won else -1.0
@@ -1371,6 +1418,11 @@ func record_bout_result(player_won: bool, remaining_health: float) -> Dictionary
 	apply_bout_factions(fo, brav)
 	player_kind = nk
 	opponent_kind = no
+	if imperial:
+		forced_missio_roll = saved_missio
+		forced_periit_roll = saved_periit
+	if political:
+		apply_politics_after_bout(fo, res)
 	return res
 
 
@@ -1506,6 +1558,9 @@ func _record_bout_result_core(player_won: bool, remaining_health: float) -> Dict
 				"ludus_rank": ludus_rank_name(),
 			}
 
+		if is_political_role():
+			return _record_political_victory(opp_name, purse, fame_gain, clean, wear, xp_res)
+
 		# Role.LANISTA victory
 		lanista_wins += 1
 		if selected_fighter_index >= 0 and selected_fighter_index < roster.size():
@@ -1554,7 +1609,7 @@ func _record_bout_result_core(player_won: bool, remaining_health: float) -> Dict
 
 	# Defeat: roll for missio vs. permadeath.
 	losses += 1
-	if role == Role.LANISTA and selected_fighter_index >= 0 and selected_fighter_index < roster.size():
+	if manages_roster() and selected_fighter_index >= 0 and selected_fighter_index < roster.size():
 		roster[selected_fighter_index]["losses"] = int(roster[selected_fighter_index]["losses"]) + 1
 	var chance := missio_survival_chance(last_loser_bravery())
 	var roll := forced_missio_roll if forced_missio_roll >= 0.0 else _rng.randf()
@@ -1566,7 +1621,7 @@ func _record_bout_result_core(player_won: bool, remaining_health: float) -> Dict
 		if periit_chance > 0.0 and periit_roll < periit_chance:
 			return _record_missus_periit(opp_name, chance, wear)
 		missio_count += 1
-		if role == Role.LANISTA and selected_fighter_index >= 0 and selected_fighter_index < roster.size():
+		if manages_roster() and selected_fighter_index >= 0 and selected_fighter_index < roster.size():
 			roster[selected_fighter_index]["missio_count"] = int(roster[selected_fighter_index].get("missio_count", 0)) + 1
 		health = MISSIO_RECOVERY_HP
 		fame += MISSIO_CONSOLATION_FAME
@@ -1590,7 +1645,7 @@ func _record_bout_result_core(player_won: bool, remaining_health: float) -> Dict
 	# Permadeath for the fighter!
 	last_verdict = "iugula"
 	health = 0.0
-	if role == Role.LANISTA:
+	if manages_roster():
 		var fallen_name := active_fighter_display_name()
 		if selected_fighter_index >= 0 and selected_fighter_index < roster.size():
 			roster[selected_fighter_index]["alive"] = false
@@ -1655,7 +1710,7 @@ func _record_bout_result_core(player_won: bool, remaining_health: float) -> Dict
 func _record_missus_periit(opp_name: String, chance: float, wear: float) -> Dictionary:
 	missio_count += 1
 	health = 0.0
-	if role == Role.LANISTA:
+	if manages_roster():
 		var fallen_name := active_fighter_display_name()
 		if selected_fighter_index >= 0 and selected_fighter_index < roster.size():
 			roster[selected_fighter_index]["alive"] = false
@@ -1697,6 +1752,7 @@ const DRAW_FAME := 3  ## ASSUMED
 
 
 func record_draw(ovation: bool) -> Dictionary:
+	var political := is_political_role()
 	var pk := player_kind
 	var ok_ := opponent_kind
 	var res := _record_draw_core(ovation)
@@ -1707,6 +1763,8 @@ func record_draw(ovation: bool) -> Dictionary:
 	apply_bout_factions("draw", 0.6 if ovation else 0.0)
 	player_kind = nk
 	opponent_kind = no
+	if political:
+		apply_politics_after_bout("draw", res)
 	return res
 
 
@@ -1740,7 +1798,7 @@ func _record_draw_core(ovation: bool) -> Dictionary:
 func save_to_disk(path: String = SAVE_PATH) -> bool:
 	if not active:
 		return false
-	if role == Role.LANISTA:
+	if manages_roster():
 		_sync_to_selected_fighter()
 	var cfg := ConfigFile.new()
 	cfg.set_value("career", "active", active)
@@ -1786,6 +1844,14 @@ func save_to_disk(path: String = SAVE_PATH) -> bool:
 	cfg.set_value("career", "cena_choice", cena_choice)
 	cfg.set_value("career", "active_contract", active_contract)
 	cfg.set_value("career", "contract_offers", contract_offers)
+	# Sprint 5: politics.
+	cfg.set_value("career", "public_opinion", public_opinion)
+	cfg.set_value("career", "editor_munera_hosted", editor_munera_hosted)
+	cfg.set_value("career", "emperor_bouts_fought", emperor_bouts_fought)
+	cfg.set_value("career", "last_card_tiers", last_card_tiers)
+	cfg.set_value("career", "missilia_pending", missilia_pending)
+	cfg.set_value("career", "emperor_steps_in", emperor_steps_in)
+	cfg.set_value("career", "munus_card_ready", munus_card_ready)
 	return cfg.save(path) == OK
 
 
@@ -1801,7 +1867,7 @@ func load_from_disk(path: String = SAVE_PATH) -> bool:
 	if status.is_empty():
 		status = "active"
 	current_slot = clampi(int(cfg.get_value("career", "current_slot", 0)), 0, SLOT_COUNT)
-	role = clampi(int(cfg.get_value("career", "role", Role.SLAVE)), Role.SLAVE, Role.LANISTA)
+	role = clampi(int(cfg.get_value("career", "role", Role.SLAVE)), Role.SLAVE, Role.EMPEROR)
 	player_kind = int(cfg.get_value("career", "player_kind", Fighter.GladiatorClass.MURMILLO))
 	week = int(cfg.get_value("career", "week", 1))
 	var max_bouts := stage_total_bouts()
@@ -1856,7 +1922,7 @@ func load_from_disk(path: String = SAVE_PATH) -> bool:
 		_load_gear_fields(cfg.get_value("career", "gear_equipped", {}), cfg.get_value("career", "gear_owned", []), player_kind, gear_tier)
 	else:
 		_set_all_slots_to_tier(gear_tier)
-	if role == Role.LANISTA and not roster.is_empty():
+	if manages_roster() and not roster.is_empty():
 		_sync_from_selected_fighter()
 	# Sprint 4: load arena & timeline with safe backwards-compatible defaults for older saves.
 	var default_arena := HistoricalData.career_arena_for(role, bout_number, lanista_wins)
@@ -1889,6 +1955,21 @@ func load_from_disk(path: String = SAVE_PATH) -> bool:
 			bout_number = clampi(int(cfg.get_value("career", "bout_number", 1)), 1, stage_total_bouts())
 		elif contract_offers.is_empty():
 			generate_auctoramentum_offers()
+	# Sprint 5: older saves without politics fields load with neutral defaults.
+	public_opinion = clampi(int(cfg.get_value("career", "public_opinion", 50)), 0, 100)
+	editor_munera_hosted = maxi(0, int(cfg.get_value("career", "editor_munera_hosted", 0)))
+	emperor_bouts_fought = maxi(0, int(cfg.get_value("career", "emperor_bouts_fought", 0)))
+	last_card_tiers = []
+	var raw_card = cfg.get_value("career", "last_card_tiers", [])
+	if raw_card is Array:
+		for t in raw_card:
+			last_card_tiers.append(int(t))
+	missilia_pending = bool(cfg.get_value("career", "missilia_pending", false))
+	emperor_steps_in = bool(cfg.get_value("career", "emperor_steps_in", false)) and role == Role.EMPEROR
+	munus_card_ready = bool(cfg.get_value("career", "munus_card_ready", false))
+	last_politics_note = ""
+	if is_political_role() and roster.is_empty():
+		_setup_political_roster(player_kind)
 	return true
 
 
@@ -1924,7 +2005,7 @@ static func is_valid_slot(slot_index: int) -> bool:
 
 ## Short description of who is being played, for slot cards.
 func fighter_summary() -> String:
-	if role == Role.LANISTA:
+	if manages_roster():
 		var living := living_roster_count()
 		return "Ludus (%d fighter%s)" % [living, "" if living == 1 else "s"]
 	return Fighter.class_name_of(player_kind)
@@ -2220,7 +2301,7 @@ static func list_slots() -> Array[Dictionary]:
 		}
 		var cfg := ConfigFile.new()
 		if cfg.load(slot_path(i)) == OK and bool(cfg.get_value("career", "active", false)):
-			var r := clampi(int(cfg.get_value("career", "role", Role.SLAVE)), Role.SLAVE, Role.LANISTA)
+			var r := clampi(int(cfg.get_value("career", "role", Role.SLAVE)), Role.SLAVE, Role.EMPEROR)
 			entry["occupied"] = true
 			entry["role_name"] = str(cfg.get_value("meta", "role_name", role_name_of(r)))
 			var summary := str(cfg.get_value("meta", "fighter_summary", ""))
@@ -2234,3 +2315,371 @@ static func list_slots() -> Array[Dictionary]:
 			entry["saved_at"] = str(cfg.get_value("meta", "saved_at", ""))
 		out.append(entry)
 	return out
+
+
+# ---------------------------------------------------------------------------
+# Sprint 5 (Job 33): AD 177 price decree and political roles
+# (Editor, Senator, Emperor). Balance numbers are ASSUMED.
+# ---------------------------------------------------------------------------
+
+const POLITICAL_START_YEAR := 177          ## ASSUMED: a fresh political career opens in AD 177, the year of the decree.
+const EDITOR_START_DENARII := 400         ## ASSUMED: starting treasury for a fresh Editor.
+const SENATOR_START_DENARII := 700        ## ASSUMED: starting treasury for a fresh Senator.
+const EMPEROR_START_DENARII := 1200       ## ASSUMED: starting treasury for a fresh Emperor.
+const EDITOR_START_FAME := 120            ## ASSUMED
+const SENATOR_START_FAME := 200           ## ASSUMED
+const EMPEROR_START_FAME := 320           ## ASSUMED
+
+## Promotion thresholds (all ASSUMED).
+const EDITOR_PROMOTION_DENARII := 150     ## ASSUMED: treasury a Master of Capua lanista needs to sponsor munera.
+const SENATOR_PROMOTION_MUNERA := 3       ## ASSUMED: munera hosted as Editor.
+const SENATOR_PROMOTION_OPINION := 60     ## ASSUMED
+const SENATOR_PROMOTION_FAME := 250       ## ASSUMED
+const EMPEROR_PROMOTION_MUNERA := 6       ## ASSUMED: munera hosted in total.
+const EMPEROR_PROMOTION_OPINION := 75     ## ASSUMED
+const EMPEROR_PROMOTION_FAME := 400       ## ASSUMED
+
+## Public opinion changes after a political headline bout (ASSUMED).
+const OPINION_HEADLINE_WIN := 4           ## ASSUMED
+const OPINION_HEADLINE_LOSS := -3         ## ASSUMED
+const OPINION_HEADLINE_DRAW := 1          ## ASSUMED
+const OPINION_TOP_TIER_BONUS := 2         ## ASSUMED: a primus palus on the card pleases the crowd.
+
+## Prize tokens (missilia / sparsio): lottery tokens thrown to the crowd (Meijer:
+## "lottery tokens were thrown into the arena, each with the name of an article").
+const MISSILIA_COST := 20                 ## ASSUMED denarii per throw.
+const MISSILIA_OPINION := 8               ## ASSUMED public opinion boost, bout-scoped.
+
+## Emperor stepping into the sand (Commodus and other emperors, Meijer).
+const EMPEROR_BOUT_FAME := 40             ## ASSUMED massive fame for an imperial appearance.
+const EMPEROR_PLEBEIAN_CHEERS := 10       ## ASSUMED plebeian cheers.
+const EMPEROR_SENATE_SCANDAL := -4        ## ASSUMED senatorial scandal.
+const WATCH_HEADLINE_WIN_CHANCE := 0.55   ## ASSUMED chance the hired champion wins a watched headline bout.
+
+
+func _reset_politics() -> void:
+	public_opinion = 50
+	editor_munera_hosted = 0
+	emperor_bouts_fought = 0
+	last_card_tiers = []
+	missilia_pending = false
+	emperor_steps_in = false
+	last_politics_note = ""
+	munus_card_ready = false
+
+
+func emperor_fights_personally() -> bool:
+	return role == Role.EMPEROR and emperor_steps_in
+
+
+func _setup_political_roster(kind: int) -> void:
+	var first_f := _make_roster_fighter(_pick_unused_name(), kind, GearTier.FINE_FORGED, 0.06, 0.06, 0.06)
+	var second_kind := _pick_recruit_kind(kind)
+	var second_f := _make_roster_fighter(_pick_unused_name([first_f["name"]]), second_kind,
+		GearTier.STANDARD, 0.0, 0.0, 0.0)
+	roster = [first_f, second_f]
+	selected_fighter_index = 0
+	_sync_from_selected_fighter()
+
+
+func _setup_political_start(kind: int) -> void:
+	year = POLITICAL_START_YEAR
+	quarter = 1
+	level = 4
+	xp = 0
+	match role:
+		Role.EDITOR:
+			fame = EDITOR_START_FAME
+			denarii = EDITOR_START_DENARII
+		Role.SENATOR:
+			fame = SENATOR_START_FAME
+			denarii = SENATOR_START_DENARII
+		_:
+			fame = EMPEROR_START_FAME
+			denarii = EMPEROR_START_DENARII
+	_setup_political_roster(kind)
+	last_card_tiers = PoliticsDecree.DEFAULT_CARD.duplicate()
+	schedule_next_bout()
+	last_log = "%s in %s. Assemble a munus card and host the headline bout." % [role_name(), current_date_label()]
+
+
+## Editor name shown on the edictum muneris poster.
+func editor_poster_name() -> String:
+	if not is_political_role():
+		return "the sponsor of the munus"
+	var who := ""
+	var f := selected_fighter()
+	if not roster.is_empty():
+		who = str(roster[0].get("name", ""))
+	elif not f.is_empty():
+		who = str(f.get("name", ""))
+	match role:
+		Role.EDITOR:
+			return "Editor %s" % who if who != "" else "the Editor"
+		Role.SENATOR:
+			return "Senator %s" % who if who != "" else "the Senator"
+		_:
+			return "the Emperor"
+
+
+func validate_munus_card(tiers: Array) -> Dictionary:
+	return PoliticsDecree.validate_munus_card(tiers)
+
+
+func decree_status_label() -> String:
+	return PoliticsDecree.decree_status_label(year)
+
+
+## Sets the political munus card. Rejected cards are not stored.
+func set_munus_card(tiers: Array) -> Dictionary:
+	if not is_political_role():
+		return {"ok": false, "reason": "Only an Editor, Senator or Emperor assembles a munus card."}
+	var v := PoliticsDecree.validate_munus_card(tiers)
+	if not bool(v["ok"]):
+		return v
+	last_card_tiers = []
+	for t in tiers:
+		last_card_tiers.append(int(t))
+	munus_card_ready = false
+	save_to_disk()
+	return v
+
+
+## Cycles one slot of the card to the next tier. Returns the validation result.
+func cycle_card_slot(index: int) -> Dictionary:
+	if not is_political_role():
+		return {"ok": false, "reason": "Only a political role edits a munus card."}
+	if last_card_tiers.is_empty():
+		last_card_tiers = PoliticsDecree.DEFAULT_CARD.duplicate()
+	if index < 0 or index >= last_card_tiers.size():
+		return {"ok": false, "reason": "No such place on the card."}
+	last_card_tiers[index] = (int(last_card_tiers[index]) + 1) % PoliticsDecree.TIER_COUNT
+	munus_card_ready = false
+	var v := PoliticsDecree.validate_munus_card(last_card_tiers)
+	save_to_disk()
+	return v
+
+
+## Pays the rental cost of a valid card and readies the headline bout.
+func prepare_munus() -> Dictionary:
+	if not is_political_role() or not active:
+		return {"ok": false, "reason": "Only an active Editor, Senator or Emperor hosts a munus."}
+	if last_card_tiers.is_empty():
+		last_card_tiers = PoliticsDecree.DEFAULT_CARD.duplicate()
+	var v := PoliticsDecree.validate_munus_card(last_card_tiers)
+	if not bool(v["ok"]):
+		last_log = str(v["reason"])
+		return v
+	if munus_card_ready:
+		v["reason"] = "The munus card is already paid for. Run the headline bout."
+		return v
+	var cost := int(v["cost_denarii"])
+	if denarii < cost:
+		v["ok"] = false
+		v["reason"] = "Not enough denarii to hire this card (%d needed, %d held)." % [cost, denarii]
+		last_log = str(v["reason"])
+		return v
+	denarii -= cost
+	munus_card_ready = true
+	last_log = "Munus card hired for %dd. %s" % [cost, str(v["reason"])]
+	save_to_disk()
+	v["cost_paid"] = cost
+	return v
+
+
+func can_throw_missilia() -> bool:
+	return is_political_role() and active and not missilia_pending and denarii >= MISSILIA_COST
+
+
+## Throws wooden prize tokens (tesserae / missilia) to the crowd before the bout.
+func throw_missilia() -> Dictionary:
+	if not is_political_role() or not active:
+		return {"ok": false, "reason": "Only an Editor, Senator or Emperor throws prize tokens."}
+	if missilia_pending:
+		return {"ok": false, "reason": "Prize tokens are already thrown for this bout."}
+	if denarii < MISSILIA_COST:
+		return {"ok": false, "reason": "Not enough denarii for missilia (%d needed)." % MISSILIA_COST}
+	denarii -= MISSILIA_COST
+	missilia_pending = true
+	var before := public_opinion
+	public_opinion = clampi(public_opinion + MISSILIA_OPINION, 0, 100)
+	last_log = "Missilia thrown to the crowd (-%dd). Public opinion %d -> %d." % [MISSILIA_COST, before, public_opinion]
+	save_to_disk()
+	return {"ok": true, "reason": last_log, "opinion_gain": public_opinion - before, "public_opinion": public_opinion}
+
+
+## Emperor only: choose to fight personally in the headline bout.
+func set_emperor_steps_in(enabled: bool) -> bool:
+	if role != Role.EMPEROR:
+		return false
+	emperor_steps_in = enabled
+	save_to_disk()
+	return true
+
+
+func _record_political_victory(opp_name: String, purse: int, fame_gain: int, clean: bool, wear: float, xp_res: Dictionary) -> Dictionary:
+	if not emperor_fights_personally() and selected_fighter_index >= 0 and selected_fighter_index < roster.size():
+		roster[selected_fighter_index]["wins"] = int(roster[selected_fighter_index].get("wins", 0)) + 1
+	_sync_to_selected_fighter()
+	advance_quarter()
+	bout_number = mini(bout_number + 1, LANISTA_BOUT_LADDER.size())
+	actions_left = ACTIONS_PER_WEEK
+	schedule_next_bout()
+	last_log = "%s defeated %s! The munus earned %dd and +%d Fame." % [
+		active_fighter_display_name(), opp_name, purse, fame_gain]
+	save_to_disk()
+	return {
+		"outcome": "win",
+		"opponent_name": opp_name,
+		"purse": purse,
+		"fame_gain": fame_gain,
+		"clean_win": clean,
+		"gear_wear": int(round(wear)),
+		"remaining_hp": int(round(health)),
+		"xp_gain": int(xp_res.get("xp_gain", 0)),
+		"leveled_up": bool(xp_res.get("leveled_up", false)),
+		"level": level,
+		"ludus_rank": ludus_rank_name(),
+		"fighter_name": active_fighter_display_name(),
+	}
+
+
+## Applies public opinion, munera count and imperial effects after a political bout.
+## outcome_kind: win / missio / iugula / draw.
+func apply_politics_after_bout(outcome_kind: String, res: Dictionary) -> void:
+	if not is_political_role():
+		return
+	var before := public_opinion
+	var notes: Array[String] = []
+	var delta := OPINION_HEADLINE_DRAW
+	if outcome_kind == "win":
+		delta = OPINION_HEADLINE_WIN
+	elif outcome_kind != "draw":
+		delta = OPINION_HEADLINE_LOSS
+	if last_card_tiers.has(PoliticsDecree.Tier.FIRST):
+		delta += OPINION_TOP_TIER_BONUS
+		notes.append("A primus palus on the card delighted the crowd (+%d)." % OPINION_TOP_TIER_BONUS)
+	public_opinion = clampi(public_opinion + delta, 0, 100)
+	notes.append("Headline bout: public opinion %+d." % delta)
+	if missilia_pending:
+		notes.append("Missilia (prize tokens) were thrown to the crowd before the bout.")
+	if munus_card_ready:
+		editor_munera_hosted += 1
+	if emperor_fights_personally():
+		emperor_bouts_fought += 1
+		fame += EMPEROR_BOUT_FAME
+		public_opinion = clampi(public_opinion + EMPEROR_PLEBEIAN_CHEERS + EMPEROR_SENATE_SCANDAL, 0, 100)
+		notes.append("The Emperor stepped into the sand: +%d Fame, plebeian cheers %+d, senatorial scandal %d." % [
+			EMPEROR_BOUT_FAME, EMPEROR_PLEBEIAN_CHEERS, EMPEROR_SENATE_SCANDAL])
+	missilia_pending = false
+	munus_card_ready = false
+	emperor_steps_in = false
+	notes.append("Public opinion %d -> %d. Munera hosted: %d." % [before, public_opinion, editor_munera_hosted])
+	last_politics_note = " ".join(notes)
+	res["politics_note"] = last_politics_note
+	res["public_opinion"] = public_opinion
+	last_log = "%s %s" % [last_log, last_politics_note]
+	if active:
+		save_to_disk()
+
+
+## Watches the headline bout instead of playing it (ASSUMED win chance).
+func watch_headline_bout() -> Dictionary:
+	if not is_political_role() or not active:
+		return {"ok": false, "reason": "Only a political role watches a headline bout."}
+	if not munus_card_ready:
+		var prep := prepare_munus()
+		if not bool(prep["ok"]):
+			return prep
+	var won := _rng.randf() < WATCH_HEADLINE_WIN_CHANCE
+	var res: Dictionary
+	if won:
+		res = record_bout_result(true, maxf(health, 70.0))
+	else:
+		var saved_roll := forced_missio_roll
+		forced_missio_roll = 0.0  # a watched defeat of the hired champion ends in missio (ASSUMED)
+		res = record_bout_result(false, 30.0)
+		forced_missio_roll = saved_roll
+	res["ok"] = true
+	res["watched"] = true
+	return res
+
+
+func can_promote_to_editor() -> bool:
+	return role == Role.LANISTA and active and lanista_milestone_reached and denarii >= EDITOR_PROMOTION_DENARII
+
+
+func can_promote_to_senator() -> bool:
+	return role == Role.EDITOR and active and editor_munera_hosted >= SENATOR_PROMOTION_MUNERA \
+		and public_opinion >= SENATOR_PROMOTION_OPINION and fame >= SENATOR_PROMOTION_FAME
+
+
+func can_promote_to_emperor() -> bool:
+	return role == Role.SENATOR and active and editor_munera_hosted >= EMPEROR_PROMOTION_MUNERA \
+		and public_opinion >= EMPEROR_PROMOTION_OPINION and fame >= EMPEROR_PROMOTION_FAME
+
+
+func promotion_hint() -> String:
+	match role:
+		Role.LANISTA:
+			return "Editor: Master of Capua (%d wins, %d Fame) and %dd. Now %d wins, %d Fame, %dd." % [
+				LANISTA_MILESTONE_BOUTS, LANISTA_MILESTONE_FAME, EDITOR_PROMOTION_DENARII, lanista_wins, fame, denarii]
+		Role.EDITOR:
+			return "Senator: %d munera, opinion %d, Fame %d. Now %d munera, opinion %d, Fame %d." % [
+				SENATOR_PROMOTION_MUNERA, SENATOR_PROMOTION_OPINION, SENATOR_PROMOTION_FAME,
+				editor_munera_hosted, public_opinion, fame]
+		Role.SENATOR:
+			return "Emperor: %d munera, opinion %d, Fame %d. Now %d munera, opinion %d, Fame %d." % [
+				EMPEROR_PROMOTION_MUNERA, EMPEROR_PROMOTION_OPINION, EMPEROR_PROMOTION_FAME,
+				editor_munera_hosted, public_opinion, fame]
+		_:
+			return ""
+
+
+func _unlock_legacy_role(r: int) -> void:
+	var leg := LegacyState.load_or_default(legacy_path)
+	leg.unlock_role(r)
+	leg.record_fame(fame)
+	leg.save_to_disk(legacy_path)
+
+
+func promote_to_editor() -> bool:
+	if not can_promote_to_editor():
+		return false
+	role = Role.EDITOR
+	_unlock_legacy_role(Role.EDITOR)
+	advance_quarter()
+	actions_left = ACTIONS_PER_WEEK
+	if last_card_tiers.is_empty():
+		last_card_tiers = PoliticsDecree.DEFAULT_CARD.duplicate()
+	munus_card_ready = false
+	schedule_next_bout()
+	last_log = "Your thriving ludus made you an Editor. Assemble a munus card and host the games."
+	save_to_disk()
+	return true
+
+
+func promote_to_senator() -> bool:
+	if not can_promote_to_senator():
+		return false
+	role = Role.SENATOR
+	_unlock_legacy_role(Role.SENATOR)
+	advance_quarter()
+	actions_left = ACTIONS_PER_WEEK
+	munus_card_ready = false
+	last_log = "The Senate admits you. As Senator you sponsor munera and court public opinion."
+	save_to_disk()
+	return true
+
+
+func promote_to_emperor() -> bool:
+	if not can_promote_to_emperor():
+		return false
+	role = Role.EMPEROR
+	_unlock_legacy_role(Role.EMPEROR)
+	advance_quarter()
+	actions_left = ACTIONS_PER_WEEK
+	munus_card_ready = false
+	last_log = "You are proclaimed Emperor. Host the imperial munera, or step into the sand yourself."
+	save_to_disk()
+	return true

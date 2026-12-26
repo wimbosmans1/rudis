@@ -8,11 +8,19 @@ const SAVE_PATH := "user://legacy.cfg"
 const ROLE_SLAVE := 0
 const ROLE_FREE_GLADIATOR := 1
 const ROLE_LANISTA := 2
+## Sprint 5 (Job 33): political roles, same values as CareerState.Role.
+const ROLE_EDITOR := 3
+const ROLE_SENATOR := 4
+const ROLE_EMPEROR := 5
+const ROLE_MAX := ROLE_EMPEROR
 
 const ROLE_NAMES := {
 	ROLE_SLAVE: "Slave",
 	ROLE_FREE_GLADIATOR: "Free Gladiator",
 	ROLE_LANISTA: "Lanista",
+	ROLE_EDITOR: "Editor",
+	ROLE_SENATOR: "Senator",
+	ROLE_EMPEROR: "Emperor",
 }
 
 var unlocked_roles: Array[int] = [ROLE_SLAVE]
@@ -117,14 +125,14 @@ func load_from_disk(path: String = SAVE_PATH) -> bool:
 	if raw_roles is Array:
 		for r in raw_roles:
 			var ri := int(r)
-			if ri >= ROLE_SLAVE and ri <= ROLE_LANISTA and ri not in unlocked_roles:
+			if ri >= ROLE_SLAVE and ri <= ROLE_MAX and ri not in unlocked_roles:
 				unlocked_roles.append(ri)
 	unlocked_roles.sort()
 	rudis_earned = maxi(0, int(cfg.get_value("legacy", "rudis_earned", 0)))
 	free_retirements = maxi(0, int(cfg.get_value("legacy", "free_retirements", 0)))
 	runs_played = maxi(0, int(cfg.get_value("legacy", "runs_played", 0)))
 	best_fame = maxi(0, int(cfg.get_value("legacy", "best_fame", 0)))
-	highest_role = clampi(int(cfg.get_value("legacy", "highest_role", ROLE_SLAVE)), ROLE_SLAVE, ROLE_LANISTA)
+	highest_role = clampi(int(cfg.get_value("legacy", "highest_role", ROLE_SLAVE)), ROLE_SLAVE, ROLE_MAX)
 	for r in unlocked_roles:
 		if r > highest_role:
 			highest_role = r

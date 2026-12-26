@@ -41,6 +41,8 @@ signal arena_chosen(arena_id: String)
 signal ludus_amphitheatres_requested
 ## Sprint 3 (Job 31): cena libera choice ("" = skip).
 signal cena_choice_requested(choice: String)
+## Sprint 5: politics overlay changed the career (autosave + refresh).
+signal politics_changed
 
 enum Page { MAIN, FREE_PLAY, NEW_CAREER, LOAD_SLOTS, SAVE_SLOTS, OPTIONS, AMPHITHEATRES, PICK_SLOTS, ABOUT }
 
@@ -128,6 +130,7 @@ func _ready() -> void:
 	_ludus_screen.save_career_pressed.connect(_on_save_career_pressed)
 	_ludus_screen.amphitheatres_pressed.connect(func() -> void: ludus_amphitheatres_requested.emit())
 	_ludus_screen.cena_choice_requested.connect(func(c: String) -> void: cena_choice_requested.emit(c))
+	_ludus_screen.politics_changed.connect(func() -> void: politics_changed.emit())
 	_free_play_screen = _build_free_play_screen()
 	_new_career_screen = _build_new_career_screen()
 	_slots_screen = SaveSlotsScreen.new()
@@ -630,7 +633,7 @@ func get_violence_level() -> int:
 	return _violence_level
 
 
-func _make_role_row() -> HBoxContainer:
+func _make_role_row() -> VBoxContainer:
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 8)
@@ -638,7 +641,16 @@ func _make_role_row() -> HBoxContainer:
 	label.custom_minimum_size = Vector2(120, 0)
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	row.add_child(label)
-	for r in [CareerState.Role.SLAVE, CareerState.Role.FREE_GLADIATOR, CareerState.Role.LANISTA]:
+	# Sprint 5: political roles sit on a second row so the first row is unchanged.
+	var politics_row := HBoxContainer.new()
+	politics_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	politics_row.add_theme_constant_override("separation", 8)
+	var politics_label := _make_label("Politics", 22, Color.WHITE)
+	politics_label.custom_minimum_size = Vector2(120, 0)
+	politics_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	politics_row.add_child(politics_label)
+	for r in [CareerState.Role.SLAVE, CareerState.Role.FREE_GLADIATOR, CareerState.Role.LANISTA,
+			CareerState.Role.EDITOR, CareerState.Role.SENATOR, CareerState.Role.EMPEROR]:
 		var button := _make_button(CareerState.role_name_of(r))
 		button.custom_minimum_size = Vector2(215, 40)
 		button.add_theme_font_size_override("font_size", 18)
@@ -652,9 +664,17 @@ func _make_role_row() -> HBoxContainer:
 			button.add_theme_stylebox_override(state, box)
 		button.pressed.connect(_on_role_button.bind(r))
 		_role_buttons.append(button)
-		row.add_child(button)
+		if r >= CareerState.Role.EDITOR:
+			politics_row.add_child(button)
+		else:
+			row.add_child(button)
 	_refresh_role_buttons()
-	return row
+	var both := VBoxContainer.new()
+	both.add_theme_constant_override("separation", 6)
+	both.add_child(row)
+	both.add_child(politics_row)
+	row.set_meta("roles_column", both)
+	return both
 
 
 func _on_role_button(role: int) -> void:

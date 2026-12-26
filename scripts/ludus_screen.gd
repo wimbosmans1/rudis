@@ -127,6 +127,7 @@ func _ready() -> void:
 	_ludus_view.visible = false
 	_result_view.visible = false
 	_cena_overlay = _build_cena_overlay()
+	politics_play_requested.connect(func() -> void: enter_arena_pressed.emit())
 	add_child(_cena_overlay)
 	_cena_overlay.visible = false
 	# Built on first open, so screens that never open it keep their node tree.
@@ -418,6 +419,9 @@ func show_career_result(career: CareerState, outcome: Dictionary) -> void:
 			_res_secondary_button.text = "Title"
 			_res_secondary_button.visible = true
 	_refresh_gate_label(career, _last_outcome)
+	if career.is_political_role() and not career.last_politics_note.is_empty() and _res_gate_label != null:
+		_res_gate_label.visible = true
+		_res_gate_label.text = (_res_gate_label.text + "\n" if _res_gate_label.text != "" else "") + career.last_politics_note
 	_res_primary_button.grab_focus()
 
 
@@ -428,7 +432,7 @@ func _refresh_sprint3(career: CareerState) -> void:
 	var arena_name := str(career.current_arena_data().get("name", "the arena"))
 	_edictum_label.text = FactionsRituals.edictum_text(arena_name, career.current_date_label(),
 		career.active_fighter_display_name(), career.player_kind, career.opponent_rank,
-		career.opponent_kind, career.crowd_scutarii_share())
+		career.opponent_kind, career.crowd_scutarii_share(), career.editor_poster_name())
 	if _cena_button != null:
 		_cena_button.text = "CENA LIBERA: %s" % FactionsRituals.cena_label(career.cena_choice).to_upper() 			if career.cena_choice != "" else "CENA LIBERA (eve banquet)"
 		_cena_button.disabled = not career.can_enter_arena()
@@ -521,6 +525,7 @@ func get_result_gate_text() -> String:
 
 
 func hide_screen() -> void:
+	close_politics()
 	close_cena()
 	close_gear()
 	visible = false
@@ -642,13 +647,20 @@ func _refresh_status_bar(career: CareerState) -> void:
 	]
 	_bar_money_label.text = "%d Denarii" % career.denarii
 	_bar_rank_label.text = "%s · Lv %d · %s" % [career.ludus_rank_name(), career.level, career.role_name()]
-	_bar_pop_bar.value = clampf(float(career.fame), 0.0, 100.0)
-	_bar_pop_label.text = "Pop %d" % career.fame
+	if career.is_political_role():
+		# Sprint 5: for political roles the barometer shows public opinion.
+		_bar_pop_bar.value = clampf(float(career.public_opinion), 0.0, 100.0)
+		_bar_pop_label.text = "Opinion %d" % career.public_opinion
+	else:
+		_bar_pop_bar.value = clampf(float(career.fame), 0.0, 100.0)
+		_bar_pop_label.text = "Pop %d" % career.fame
 	_bar_date_label.text = career.current_date_label()
 
 
 func refresh(career: CareerState) -> void:
 	_cena_career = career
+	_politics_career = career
+	_refresh_politics_buttons(career)
 	_refresh_sprint3(career)
 	_gear_career = career
 	if is_gear_visible():
@@ -658,7 +670,7 @@ func refresh(career: CareerState) -> void:
 		_save_button.text = "Autosaved · Slot %d" % career.current_slot if career.current_slot >= 1 else "Autosave"
 	var spec := career.current_bout_spec()
 	var is_free := career.role == CareerState.Role.FREE_GLADIATOR
-	var is_lanista := career.role == CareerState.Role.LANISTA
+	var is_lanista := career.role == CareerState.Role.LANISTA or career.is_political_role()
 
 	var arena_info := career.current_arena_data()
 	var milestone := career.current_milestone()
@@ -666,6 +678,9 @@ func refresh(career: CareerState) -> void:
 	if is_free:
 		_header_label.text = "FREE GLADIATOR · %s · BOUT %d/%d" % [
 			arena_short, career.bout_number, career.stage_total_bouts()]
+	elif career.is_political_role():
+		_header_label.text = "%s · %s · MUNERA %d · OPINION %d" % [
+			career.role_name().to_upper(), arena_short, career.editor_munera_hosted, career.public_opinion]
 	elif is_lanista:
 		_header_label.text = "LANISTA · %s · WINS %d" % [
 			arena_short, career.lanista_wins]
@@ -836,7 +851,10 @@ func refresh(career: CareerState) -> void:
 		btn_upg.text = "Upgrade Gear\n%s (Max)" % career.gear_tier_name()
 	btn_upg.disabled = not career.can_upgrade_gear()
 
-	if career.can_enter_arena():
+	if career.is_political_role() and not career.munus_card_ready:
+		_enter_arena_button.text = "ASSEMBLE MUNUS CARD (CURIA)"
+		_enter_arena_button.disabled = true
+	elif career.can_enter_arena():
 		_enter_arena_button.text = "ENTER ARENA (Q+1)"
 		_enter_arena_button.disabled = false
 	else:
@@ -938,6 +956,20 @@ func _build_ludus_view() -> Control:
 	_title_button = _make_styled_button("Title", Vector2(104, 48), 18)
 	_title_button.pressed.connect(func() -> void: back_to_title_pressed.emit())
 	top_bar.add_child(_title_button)
+
+	# Sprint 5: political munus card and promotion (hidden for Slave / Free / Lanista unless eligible).
+	_politics_button = _make_styled_button("Curia", Vector2(120, 48), 18)
+	_politics_button.visible = false
+	_politics_button.pressed.connect(func() -> void:
+		if _politics_career != null:
+			open_politics(_politics_career)
+		elif _cena_career != null:
+			open_politics(_cena_career))
+	top_bar.add_child(_politics_button)
+	_promote_button = _make_styled_button("Promote", Vector2(150, 48), 16)
+	_promote_button.visible = false
+	_promote_button.pressed.connect(_on_ludus_promote)
+	top_bar.add_child(_promote_button)
 
 	# Two-column content.
 	var columns := HBoxContainer.new()
@@ -1490,3 +1522,364 @@ func _on_gear_equip(id: String) -> void:
 	if bool(res.get("ok", false)):
 		_gear_career.autosave()
 	refresh(_gear_career)
+
+
+# ---------------------------------------------------------------------------
+# Sprint 5 (Job 33): Curia / munus card overlay for Editor, Senator, Emperor.
+# Built on first open so other roles keep their node tree unchanged.
+# ---------------------------------------------------------------------------
+
+signal politics_play_requested
+signal politics_changed
+
+var _politics_button: Button
+var _promote_button: Button
+var _politics_overlay: Control
+var _politics_career: CareerState = null
+var _pol_title: Label
+var _pol_opinion_label: Label
+var _pol_opinion_bar: ProgressBar
+var _pol_decree_label: Label
+var _pol_tiers_label: Label
+var _pol_card_buttons: Array[Button] = []
+var _pol_card_status: Label
+var _pol_budget_label: Label
+var _pol_missilia_button: Button
+var _pol_emperor_button: Button
+var _pol_prepare_button: Button
+var _pol_play_button: Button
+var _pol_watch_button: Button
+var _pol_promote_button: Button
+var _pol_close_button: Button
+var _pol_log_label: Label
+
+
+func _build_politics_overlay() -> Control:
+	var overlay := Control.new()
+	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	var dim := ColorRect.new()
+	dim.color = Color(0.02, 0.01, 0.01, 0.80)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay.add_child(dim)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay.add_child(center)
+	var card := _make_card(14)
+	card.custom_minimum_size = Vector2(1180, 660)
+	center.add_child(card)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 6)
+	card.add_child(col)
+
+	_pol_title = _make_label("CURIA - MUNUS", 30, Color(0.98, 0.84, 0.42))
+	col.add_child(_pol_title)
+
+	var op_row := HBoxContainer.new()
+	op_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	op_row.add_theme_constant_override("separation", 12)
+	col.add_child(op_row)
+	_pol_opinion_label = _make_label("Public Opinion 50 / 100", 20, Color(0.96, 0.78, 0.40))
+	op_row.add_child(_pol_opinion_label)
+	_pol_opinion_bar = ProgressBar.new()
+	_pol_opinion_bar.min_value = 0
+	_pol_opinion_bar.max_value = 100
+	_pol_opinion_bar.show_percentage = false
+	_pol_opinion_bar.custom_minimum_size = Vector2(320, 22)
+	_pol_opinion_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	op_row.add_child(_pol_opinion_bar)
+
+	_pol_decree_label = _make_label("", 16, Color(0.95, 0.88, 0.70))
+	_pol_decree_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(_pol_decree_label)
+
+	_pol_tiers_label = _make_left_label("", 14, Color(0.88, 0.90, 0.94))
+	_pol_tiers_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(_pol_tiers_label)
+
+	col.add_child(_make_label("MUNUS CARD - tap a fighter to change its price tier (3 pairs)", 17, Color(0.95, 0.72, 0.48)))
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 6)
+	col.add_child(grid)
+	for i in 6:
+		var b := _make_styled_button("Fighter %d" % (i + 1), Vector2(540, 50), 17)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var idx := i
+		b.pressed.connect(func() -> void: _on_card_slot(idx))
+		_pol_card_buttons.append(b)
+		grid.add_child(b)
+
+	_pol_card_status = _make_label("", 17, Color(0.80, 0.95, 0.72))
+	_pol_card_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(_pol_card_status)
+
+	_pol_budget_label = _make_label("", 13, Color(0.82, 0.80, 0.72))
+	_pol_budget_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(_pol_budget_label)
+
+	var act := HBoxContainer.new()
+	act.alignment = BoxContainer.ALIGNMENT_CENTER
+	act.add_theme_constant_override("separation", 10)
+	col.add_child(act)
+	_pol_missilia_button = _make_styled_button("Throw Missilia", Vector2(270, 56), 17)
+	_pol_missilia_button.pressed.connect(_on_missilia)
+	act.add_child(_pol_missilia_button)
+	_pol_emperor_button = _make_styled_button("Step Into the Sand", Vector2(270, 56), 17)
+	_pol_emperor_button.pressed.connect(_on_emperor_toggle)
+	act.add_child(_pol_emperor_button)
+	_pol_prepare_button = _make_styled_button("Hire Card", Vector2(270, 56), 17)
+	_pol_prepare_button.pressed.connect(_on_prepare)
+	act.add_child(_pol_prepare_button)
+	_pol_promote_button = _make_styled_button("Promotion", Vector2(270, 56), 17)
+	_pol_promote_button.pressed.connect(_on_politics_promote)
+	act.add_child(_pol_promote_button)
+
+	var run := HBoxContainer.new()
+	run.alignment = BoxContainer.ALIGNMENT_CENTER
+	run.add_theme_constant_override("separation", 10)
+	col.add_child(run)
+	_pol_play_button = _make_styled_button("Play Headline Bout", Vector2(330, 58), 19,
+		Color(0.55, 0.16, 0.10, 0.96), Color(0.96, 0.78, 0.36, 1.0))
+	_pol_play_button.pressed.connect(_on_play_headline)
+	run.add_child(_pol_play_button)
+	_pol_watch_button = _make_styled_button("Watch Headline Bout", Vector2(330, 58), 19)
+	_pol_watch_button.pressed.connect(_on_watch_headline)
+	run.add_child(_pol_watch_button)
+	_pol_close_button = _make_styled_button("Back to Ludus", Vector2(260, 58), 19)
+	_pol_close_button.pressed.connect(close_politics)
+	run.add_child(_pol_close_button)
+
+	_pol_log_label = _make_label("", 15, Color(0.95, 0.88, 0.68))
+	_pol_log_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(_pol_log_label)
+	return overlay
+
+
+func _ensure_politics_overlay() -> void:
+	if _politics_overlay == null:
+		_politics_overlay = _build_politics_overlay()
+		add_child(_politics_overlay)
+		_politics_overlay.visible = false
+
+
+func open_politics(career: CareerState) -> void:
+	if career == null or not career.is_political_role():
+		return
+	_ensure_politics_overlay()
+	_politics_career = career
+	if career.last_card_tiers.is_empty():
+		career.last_card_tiers = PoliticsDecree.DEFAULT_CARD.duplicate()
+	_refresh_politics()
+	_politics_overlay.visible = true
+
+
+func close_politics() -> void:
+	if _politics_overlay != null:
+		_politics_overlay.visible = false
+
+
+func is_politics_visible() -> bool:
+	return _politics_overlay != null and _politics_overlay.visible
+
+
+func get_politics_button() -> Button:
+	return _politics_button
+
+
+func get_promote_button() -> Button:
+	return _promote_button
+
+
+func get_politics_card_button(index: int) -> Button:
+	_ensure_politics_overlay()
+	if index >= 0 and index < _pol_card_buttons.size():
+		return _pol_card_buttons[index]
+	return null
+
+
+func get_politics_control(id: String) -> Button:
+	_ensure_politics_overlay()
+	match id:
+		"missilia":
+			return _pol_missilia_button
+		"emperor":
+			return _pol_emperor_button
+		"prepare":
+			return _pol_prepare_button
+		"play":
+			return _pol_play_button
+		"watch":
+			return _pol_watch_button
+		"promote":
+			return _pol_promote_button
+		"close":
+			return _pol_close_button
+	return null
+
+
+func get_politics_texts() -> Dictionary:
+	_ensure_politics_overlay()
+	return {
+		"title": _pol_title.text,
+		"opinion": _pol_opinion_label.text,
+		"decree": _pol_decree_label.text,
+		"tiers": _pol_tiers_label.text,
+		"card": _pol_card_status.text,
+		"budget": _pol_budget_label.text,
+		"log": _pol_log_label.text,
+	}
+
+
+func politics_overlay_rect() -> Rect2:
+	_ensure_politics_overlay()
+	var card := _politics_overlay.get_child(1).get_child(0) as Control
+	return card.get_global_rect()
+
+
+func _refresh_politics() -> void:
+	var c := _politics_career
+	if c == null or _politics_overlay == null:
+		return
+	_pol_title.text = "CURIA - %s - %s" % [c.role_name().to_upper(), c.current_date_label()]
+	_pol_opinion_label.text = "Public Opinion %d / 100" % c.public_opinion
+	_pol_opinion_bar.value = c.public_opinion
+	_pol_decree_label.text = "AD 177 price decree (Marcus Aurelius, Senatus Consultum): at least half of any munus card must be cheap gregarii.\n%s" % c.decree_status_label()
+	var lines: Array[String] = []
+	for t in PoliticsDecree.TIER_COUNT:
+		lines.append("%s: %s, rental %dd" % [PoliticsDecree.tier_name(t), PoliticsDecree.tier_sestertii_text(t), PoliticsDecree.tier_price_denarii(t)])
+	_pol_tiers_label.text = "Price tiers (historical sestertii ceiling from Fik Meijer; denarii rental ASSUMED): " + "  |  ".join(lines)
+	for i in _pol_card_buttons.size():
+		if i < c.last_card_tiers.size():
+			var t := int(c.last_card_tiers[i])
+			_pol_card_buttons[i].text = "Pair %d%s: %s (%dd)" % [i / 2 + 1, "A" if i % 2 == 0 else "B", PoliticsDecree.tier_name(t), PoliticsDecree.tier_price_denarii(t)]
+			_pol_card_buttons[i].tooltip_text = PoliticsDecree.tier_tooltip(t)
+			_pol_card_buttons[i].visible = true
+		else:
+			_pol_card_buttons[i].visible = false
+	var v := PoliticsDecree.validate_munus_card(c.last_card_tiers)
+	var paid := "  |  Card hired" if c.munus_card_ready else ""
+	_pol_card_status.text = "%s  |  Gregarii %d / %d  |  Rental cost %d denarii  |  Treasury %d denarii%s" % [
+		str(v["reason"]), int(v["gregarii_count"]), int(v["total"]), int(v["cost_denarii"]), c.denarii, paid]
+	_pol_card_status.add_theme_color_override("font_color", Color(0.72, 0.95, 0.66) if bool(v["ok"]) else Color(0.98, 0.52, 0.42))
+	var budgets: Array[String] = []
+	for b in PoliticsDecree.MUNUS_BUDGETS:
+		budgets.append(PoliticsDecree.budget_text(b))
+	_pol_budget_label.text = "Munus budget categories: " + "  |  ".join(budgets)
+	_pol_missilia_button.text = "Missilia thrown\nfor this bout" if c.missilia_pending else "Throw Missilia\n(%dd, opinion +%d)" % [CareerState.MISSILIA_COST, CareerState.MISSILIA_OPINION]
+	_pol_missilia_button.disabled = not c.can_throw_missilia()
+	_pol_emperor_button.visible = c.role == CareerState.Role.EMPEROR
+	_pol_emperor_button.text = "Emperor in the sand: YES" if c.emperor_steps_in else "Emperor: Step Into the Sand"
+	var can_promote := c.can_promote_to_senator() or c.can_promote_to_emperor()
+	_pol_promote_button.visible = c.role == CareerState.Role.EDITOR or c.role == CareerState.Role.SENATOR
+	_pol_promote_button.disabled = not can_promote
+	_pol_promote_button.text = ("Become Senator" if c.role == CareerState.Role.EDITOR else "Become Emperor") + ("" if can_promote else " (Locked)")
+	_pol_promote_button.tooltip_text = c.promotion_hint()
+	_pol_prepare_button.disabled = not bool(v["ok"]) or c.munus_card_ready
+	_pol_prepare_button.text = "Card Hired" if c.munus_card_ready else "Hire Card (%dd)" % int(v["cost_denarii"])
+	var ready := c.munus_card_ready and c.can_enter_arena()
+	_pol_play_button.disabled = not ready
+	_pol_watch_button.disabled = not ready
+	_pol_log_label.text = c.last_log
+
+
+func _on_card_slot(index: int) -> void:
+	if _politics_career == null:
+		return
+	_politics_career.cycle_card_slot(index)
+	_refresh_politics()
+	politics_changed.emit()
+
+
+func _on_missilia() -> void:
+	if _politics_career == null:
+		return
+	_politics_career.throw_missilia()
+	_refresh_politics()
+	_refresh_status_bar(_politics_career)
+	politics_changed.emit()
+
+
+func _on_emperor_toggle() -> void:
+	if _politics_career == null:
+		return
+	_politics_career.set_emperor_steps_in(not _politics_career.emperor_steps_in)
+	_refresh_politics()
+	politics_changed.emit()
+
+
+func _on_prepare() -> void:
+	if _politics_career == null:
+		return
+	_politics_career.prepare_munus()
+	_refresh_politics()
+	_refresh_status_bar(_politics_career)
+	politics_changed.emit()
+
+
+func _on_politics_promote() -> void:
+	var c := _politics_career
+	if c == null:
+		return
+	if c.role == CareerState.Role.EDITOR:
+		c.promote_to_senator()
+	elif c.role == CareerState.Role.SENATOR:
+		c.promote_to_emperor()
+	_refresh_politics()
+	refresh(c)
+	politics_changed.emit()
+
+
+func _on_play_headline() -> void:
+	if _politics_career == null or not _politics_career.can_enter_arena():
+		return
+	close_politics()
+	politics_play_requested.emit()
+
+
+func _on_watch_headline() -> void:
+	if _politics_career == null:
+		return
+	_politics_career.watch_headline_bout()
+	_refresh_politics()
+	_refresh_status_bar(_politics_career)
+	politics_changed.emit()
+
+
+func _on_ludus_promote() -> void:
+	var c := _politics_career if _politics_career != null else _cena_career
+	if c == null:
+		return
+	if c.role == CareerState.Role.LANISTA:
+		c.promote_to_editor()
+	elif c.role == CareerState.Role.EDITOR:
+		c.promote_to_senator()
+	elif c.role == CareerState.Role.SENATOR:
+		c.promote_to_emperor()
+	refresh(c)
+	politics_changed.emit()
+
+
+func _refresh_politics_buttons(career: CareerState) -> void:
+	if _politics_button == null:
+		return
+	_politics_button.visible = career.is_political_role()
+	var show_promote := false
+	var label := "Promote"
+	if career.role == CareerState.Role.LANISTA and career.lanista_milestone_reached:
+		show_promote = true
+		label = "Become Editor" if career.can_promote_to_editor() else "Editor (Locked)"
+		_promote_button.disabled = not career.can_promote_to_editor()
+	elif career.role == CareerState.Role.EDITOR:
+		show_promote = true
+		label = "Become Senator" if career.can_promote_to_senator() else "Senator (Locked)"
+		_promote_button.disabled = not career.can_promote_to_senator()
+	elif career.role == CareerState.Role.SENATOR:
+		show_promote = true
+		label = "Become Emperor" if career.can_promote_to_emperor() else "Emperor (Locked)"
+		_promote_button.disabled = not career.can_promote_to_emperor()
+	_promote_button.visible = show_promote
+	_promote_button.text = label
+	_promote_button.tooltip_text = career.promotion_hint()
+	if is_politics_visible():
+		_refresh_politics()

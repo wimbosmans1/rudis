@@ -109,6 +109,7 @@ func _ready() -> void:
 	menu.arena_chosen.connect(_on_arena_chosen)
 	menu.ludus_amphitheatres_requested.connect(_on_ludus_amphitheatres_requested)
 	menu.cena_choice_requested.connect(_on_cena_choice)
+	menu.politics_changed.connect(_on_politics_changed)
 
 	# Sprint 3: ritual beat and faction HUD.
 	arena_ritual = ArenaRitual.new()
@@ -273,7 +274,7 @@ func _begin_bout_presentation(pk: int, ok: int, arena_id: String, _date: String,
 		faction_hud.show_matchup(FactionsRituals.matchup_banner(pk, ok),
 			"Scutarii %d%% / Parmularii %d%%" % [share_pct, 100 - share_pct])
 	if arena_ritual != null:
-		arena_ritual.start(FactionsRituals.ritual_steps("the editor", venue, player_name, pk, opp_rank, ok))
+		arena_ritual.start(FactionsRituals.ritual_steps(career.editor_poster_name() if in_career_mode else "the editor", venue, player_name, pk, opp_rank, ok))
 
 
 func _end_bout_presentation() -> void:
@@ -723,3 +724,14 @@ func _on_fighter_died(fighter: Fighter) -> void:
 		menu.show_result(player_won)
 		_show_free_play_gate(player_won, kind_fp)
 	round_finished.emit(player_won)
+
+
+## Sprint 5: persist politics changes (card, missilia, promotions, watched bouts) and refresh the Ludus.
+func _on_politics_changed() -> void:
+	if career.active:
+		career.save_to_disk()
+		career.autosave()
+	legacy.load_from_disk(career.legacy_path)
+	menu.set_legacy(legacy)
+	if menu.is_ludus_visible():
+		menu.show_ludus(career)

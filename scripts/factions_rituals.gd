@@ -278,10 +278,11 @@ static func cena_effect_text(choice: String) -> String:
 
 ## Edictum muneris poster text.
 static func edictum_text(venue: String, date_label: String, player_name: String, player_kind: int,
-		opponent_rank: String, opponent_kind: int, scutarii_share: float) -> String:
+		opponent_rank: String, opponent_kind: int, scutarii_share: float,
+		editor_name: String = "the sponsor of the munus") -> String:
 	return "EDICTUM MUNERIS\n" \
 		+ "Munus at %s - %s\n" % [venue, date_label] \
-		+ "Editor: the sponsor of the munus\n" \
+		+ "Editor: %s\n" % editor_name \
 		+ "Main pairing: %s (%s) vs. %s %s\n" % [player_name, Fighter.class_name_of(player_kind), opponent_rank, Fighter.class_name_of(opponent_kind)] \
 		+ faction_buzz(player_kind, opponent_kind) + "\n" \
 		+ crowd_lean_text(scutarii_share)
