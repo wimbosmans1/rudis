@@ -46,6 +46,15 @@ var last_verdict := ""
 var new_career_slot := 0
 var _pending_new_career := false
 
+## Sprint 3 (Job 31): pre-fight ritual beat and crowd faction HUD.
+var arena_ritual: ArenaRitual = null
+var faction_hud: CrowdFactionHud = null
+## Pairing and crowd of the bout in progress (captured at bout start).
+var bout_player_kind: int = Fighter.GladiatorClass.MURMILLO
+var bout_opponent_kind: int = Fighter.GladiatorClass.THRAEX
+var bout_scutarii_share := 0.5
+var _player_signature_seen := false
+
 
 func _ready() -> void:
 	# Tell every part who it works with.
@@ -99,6 +108,17 @@ func _ready() -> void:
 	menu.slots_back_to_ludus_pressed.connect(_on_slots_back_to_ludus)
 	menu.arena_chosen.connect(_on_arena_chosen)
 	menu.ludus_amphitheatres_requested.connect(_on_ludus_amphitheatres_requested)
+	menu.cena_choice_requested.connect(_on_cena_choice)
+
+	# Sprint 3: ritual beat and faction HUD.
+	arena_ritual = ArenaRitual.new()
+	add_child(arena_ritual)
+	faction_hud = CrowdFactionHud.new()
+	add_child(faction_hud)
+	for f in [player, opponent]:
+		f.got_hit.connect(_on_faction_got_hit.bind(f))
+		f.net_landed.connect(_on_faction_net.bind(f))
+		f.died.connect(_on_faction_died.bind(f))
 	_apply_chosen_types()
 
 	# Sprint 1: verdict scene and new-career slot choice.
@@ -135,6 +155,8 @@ func start_round() -> void:
 	round_active = true
 	_set_controls_enabled(true)
 	sfx.set_fight_active(true)
+	_begin_bout_presentation(menu.get_player_kind(), menu.get_opponent_kind(),
+		menu.get_selected_arena_id(), "Quick Duel", "You", "", HistoricalData.DEFAULT_ARENA_ID)
 
 
 ## Opens the Capua Ludus career screen (loads active save unless force_new).
@@ -217,7 +239,7 @@ func start_career_bout() -> void:
 	player.apply_class(career.player_kind)
 	opponent.apply_class(career.opponent_kind)
 	_reset_fighters()
-	player.apply_career_modifiers(career.player_modifiers())
+	player.apply_career_modifiers(career.player_bout_modifiers())
 	opponent.apply_career_modifiers(career.opponent_modifiers())
 	var ai_prof := career.opponent_ai_profile()
 	ai_controller.reaction_time = float(ai_prof["reaction_time"])
@@ -230,9 +252,85 @@ func start_career_bout() -> void:
 	round_active = true
 	_set_controls_enabled(true)
 	sfx.set_fight_active(true)
+	_begin_bout_presentation(career.player_kind, career.opponent_kind, career.current_arena_id,
+		career.current_date_label(), career.active_fighter_display_name(), career.opponent_rank, career.current_arena_id)
 
 
 ## Switches to the phone layout (buttons beside or below the arena).
+## Sprint 3: faction banner and the skippable pompa / prolusio / probatio beat.
+func _begin_bout_presentation(pk: int, ok: int, arena_id: String, _date: String, player_name: String,
+		opp_rank: String, _unused: String) -> void:
+	bout_player_kind = pk
+	bout_opponent_kind = ok
+	_player_signature_seen = false
+	if in_career_mode:
+		bout_scutarii_share = career.crowd_scutarii_share()
+	else:
+		bout_scutarii_share = FactionsRituals.crowd_scutarii_share(arena_id, 0, 1, 1)
+	var venue := str(HistoricalData.get_amphitheatre(arena_id).get("name", "the arena"))
+	if faction_hud != null:
+		var share_pct := int(round(bout_scutarii_share * 100.0))
+		faction_hud.show_matchup(FactionsRituals.matchup_banner(pk, ok),
+			"Scutarii %d%% / Parmularii %d%%" % [share_pct, 100 - share_pct])
+	if arena_ritual != null:
+		arena_ritual.start(FactionsRituals.ritual_steps("the editor", venue, player_name, pk, opp_rank, ok))
+
+
+func _end_bout_presentation() -> void:
+	if arena_ritual != null and arena_ritual.is_active():
+		arena_ritual.skip()
+	if faction_hud != null:
+		faction_hud.hide_hud()
+
+
+func _faction_shout(event: String, actor_is_player: bool) -> void:
+	if faction_hud == null or not faction_hud.shown:
+		return
+	var r := FactionsRituals.crowd_reaction(event, actor_is_player, bout_player_kind, bout_opponent_kind, bout_scutarii_share)
+	faction_hud.shout_crowd(str(r["text"]), str(r["tone"]))
+	# Existing crowd recordings carry the reaction: a cheer on hits, the roar on a knock-out.
+	if sfx != null and str(r["tone"]) == "cheer" and event == "signature":
+		sfx.play_crowd("heavy")
+	if arena != null and event == "signature":
+		arena.excite("heavy")
+
+
+func _on_faction_got_hit(result: String, victim: Fighter) -> void:
+	if not round_active:
+		return
+	var victim_is_player := victim == player
+	var attacker: Fighter = opponent if victim_is_player else player
+	if attacker != null and attacker.is_using_signature() and result != "blocked":
+		_faction_shout("signature", not victim_is_player)
+		return
+	# A block is credited to the defender who parried.
+	if result == "blocked":
+		_faction_shout("blocked", victim_is_player)
+	else:
+		_faction_shout("hit", not victim_is_player)
+
+
+func _on_faction_net(victim: Fighter) -> void:
+	if round_active:
+		_faction_shout("hit", victim != player)
+
+
+func _on_faction_died(victim: Fighter, _bound: Fighter) -> void:
+	if round_active:
+		_faction_shout("ko", victim != player)
+	if arena_ritual != null and arena_ritual.is_active():
+		arena_ritual.skip()
+
+
+func _on_cena_choice(choice: String) -> void:
+	if not in_career_mode:
+		return
+	career.choose_cena(choice)
+	career.save_to_disk()
+	career.autosave()
+	menu.refresh_ludus(career)
+
+
 func use_touch_layout() -> void:
 	get_window().content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
 	RenderingServer.set_default_clear_color(STRIP_COLOR)
@@ -544,11 +642,23 @@ func _violence_level() -> int:
 	return blood_fx.level
 
 
-func _play_verdict(kind: String, defeated: Fighter, winner: Fighter, note: String = "") -> void:
+func _play_verdict(kind: String, defeated: Fighter, winner: Fighter, note: String = "", player_is_victor: bool = true) -> void:
 	last_verdict = kind
-	verdict_scene.start(kind, defeated, winner, _violence_level(), note)
+	_end_bout_presentation()
+	verdict_scene.start(kind, defeated, winner, _violence_level(), note, player_is_victor)
 	await verdict_scene.finished
 	verdict_scene.stop()
+
+
+## Sprint 3: name the exit gate on the Quick Duel result screen.
+func _show_free_play_gate(player_won: bool, kind: String) -> void:
+	var outcome := "win" if player_won else kind
+	var gate := FactionsRituals.exit_gate(outcome)
+	if gate.is_empty():
+		return
+	var head := "Victory" if player_won else ("Defeat - MITTE" if kind == "mitte" else "Defeat - IUGULA")
+	menu.set_result_text_override(head + "
+" + str(gate["line"]))
 
 
 func _on_bout_timeout() -> void:
@@ -556,7 +666,8 @@ func _on_bout_timeout() -> void:
 	_set_controls_enabled(false)
 	sfx.set_fight_active(false)
 	var both_brave := _bravery_of(player) >= DRAW_BRAVERY_MIN and _bravery_of(opponent) >= DRAW_BRAVERY_MIN
-	await _play_verdict("stantes_missi" if both_brave else "draw", null, null)
+	_end_bout_presentation()
+	await _play_verdict("stantes_missi" if both_brave else "draw", null, null, "", true)
 	if in_career_mode:
 		var outcome := career.record_draw(both_brave)
 		career.autosave()
@@ -598,7 +709,7 @@ func _on_fighter_died(fighter: Fighter) -> void:
 		var note := ""
 		if str(outcome.get("outcome", "")) == "missus_periit":
 			note = "Spared in the arena, but he later died of his wounds in the infirmary"
-		await _play_verdict(kind, loser, winner, note)
+		await _play_verdict(kind, loser, winner, note, player_won)
 		legacy.load_from_disk(career.legacy_path)
 		menu.set_legacy(legacy)
 		menu.set_has_saved_career(CareerState.has_saved_career())
@@ -607,7 +718,8 @@ func _on_fighter_died(fighter: Fighter) -> void:
 		# Free Play: the verdict follows the same bravery rule (no fame), shown only.
 		var chance := clampf(0.30 + 0.45 * bravery + 0.20 * 0.0, 0.15, 0.90)
 		var kind_fp := "mitte" if randf() < chance else "iugula"
-		await _play_verdict(kind_fp, loser, winner)
+		await _play_verdict(kind_fp, loser, winner, "", player_won)
 		winner.victory_pose = true
 		menu.show_result(player_won)
+		_show_free_play_gate(player_won, kind_fp)
 	round_finished.emit(player_won)

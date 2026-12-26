@@ -39,6 +39,8 @@ signal new_career_shown
 ## Sprint 4: Amphitheatres Atlas & Free Play arena selector.
 signal arena_chosen(arena_id: String)
 signal ludus_amphitheatres_requested
+## Sprint 3 (Job 31): cena libera choice ("" = skip).
+signal cena_choice_requested(choice: String)
 
 enum Page { MAIN, FREE_PLAY, NEW_CAREER, LOAD_SLOTS, SAVE_SLOTS, OPTIONS, AMPHITHEATRES, PICK_SLOTS, ABOUT }
 
@@ -125,6 +127,7 @@ func _ready() -> void:
 	_ludus_screen.retire_free_pressed.connect(func() -> void: career_retire_free_pressed.emit())
 	_ludus_screen.save_career_pressed.connect(_on_save_career_pressed)
 	_ludus_screen.amphitheatres_pressed.connect(func() -> void: ludus_amphitheatres_requested.emit())
+	_ludus_screen.cena_choice_requested.connect(func(c: String) -> void: cena_choice_requested.emit(c))
 	_free_play_screen = _build_free_play_screen()
 	_new_career_screen = _build_new_career_screen()
 	_slots_screen = SaveSlotsScreen.new()

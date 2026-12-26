@@ -33,6 +33,8 @@ var caption := ""
 var sub_caption := ""
 var _umpire_x := 0.0
 var _cloth_phase := 0.0
+## Sprint 3 (Job 31): player won the bout (the verdict is then about the opponent).
+var player_won := true
 
 ## Job 42: approved 64x64 flat-palette pixel-art verdict assets (nearest-neighbour).
 const EDITOR_MITTE_TEX := "res://assets/art/verdict/editor_mitte.png"
@@ -97,8 +99,9 @@ func umpire_draw_rect(x: float) -> Rect2:
 
 
 ## verdict_kind: mitte / iugula / stantes_missi / draw.
-func start(verdict_kind: String, defeated: Fighter, winner: Fighter, level: int, note: String = "") -> void:
+func start(verdict_kind: String, defeated: Fighter, winner: Fighter, level: int, note: String = "", player_is_victor: bool = true) -> void:
 	verdict = verdict_kind
+	player_won = player_is_victor
 	loser = defeated
 	victor = winner
 	violence_level = level
@@ -213,10 +216,55 @@ func _draw() -> void:
 		if not sub.is_empty():
 			draw_string(font, Vector2(240, 276), sub, HORIZONTAL_ALIGNMENT_CENTER, 800, 24, Color(0.98, 0.94, 0.84))
 		draw_string(font, Vector2(340, 690), "Tap to continue", HORIZONTAL_ALIGNMENT_CENTER, 600, 20, Color(1, 1, 1, 0.7))
+		_draw_exit_gate()
 	elif loser != null and verdict != "stantes_missi" and verdict != "draw":
 		draw_string(font, Vector2(240, 150), "AD DIGITUM - the fallen fighter appeals for mercy", HORIZONTAL_ALIGNMENT_CENTER, 800, 26, Color(0.98, 0.92, 0.75))
 	if time >= T_UMPIRE and not verdict_revealed:
 		draw_string(font, Vector2(240, 186), "The summa rudis steps in", HORIZONTAL_ALIGNMENT_CENTER, 800, 24, Color(0.95, 0.9, 0.8))
+
+
+## Sprint 3: the exit gate of the player's fighter, named and drawn as a small
+## pixel-crisp stone arch in the lower-left corner of the sand.
+func player_exit_gate() -> Dictionary:
+	if verdict == "iugula" and not player_won:
+		return FactionsRituals.exit_gate("iugula")
+	if verdict == "stantes_missi" or verdict == "draw":
+		return FactionsRituals.exit_gate("stantes_missi")
+	if verdict == "mitte" and not player_won:
+		return FactionsRituals.exit_gate("mitte")
+	return FactionsRituals.exit_gate("win")
+
+
+func gate_line() -> String:
+	var g := player_exit_gate()
+	return str(g.get("line", ""))
+
+
+func _draw_exit_gate() -> void:
+	var g := player_exit_gate()
+	if g.is_empty():
+		return
+	var font := ThemeDB.fallback_font
+	var life := str(g["id"]) == "sanavivaria"
+	var stone := Color(0.62, 0.56, 0.46) if life else Color(0.30, 0.27, 0.28)
+	var dark := Color(0.95, 0.86, 0.55) if life else Color(0.08, 0.06, 0.07)
+	var x := 64.0
+	var base := 676.0
+	# pillars and lintel
+	draw_rect(Rect2(x, base - 70, 14, 70), stone)
+	draw_rect(Rect2(x + 58, base - 70, 14, 70), stone)
+	draw_rect(Rect2(x - 4, base - 84, 80, 14), stone)
+	# arch opening
+	draw_rect(Rect2(x + 14, base - 56, 44, 56), dark)
+	draw_circle(Vector2(x + 36, base - 56), 22, dark)
+	draw_rect(Rect2(x - 4, base - 98, 80, 12), Color(0.08, 0.04, 0.03, 0.8))
+	draw_rect(Rect2(x - 44, base - 118, 160, 18), Color(0.06, 0.03, 0.02, 0.7))
+	draw_string(font, Vector2(x - 44, base - 104), str(g["name"]).to_upper(), HORIZONTAL_ALIGNMENT_CENTER, 160, 14,
+		Color(0.98, 0.86, 0.46) if life else Color(0.85, 0.62, 0.58))
+	var line := str(g["line"])
+	draw_rect(Rect2(150, 640, 700, 30), Color(0.06, 0.03, 0.02, 0.7))
+	draw_string(font, Vector2(150, 662), line, HORIZONTAL_ALIGNMENT_LEFT, 700, 18,
+		Color(0.80, 0.95, 0.72) if life else Color(0.95, 0.55, 0.48))
 
 
 func _subtitle() -> String:

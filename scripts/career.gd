@@ -234,6 +234,14 @@ var timeline_index: int = 1
 ## Optional deterministic hook for tests (if >= 0.0, used instead of RNG for missio roll).
 var forced_missio_roll := -1.0
 
+## Sprint 3 (Job 31): career reputation with the crowd factions.
+var scutarii_rep := 0
+var parmularii_rep := 0
+## Sprint 3: cena libera choice for the upcoming bout only ("", "calm", "light", "crowd").
+var cena_choice := ""
+## Sprint 3: summary of the faction outcome of the last bout (for the result screen).
+var last_faction_note := ""
+
 var _rng := RandomNumberGenerator.new()
 
 
@@ -430,6 +438,10 @@ func start_role(new_role: int, kind: int, rng_seed: int = 0) -> void:
 	selected_fighter_index = 0
 	lanista_wins = 0
 	lanista_milestone_reached = false
+	scutarii_rep = 0
+	parmularii_rep = 0
+	cena_choice = ""
+	last_faction_note = ""
 
 	match role:
 		Role.SLAVE:
@@ -1253,7 +1265,71 @@ func missio_survival_chance(bravery: float = -1.0) -> float:
 		base += 0.45 * clampf(bravery, 0.0, 1.0)
 	else:
 		base += 0.20  # ASSUMED: average bravery when the bout was not measured.
+	# Sprint 3: crowd faction sentiment (ASSUMED scale, see FactionsRituals).
+	base += faction_missio_sentiment()
 	return clampf(base, 0.15, 0.90)
+
+
+## Sprint 3: scutarii share of the partisan crowd for the upcoming bout.
+func crowd_scutarii_share() -> float:
+	return FactionsRituals.crowd_scutarii_share(current_arena_id, year, quarter, bout_number)
+
+
+## Sprint 3: modest missio edge / penalty from faction lean, reputation and cena.
+func faction_missio_sentiment() -> float:
+	return FactionsRituals.missio_sentiment(player_kind, opponent_kind, crowd_scutarii_share(),
+		scutarii_rep, parmularii_rep, cena_choice)
+
+
+## Sprint 3: choose the cena libera for the upcoming bout ("" clears it).
+func choose_cena(choice: String) -> bool:
+	if choice != "" and not choice in FactionsRituals.CENA_CHOICES:
+		return false
+	cena_choice = choice
+	return true
+
+
+## Sprint 3: player modifiers including the bout-scoped "eat light" edge.
+func player_bout_modifiers() -> Dictionary:
+	var mods := player_modifiers()
+	if cena_choice == "light":
+		mods["endurance_delta"] = float(mods.get("endurance_delta", 0.0)) + FactionsRituals.CENA_LIGHT_ENDURANCE
+	return mods
+
+
+func faction_rep_of_player() -> int:
+	var pf := FactionsRituals.faction_of(player_kind)
+	if pf == FactionsRituals.SCUTARII:
+		return scutarii_rep
+	if pf == FactionsRituals.PARMULARII:
+		return parmularii_rep
+	return 0
+
+
+## Sprint 3: apply faction reputation / fame after a bout, then clear the
+## bout-scoped cena libera choice.
+func apply_bout_factions(outcome: String, bravery: float = -1.0) -> void:
+	var ch := FactionsRituals.bout_reputation_change(player_kind, opponent_kind, outcome, bravery, cena_choice)
+	var pf := str(ch["faction"])
+	var rep := int(ch["rep"])
+	if pf == FactionsRituals.SCUTARII:
+		scutarii_rep = maxi(0, scutarii_rep + rep)
+	elif pf == FactionsRituals.PARMULARII:
+		parmularii_rep = maxi(0, parmularii_rep + rep)
+	var fame_gain := int(ch["fame"])
+	if fame_gain != 0 and status != "dead":
+		fame += fame_gain
+	var parts: Array[String] = []
+	if bool(ch["rival"]) and outcome == "win":
+		parts.append("Beat a rival faction's fighter: +%d %s reputation, +%d Fame" % [rep, FactionsRituals.faction_name(pf), FactionsRituals.FAME_WIN_RIVAL])
+	elif rep != 0 and pf != FactionsRituals.UNALIGNED:
+		parts.append("%s reputation %+d" % [FactionsRituals.faction_name(pf), rep])
+	if cena_choice != "":
+		parts.append("Cena libera (%s)" % FactionsRituals.cena_label(cena_choice))
+	parts.append("Scutarii rep %d | Parmularii rep %d" % [scutarii_rep, parmularii_rep])
+	last_faction_note = "   |   ".join(parts)
+	cena_choice = ""
+
 
 
 ## Bravery of the player (the loser) from last_bout_stats, or -1 if unknown.
@@ -1281,6 +1357,24 @@ func missus_periit_chance(loser_hp_at_defeat: float) -> float:
 
 
 func record_bout_result(player_won: bool, remaining_health: float) -> Dictionary:
+	var pk := player_kind
+	var ok_ := opponent_kind
+	var brav := last_loser_bravery() if not player_won else -1.0
+	var res := _record_bout_result_core(player_won, remaining_health)
+	var oc := str(res.get("outcome", ""))
+	var fo := "win" if player_won else ("missio" if oc == "missio" or oc == "missus_periit" else "iugula")
+	# Use the pairing of the bout just fought (the next bout is already scheduled).
+	var nk := player_kind
+	var no := opponent_kind
+	player_kind = pk
+	opponent_kind = ok_
+	apply_bout_factions(fo, brav)
+	player_kind = nk
+	opponent_kind = no
+	return res
+
+
+func _record_bout_result_core(player_won: bool, remaining_health: float) -> Dictionary:
 	var spec := current_bout_spec()
 	var wear := _rng.randf_range(BOUT_WEAR_MIN, BOUT_WEAR_MAX)
 	gear_condition = maxf(0.0, gear_condition - wear)
@@ -1603,6 +1697,20 @@ const DRAW_FAME := 3  ## ASSUMED
 
 
 func record_draw(ovation: bool) -> Dictionary:
+	var pk := player_kind
+	var ok_ := opponent_kind
+	var res := _record_draw_core(ovation)
+	var nk := player_kind
+	var no := opponent_kind
+	player_kind = pk
+	opponent_kind = ok_
+	apply_bout_factions("draw", 0.6 if ovation else 0.0)
+	player_kind = nk
+	opponent_kind = no
+	return res
+
+
+func _record_draw_core(ovation: bool) -> Dictionary:
 	var opp_name := "%s %s" % [opponent_rank, Fighter.class_name_of(opponent_kind)]
 	var wear := _rng.randf_range(BOUT_WEAR_MIN, BOUT_WEAR_MAX)
 	gear_condition = maxf(0.0, gear_condition - wear)
@@ -1672,6 +1780,10 @@ func save_to_disk(path: String = SAVE_PATH) -> bool:
 	cfg.set_value("career", "quarter", quarter)
 	cfg.set_value("career", "level", level)
 	cfg.set_value("career", "xp", xp)
+	# Sprint 3: crowd faction reputation and the bout-scoped cena libera choice.
+	cfg.set_value("career", "scutarii_rep", scutarii_rep)
+	cfg.set_value("career", "parmularii_rep", parmularii_rep)
+	cfg.set_value("career", "cena_choice", cena_choice)
 	cfg.set_value("career", "active_contract", active_contract)
 	cfg.set_value("career", "contract_offers", contract_offers)
 	return cfg.save(path) == OK
@@ -1757,6 +1869,11 @@ func load_from_disk(path: String = SAVE_PATH) -> bool:
 	if year == 0:
 		year = 1
 	quarter = clampi(int(cfg.get_value("career", "quarter", 1)), 1, 4)
+	# Sprint 3: older saves without faction fields load with neutral defaults.
+	scutarii_rep = maxi(0, int(cfg.get_value("career", "scutarii_rep", 0)))
+	parmularii_rep = maxi(0, int(cfg.get_value("career", "parmularii_rep", 0)))
+	var cena_loaded := str(cfg.get_value("career", "cena_choice", ""))
+	cena_choice = cena_loaded if cena_loaded in FactionsRituals.CENA_CHOICES else ""
 	level = maxi(1, int(cfg.get_value("career", "level", 1)))
 	xp = maxi(0, int(cfg.get_value("career", "xp", 0)))
 	var raw_ac = cfg.get_value("career", "active_contract", {})

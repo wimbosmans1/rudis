@@ -72,6 +72,16 @@ var _res_retire_button: Button
 var _res_secondary_button: Button
 var _last_outcome := "win"
 
+# Sprint 3 (Job 31): edictum poster card, cena libera choice and exit gate line.
+var _edictum_panel: PanelContainer
+var _edictum_label: Label
+var _cena_button: Button
+var _cena_overlay: Control
+var _cena_status_label: Label
+var _cena_buttons: Dictionary = {}
+var _cena_career: CareerState = null
+var _res_gate_label: Label
+
 
 func _init() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -116,6 +126,9 @@ func _ready() -> void:
 	content_stack.add_child(_result_view)
 	_ludus_view.visible = false
 	_result_view.visible = false
+	_cena_overlay = _build_cena_overlay()
+	add_child(_cena_overlay)
+	_cena_overlay.visible = false
 	# Built on first open, so screens that never open it keep their node tree.
 
 
@@ -404,10 +417,111 @@ func show_career_result(career: CareerState, outcome: Dictionary) -> void:
 			_res_primary_button.text = "Keep Managing Ludus"
 			_res_secondary_button.text = "Title"
 			_res_secondary_button.visible = true
+	_refresh_gate_label(career, _last_outcome)
 	_res_primary_button.grab_focus()
 
 
+## Sprint 3: edictum poster text and cena libera button state.
+func _refresh_sprint3(career: CareerState) -> void:
+	if _edictum_label == null:
+		return
+	var arena_name := str(career.current_arena_data().get("name", "the arena"))
+	_edictum_label.text = FactionsRituals.edictum_text(arena_name, career.current_date_label(),
+		career.active_fighter_display_name(), career.player_kind, career.opponent_rank,
+		career.opponent_kind, career.crowd_scutarii_share())
+	if _cena_button != null:
+		_cena_button.text = "CENA LIBERA: %s" % FactionsRituals.cena_label(career.cena_choice).to_upper() 			if career.cena_choice != "" else "CENA LIBERA (eve banquet)"
+		_cena_button.disabled = not career.can_enter_arena()
+
+
+func _refresh_gate_label(career: CareerState, outcome: String) -> void:
+	if _res_gate_label == null:
+		return
+	var gate := FactionsRituals.exit_gate(outcome)
+	if gate.is_empty():
+		_res_gate_label.visible = false
+		return
+	_res_gate_label.visible = true
+	var txt := str(gate["line"])
+	if not career.last_faction_note.is_empty() and outcome in ["win", "missio", "draw", "freed", "free_champion", "lanista_milestone", "dead", "fighter_dead", "missus_periit", "bankrupt"]:
+		txt += "
+" + career.last_faction_note
+	_res_gate_label.text = txt
+	_res_gate_label.add_theme_color_override("font_color",
+		Color(0.92, 0.50, 0.42) if str(gate["id"]) == "libitinensis" else Color(0.70, 0.92, 0.62))
+
+
+func _build_cena_overlay() -> Control:
+	var overlay := Control.new()
+	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	var dim := ColorRect.new()
+	dim.color = Color(0.02, 0.01, 0.01, 0.72)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay.add_child(dim)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay.add_child(center)
+	var card := _make_card(18)
+	card.custom_minimum_size = Vector2(760, 380)
+	center.add_child(card)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 10)
+	card.add_child(col)
+	col.add_child(_make_label("CENA LIBERA - the eve-of-bout banquet", 28, Color(0.96, 0.82, 0.42)))
+	col.add_child(_make_label("The sponsor's free meal on the evening before the munus, watched by some of the crowd.", 16, Color(0.92, 0.88, 0.78)))
+	_cena_status_label = _make_label("", 16, Color(0.95, 0.88, 0.68))
+	col.add_child(_cena_status_label)
+	for choice in FactionsRituals.CENA_CHOICES:
+		var b := _make_styled_button("%s  -  %s" % [FactionsRituals.cena_label(choice), FactionsRituals.cena_effect_text(choice)], Vector2(640, 54), 18)
+		b.pressed.connect(func() -> void:
+			close_cena()
+			cena_choice_requested.emit(choice))
+		_cena_buttons[choice] = b
+		col.add_child(b)
+	var skip := _make_styled_button("Skip the cena libera (no effect)", Vector2(640, 50), 17)
+	skip.pressed.connect(func() -> void:
+		close_cena()
+		cena_choice_requested.emit(""))
+	_cena_buttons["skip"] = skip
+	col.add_child(skip)
+	return overlay
+
+
+func open_cena() -> void:
+	if _cena_overlay == null:
+		return
+	if _cena_career != null:
+		_cena_status_label.text = "Current choice: %s" % FactionsRituals.cena_label(_cena_career.cena_choice)
+	_cena_overlay.visible = true
+
+
+func close_cena() -> void:
+	if _cena_overlay != null:
+		_cena_overlay.visible = false
+
+
+func is_cena_visible() -> bool:
+	return _cena_overlay != null and _cena_overlay.visible
+
+
+func get_cena_button() -> Button:
+	return _cena_button
+
+
+func get_cena_choice_button(choice: String) -> Button:
+	return _cena_buttons.get(choice if choice != "" else "skip", null)
+
+
+func get_edictum_text() -> String:
+	return _edictum_label.text if _edictum_label != null else ""
+
+
+func get_result_gate_text() -> String:
+	return _res_gate_label.text if _res_gate_label != null and _res_gate_label.visible else ""
+
+
 func hide_screen() -> void:
+	close_cena()
 	close_gear()
 	visible = false
 	_ludus_view.visible = false
@@ -534,6 +648,8 @@ func _refresh_status_bar(career: CareerState) -> void:
 
 
 func refresh(career: CareerState) -> void:
+	_cena_career = career
+	_refresh_sprint3(career)
 	_gear_career = career
 	if is_gear_visible():
 		_refresh_gear()
@@ -908,6 +1024,24 @@ func _build_ludus_view() -> Control:
 	_bout_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	bout_box.add_child(_bout_label)
 
+	# Sprint 3: edictum muneris - red-ochre painted wall notice for the upcoming munus.
+	_edictum_panel = PanelContainer.new()
+	var edict_style := StyleBoxFlat.new()
+	edict_style.bg_color = Color(0.80, 0.70, 0.52, 0.96)
+	edict_style.border_color = Color(0.55, 0.20, 0.10, 1.0)
+	edict_style.set_border_width_all(3)
+	edict_style.content_margin_left = 10
+	edict_style.content_margin_right = 10
+	edict_style.content_margin_top = 6
+	edict_style.content_margin_bottom = 6
+	_edictum_panel.add_theme_stylebox_override("panel", edict_style)
+	bout_box.add_child(_edictum_panel)
+	_edictum_label = Label.new()
+	_edictum_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_edictum_label.add_theme_font_size_override("font_size", 13)
+	_edictum_label.add_theme_color_override("font_color", Color(0.52, 0.12, 0.07))
+	_edictum_panel.add_child(_edictum_label)
+
 	var log_panel := _make_card(10)
 	log_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	left_col.add_child(log_panel)
@@ -946,6 +1080,12 @@ func _build_ludus_view() -> Control:
 	_enter_arena_button.pressed.connect(func() -> void: enter_arena_pressed.emit())
 	right_col.add_child(_enter_arena_button)
 
+	# Sprint 3: optional cena libera (never blocks ENTER ARENA).
+	_cena_button = _make_styled_button("CENA LIBERA (eve banquet)", Vector2(360, 44), 17)
+	_cena_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_cena_button.pressed.connect(open_cena)
+	right_col.add_child(_cena_button)
+
 	return root_col
 
 
@@ -968,6 +1108,11 @@ func _build_result_view() -> Control:
 	_res_body_label = _make_label("", 20, Color.WHITE)
 	_res_body_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(_res_body_label)
+
+	# Sprint 3: exit gate (Porta Sanavivaria / Porta Libitinensis).
+	_res_gate_label = _make_label("", 18, Color(0.70, 0.92, 0.62))
+	_res_gate_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(_res_gate_label)
 
 	var btn_row := HBoxContainer.new()
 	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -1055,6 +1200,9 @@ func _make_styled_button(
 # ---------------------------------------------------------------------------
 # Sprint 2B (Job 37): Equipment screen (5 slots, buy / equip single pieces)
 # ---------------------------------------------------------------------------
+## Sprint 3 (Job 31): cena libera choice for the upcoming bout ("" = skip).
+signal cena_choice_requested(choice: String)
+
 signal gear_buy_requested(item_id: String)
 signal gear_equip_requested(item_id: String)
 
