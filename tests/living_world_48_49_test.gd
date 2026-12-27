@@ -367,8 +367,7 @@ func _test_40_quarter_steady_state_and_100_mean_benchmark() -> void:
 		"Q0 realistic fighter count ~1200-1600 (got %d fighters)" % int(q0["fighters"]))
 	_check(int(q0["politicians"]) >= 85 and int(q0["politicians"]) <= 120,
 		"Q0 realistic politician count ~85-115 (got %d politicians)" % int(q0["politicians"]))
-	_check(q0_slave_pct >= 74.0 and q0_slave_pct <= 86.0,
-		"Q0 slave ratio matches 1st-c. AD Meijer (~78-82%%, got %.1f%%)" % q0_slave_pct)
+	_check_status_split(c, 0, q0)
 	_check(float(q0["mean_skill"]) >= 96.0 and float(q0["mean_skill"]) <= 104.0,
 		"Q0 mean skill centered on 100 (got %.1f)" % float(q0["mean_skill"]))
 	_check(float(q0["mean_strength"]) >= 96.0 and float(q0["mean_strength"]) <= 104.0,
@@ -425,7 +424,11 @@ func _test_40_quarter_steady_state_and_100_mean_benchmark() -> void:
 	var cum_pol_in := 0
 	var cum_upgrades := 0
 	var cum_circ := 0
+	var cum_manumissions := 0
+	var fighter_quarters := 0
 	var neg_treasuries := 0
+	var neg_any_quarter := 0
+	var prev_fighters := int(q0["fighters"])
 
 	var min_q_ms := 999999.0
 	var max_q_ms := 0.0
@@ -441,6 +444,9 @@ func _test_40_quarter_steady_state_and_100_mean_benchmark() -> void:
 			max_q_ms = q_ms
 
 		var e := c.last_quarter_economy()
+		fighter_quarters += prev_fighters
+		prev_fighters = int(e.get("total_fighters", prev_fighters))
+		cum_manumissions += int(e.get("manumissions", 0))
 		cum_munera += int(e.get("munera_held", 0))
 		cum_bouts += int(e.get("bouts_fought", 0))
 		cum_arena_deaths += int(e.get("arena_deaths", 0))
@@ -458,6 +464,7 @@ func _test_40_quarter_steady_state_and_100_mean_benchmark() -> void:
 		cum_upgrades += int(e.get("facility_upgrades", 0))
 		cum_circ += int(e.get("total_denarii_circulated", 0))
 
+		neg_any_quarter += _negative_treasuries(c.world_amphitheatres())
 		if q in [10, 20, 30, 40]:
 			var sn := RomanUniverse.world_population_totals(c.world_state)
 			var sp := 100.0 * float(int(sn["slaves"])) / float(maxi(1, int(sn["fighters"])))
@@ -465,6 +472,25 @@ func _test_40_quarter_steady_state_and_100_mean_benchmark() -> void:
 				q, int(sn["venues"]), int(sn["politicians"]), int(sn["ludi"]), int(sn["slaves"]), int(sn["free_gladiators"]),
 				int(sn["fighters"]), sp, int(sn["total_denarii_held"]), int(e.get("total_denarii_circulated", 0)),
 				float(sn["mean_skill"]), float(sn["mean_strength"]), float(sn["mean_endurance"]), float(sn["mean_bravery"]), float(sn["max_skill"])])
+			if q in [20, 40]:
+				_check_status_split(c, q, sn)
+				var populated_q := 0
+				for aid in c.world_amphitheatres():
+					var vq: Dictionary = c.world_amphitheatre(aid)
+					var alive_q := 0
+					for lq in vq.get("ludi", []):
+						for fq in lq.get("fighters", []):
+							if bool(fq.get("alive", true)):
+								alive_q += 1
+					if alive_q > 0 and not (vq.get("politicians", []) as Array).is_empty():
+						populated_q += 1
+				_check(populated_q == 45, "Q%d all 45 amphitheatres remain populated (%d/45)" % [q, populated_q])
+				var ratio_q := float(int(sn["fighters"])) / float(maxi(1, int(q0["fighters"])))
+				_check(ratio_q >= 0.92 and ratio_q <= 1.08,
+					"Q%d active fighters within +/-8%% of Q0 (%d vs %d, %.3fx)" % [q, int(sn["fighters"]), int(q0["fighters"]), ratio_q])
+				for stat in ["mean_skill", "mean_strength", "mean_endurance", "mean_bravery"]:
+					_check(float(sn[stat]) >= 98.0 and float(sn[stat]) <= 104.0,
+						"Q%d %s centered around 100 (got %.1f)" % [q, stat, float(sn[stat])])
 
 	var total_40_ms := float(Time.get_ticks_usec() - total_40_start) / 1000.0
 	var avg_q_ms := total_40_ms / 40.0
@@ -473,6 +499,22 @@ func _test_40_quarter_steady_state_and_100_mean_benchmark() -> void:
 		cum_munera, cum_bouts, cum_arena_deaths, cum_f_nat_deaths, cum_f_retire,
 		cum_l_nat_deaths, cum_l_folds, cum_p_nat_deaths, cum_p_retire,
 		cum_slave_in, cum_free_in, cum_lan_in, cum_lan_startups, cum_pol_in, cum_upgrades, cum_circ])
+
+	var death_per_bout := 100.0 * float(cum_arena_deaths) / float(maxi(1, cum_bouts))
+	var death_per_appearance := 100.0 * float(cum_arena_deaths) / float(maxi(1, cum_bouts * 2))
+	var bouts_per_fighter_year := 8.0 * float(cum_bouts) / float(maxi(1, fighter_quarters))
+	print("BENCH_40Q_RATES: death/bout=%.2f%% death/fighter appearance=%.2f%% bouts/fighter/year=%.2f manumissions=%d" % [
+		death_per_bout, death_per_appearance, bouts_per_fighter_year, cum_manumissions])
+	_check(death_per_bout >= 18.0 and death_per_bout <= 25.0,
+		"arena deaths per bout within 18-25%% (got %.2f%%)" % death_per_bout)
+	_check(death_per_appearance >= 9.0 and death_per_appearance <= 12.5,
+		"arena deaths per fighter appearance within 9-12.5%% (got %.2f%%)" % death_per_appearance)
+	_check(bouts_per_fighter_year >= 1.6 and bouts_per_fighter_year <= 2.8,
+		"average bouts per fighter per year within 1.6-2.8 (got %.2f)" % bouts_per_fighter_year)
+	_check(cum_manumissions > 0, "freed slaves continue as free auctorati (%d manumissions)" % cum_manumissions)
+	_check(total_40_ms > 0.0 and max_q_ms > 0.0 and min_q_ms <= max_q_ms,
+		"40-quarter timing recorded: total %.2f ms, avg %.2f ms/quarter, max %.2f ms/quarter" % [total_40_ms, avg_q_ms, max_q_ms])
+	_check(neg_any_quarter == 0, "zero negative treasuries throughout all 40 quarters (got %d)" % neg_any_quarter)
 
 	var q40 := RomanUniverse.world_population_totals(c.world_state)
 	var amphs := c.world_amphitheatres()
@@ -499,7 +541,7 @@ func _test_40_quarter_steady_state_and_100_mean_benchmark() -> void:
 
 	_check(populated_40 == 45, "all 45 amphitheatres remain populated at Q40 (%d/45)" % populated_40)
 	_check(neg_treasuries == 0, "zero negative treasuries after 40 quarters (got %d)" % neg_treasuries)
-	_check(f_ratio >= 0.80 and f_ratio <= 1.25, "Q40 fighter population stays steady within +/-20%% of Q0 (ratio %.2fx)" % f_ratio)
+	_check(f_ratio >= 0.92 and f_ratio <= 1.08, "Q40 fighter population stays steady within +/-8%% of Q0 (ratio %.2fx)" % f_ratio)
 	_check(l_ratio >= 0.85 and l_ratio <= 1.20, "Q40 school count stays steady within +/-15%% of Q0 (ratio %.2fx)" % l_ratio)
 	_check(p_ratio >= 0.85 and p_ratio <= 1.20, "Q40 politician count stays steady within +/-15%% of Q0 (ratio %.2fx)" % p_ratio)
 	_check(d_ratio >= 0.50 and d_ratio <= 2.00, "Q40 total denarii held stays in steady equilibrium band 0.5x-2.0x Q0 (ratio %.2fx)" % d_ratio)
@@ -517,8 +559,8 @@ func _test_40_quarter_steady_state_and_100_mean_benchmark() -> void:
 		"Q40 mean endurance stays centered around ~100 (got %.1f)" % float(q40["mean_endurance"]))
 	_check(float(q40["mean_bravery"]) >= 94.0 and float(q40["mean_bravery"]) <= 108.0,
 		"Q40 mean bravery stays centered around ~100 (got %.1f)" % float(q40["mean_bravery"]))
-	_check(float(q40["max_skill"]) >= 125.0,
-		"elite veterans exceed 100 with no arbitrary cap at 100 (max skill %.1f)" % float(q40["max_skill"]))
+	_check(float(q40["max_skill"]) >= 140.0,
+		"elite veterans reach 140+ with no arbitrary cap at 100 (max skill %.1f)" % float(q40["max_skill"]))
 
 	# Verify legacy 0-100 stat migration maps old 50 -> 100 cleanly.
 	var legacy_ws := {
@@ -529,3 +571,49 @@ func _test_40_quarter_steady_state_and_100_mean_benchmark() -> void:
 	var mf: Dictionary = legacy_ws["ai_gladiators"][0]
 	_check(is_equal_approx(float(mf["skill"]), 100.0) and is_equal_approx(float(mf["strength"]), 96.0) and int(legacy_ws["stat_scale"]) == 100,
 		"legacy 0-100 save migrates old 50 -> 100 cleanly (got skill=%.1f str=%.1f)" % [float(mf["skill"]), float(mf["strength"])])
+
+
+func _check_status_split(c: CareerState, q: int, totals: Dictionary) -> void:
+	var n := float(maxi(1, int(totals["fighters"])))
+	var slave_pct := 100.0 * float(int(totals["slaves"])) / n
+	var free_pct := 100.0 * float(int(totals["free_gladiators"])) / n
+	print("BENCH_STATUS Q%d: slaves=%d (%.1f%%) free auctorati=%d (%.1f%%)" % [
+		q, int(totals["slaves"]), slave_pct, int(totals["free_gladiators"]), free_pct])
+	_check(slave_pct >= 68.0 and slave_pct <= 77.0 and free_pct >= 23.0 and free_pct <= 32.0,
+		"Q%d slave/free split within 68-77%% slaves / 23-32%% free auctorati (got %.1f%% / %.1f%%)" % [q, slave_pct, free_pct])
+
+	var counts := {"rome": [0, 0], "italy": [0, 0], "provinces": [0, 0]}
+	var amphs := c.world_amphitheatres()
+	for aid in amphs:
+		var v: Dictionary = amphs[aid]
+		var g := "provinces"
+		if str(aid) == "colosseum":
+			g = "rome"
+		elif str(v.get("region", "")) == "Italy":
+			g = "italy"
+		for l in v.get("ludi", []):
+			for f in l.get("fighters", []):
+				if bool(f.get("alive", true)):
+					counts[g][0] += 1
+					if str(f.get("status", "slave")) == "free":
+						counts[g][1] += 1
+	var parts: Array[String] = []
+	for g in counts:
+		parts.append("%s %.1f%% free (%d/%d)" % [g, 100.0 * float(counts[g][1]) / float(maxi(1, int(counts[g][0]))), int(counts[g][1]), int(counts[g][0])])
+	print("BENCH_REGIONS Q%d: %s" % [q, ", ".join(parts)])
+
+
+func _negative_treasuries(amphs: Dictionary) -> int:
+	var neg := 0
+	for aid in amphs:
+		var v: Dictionary = amphs[aid]
+		for p in v.get("politicians", []):
+			if int(p.get("treasury", 0)) < 0:
+				neg += 1
+		for l in v.get("ludi", []):
+			if int(l.get("treasury", 0)) < 0:
+				neg += 1
+			for f in l.get("fighters", []):
+				if bool(f.get("alive", true)) and int(f.get("peculium", 0)) < 0:
+					neg += 1
+	return neg
