@@ -219,8 +219,6 @@ func show_career_result(career: CareerState, outcome: Dictionary) -> void:
 			var who := str(outcome.get("fighter_name", career.active_fighter_display_name()))
 			var share_pct := int(outcome.get("bonus_share_pct", 0))
 			var share_note := (" (incl. +%d%% share)" % share_pct) if share_pct > 0 else ""
-			var xp_gain := int(outcome.get("xp_gain", 0))
-			var lv_note := " · LEVEL UP -> Lv %d!" % career.level if bool(outcome.get("leveled_up", false)) else ""
 			var next_line := "Next: %s · Bout %d / %d" % [career.current_date_label(), career.bout_number, career.stage_total_bouts()]
 			if career.role == CareerState.Role.FREE_GLADIATOR:
 				if career.has_active_contract():
@@ -237,7 +235,7 @@ func show_career_result(career: CareerState, outcome: Dictionary) -> void:
 			_res_body_label.text = (
 				"%s defeated %s!\n\n" +
 				"Purse: +%d Denarii%s   |   Fame: +%d%s" + pop_lines + "\n" +
-				"XP: +%d (%s · Lv %d)%s\n" +
+				"Rank: %s\n" +
 				"Remaining HP: %d / 100   |   Gear Wear: -%d%%\n\n" +
 				"%s"
 			) % [
@@ -247,10 +245,7 @@ func show_career_result(career: CareerState, outcome: Dictionary) -> void:
 				share_note,
 				int(outcome.get("fame_gain", 0)),
 				clean_note,
-				xp_gain,
 				career.ludus_rank_name(),
-				career.level,
-				lv_note,
 				int(outcome.get("remaining_hp", 0)),
 				int(outcome.get("gear_wear", 0)),
 				next_line,
@@ -326,7 +321,7 @@ func show_career_result(career: CareerState, outcome: Dictionary) -> void:
 			_res_title_label.add_theme_color_override("font_color", Color(0.92, 0.34, 0.30))
 			_res_body_label.text = (
 				"%s\n\n" +
-				"Role: %s   |   Class: %s   |   %s (Lv %d)\n" +
+				"Role: %s   |   Class: %s   |   %s\n" +
 				"Record: %d Wins / %d Losses (%d Missio)   |   Fame: %d\n\n" +
 				"Permadeath ends this career. Your unlocked legacy roles remain saved."
 			) % [
@@ -334,7 +329,6 @@ func show_career_result(career: CareerState, outcome: Dictionary) -> void:
 				career.role_name(),
 				Fighter.class_name_of(career.player_kind),
 				career.ludus_rank_name(),
-				career.level,
 				career.wins,
 				career.losses,
 				career.missio_count,
@@ -348,7 +342,7 @@ func show_career_result(career: CareerState, outcome: Dictionary) -> void:
 			_res_title_label.add_theme_color_override("font_color", Color(1.0, 0.88, 0.42))
 			_res_body_label.text = (
 				"You defeated %s and won the wooden sword of freedom (%s)!\n\n" +
-				"%s (%s · Lv %d)   |   Wins: %d   |   Fame: %d   |   Purse: %dd (+%dd bonus)\n\n" +
+				"%s (%s)   |   Wins: %d   |   Fame: %d   |   Purse: %dd (+%dd bonus)\n\n" +
 				"Choose your future as a free man:\n" +
 				"1) Sign an auctoramentum contract (keep fighting, 25%% bonus share)\n" +
 				"2) Become a lanista (found your own Capua ludus)\n" +
@@ -358,7 +352,6 @@ func show_career_result(career: CareerState, outcome: Dictionary) -> void:
 				career.current_date_label(),
 				Fighter.class_name_of(career.player_kind),
 				career.ludus_rank_name(),
-				career.level,
 				career.wins,
 				career.fame,
 				career.denarii,
@@ -376,7 +369,7 @@ func show_career_result(career: CareerState, outcome: Dictionary) -> void:
 			_res_title_label.add_theme_color_override("font_color", Color(1.0, 0.88, 0.42))
 			_res_body_label.text = (
 				"You defeated %s and completed your contract (%s)!\n\n" +
-				"%s (%s · Lv %d)   |   Wins: %d   |   Fame: %d   |   Treasury: %dd\n\n" +
+				"%s (%s)   |   Wins: %d   |   Fame: %d   |   Treasury: %dd\n\n" +
 				"Choose your next step:\n" +
 				"1) Found Your Ludus (Become Lanista, +%dd capital)\n" +
 				"2) Sign a New Auctoramentum (keep fighting at 25%% bonus share)\n" +
@@ -386,7 +379,6 @@ func show_career_result(career: CareerState, outcome: Dictionary) -> void:
 				career.current_date_label(),
 				Fighter.class_name_of(career.player_kind),
 				career.ludus_rank_name(),
-				career.level,
 				career.wins,
 				career.fame,
 				career.denarii,
@@ -404,14 +396,13 @@ func show_career_result(career: CareerState, outcome: Dictionary) -> void:
 			_res_title_label.add_theme_color_override("font_color", Color(0.95, 0.88, 0.55))
 			_res_body_label.text = (
 				"You hung up the wooden rudis and walked away a free Roman citizen.\n\n" +
-				"Class: %s   |   Rank: %s (Lv %d)\n" +
+				"Class: %s   |   Rank: %s\n" +
 				"Career Record: %d Wins / %d Losses   |   Fame: %d   |   Savings: %d Denarii\n" +
 				"Retired in: %s\n\n" +
 				"Your honorable retirement is recorded in Legacy, and Free Gladiator is unlocked."
 			) % [
 				Fighter.class_name_of(career.player_kind),
 				career.ludus_rank_name(),
-				career.level,
 				career.wins,
 				career.losses,
 				career.fame,
@@ -694,6 +685,7 @@ func get_terms_button() -> Button:
 
 func _on_terms_changed(_latin: bool) -> void:
 	Terminology.apply_tree(self)
+	_fit_status_bar()
 	if _hub_scene != null:
 		_hub_scene.queue_redraw()
 
@@ -781,13 +773,21 @@ func _refresh_status_bar(career: CareerState) -> void:
 		_bar_hp_label.add_theme_color_override("font_color", Color(0.95, 0.40, 0.36))
 
 	var st100 := career.effective_stats_100()
-	_bar_stats_label.text = "STR %d · END %d · SKL %d" % [
+	var stats_text := "STR %d · END %d · SKL %d · SPD %d · TGH %d · BRV %d   |   %dcm · %dkg" % [
 		int(st100["strength"]),
 		int(st100["endurance"]),
 		int(st100["skill"]),
+		int(st100["speed"]),
+		int(st100["toughness"]),
+		int(st100["bravery"]),
+		int(st100["height_cm"]),
+		int(round(float(st100["weight_kg"]))),
 	]
+	if bool(st100.get("is_left_handed", false)):
+		stats_text += " · [Scaeva]"
+	_bar_stats_label.text = stats_text
 	_bar_money_label.text = "%d Denarii" % career.denarii
-	_bar_rank_label.text = "%s · Lv %d · %s · Age %d" % [career.ludus_rank_name(), career.level, career.role_name(), career.active_fighter_age()]
+	_bar_rank_label.text = "%s · %s · Age %d" % [career.ludus_rank_name(), career.role_name(), career.active_fighter_age()]
 	if career.is_political_role():
 		# Sprint 5: for political roles the barometer shows public opinion.
 		_bar_pop_bar.value = clampf(float(career.public_opinion), 0.0, 100.0)
@@ -796,6 +796,58 @@ func _refresh_status_bar(career: CareerState) -> void:
 		_bar_pop_bar.value = clampf(float(career.fame), 0.0, 100.0)
 		_bar_pop_label.text = "Pop %d" % career.fame
 	_bar_date_label.text = career.current_date_label()
+	Terminology.apply_tree(_status_bar)
+	_fit_status_bar()
+
+
+## Keeps both status-bar rows on single lines, reducing font size only when needed.
+func _fit_status_bar() -> void:
+	if _status_bar == null or _bar_stats_label == null or _bar_date_label == null:
+		return
+	var available := _status_bar.size.x
+	if available <= 0.0:
+		available = 1240.0
+	available -= _status_bar.get_theme_stylebox("panel").get_minimum_size().x
+	for row in _bar_stats_label.get_parent().get_parent().get_children():
+		if not (row is HBoxContainer):
+			continue
+		for reduction in range(0, 5):
+			_set_status_row_font(row, reduction)
+			if _status_row_width(row) <= available:
+				break
+
+
+func _set_status_row_font(node: Node, reduction: int) -> void:
+	for ch in node.get_children():
+		if ch is Label:
+			if not ch.has_meta("bar_font_size"):
+				ch.set_meta("bar_font_size", (ch as Label).get_theme_font_size("font_size"))
+			var fs := int(ch.get_meta("bar_font_size")) - reduction
+			if (ch as Label).get_theme_font_size("font_size") != fs:
+				(ch as Label).add_theme_font_size_override("font_size", fs)
+		elif ch is Container:
+			_set_status_row_font(ch, reduction)
+
+
+func _status_row_width(node: Node) -> float:
+	var total := 0.0
+	var visible_count := 0
+	for ch in node.get_children():
+		if not (ch is Control) or not (ch as Control).visible:
+			continue
+		visible_count += 1
+		if ch is Label:
+			var lbl := ch as Label
+			var font := lbl.get_theme_font("font")
+			var text := Terminology.display(Terminology.source_of(lbl))
+			total += font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, lbl.get_theme_font_size("font_size")).x + 4.0
+		elif ch is HBoxContainer:
+			total += _status_row_width(ch)
+		else:
+			total += (ch as Control).get_combined_minimum_size().x
+	if node is HBoxContainer and visible_count > 1:
+		total += float((node as Control).get_theme_constant("separation") * (visible_count - 1))
+	return total
 
 
 func refresh(career: CareerState) -> void:
@@ -883,10 +935,9 @@ func refresh(career: CareerState) -> void:
 				var alive := bool(rf.get("alive", false))
 				var rname := str(rf.get("name", career.player_name))
 				var rclass := Fighter.class_name_of(int(rf.get("kind", 0)))
-				var rlv := maxi(1, int(rf.get("level", 1)))
 				if alive:
 					var rage := int(rf.get("age", RomanUniverse.DEFAULT_FIGHTER_AGE))
-					rbtn.text = "%s (Age %d · Lv %d)\n%s · %d HP" % [rname, rage, rlv, rclass, int(round(float(rf.get("health", 0.0))))]
+					rbtn.text = "%s (Age %d)\n%s · %d HP" % [rname, rage, rclass, int(round(float(rf.get("health", 0.0))))]
 					rbtn.disabled = false
 					var is_sel := i == career.selected_fighter_index
 					rbtn.modulate = Color(1.0, 0.88, 0.42) if is_sel else Color(0.82, 0.82, 0.85)
@@ -914,15 +965,12 @@ func refresh(career: CareerState) -> void:
 		elif career.role == CareerState.Role.FREE_GLADIATOR:
 			share_text = "   |   Bonus Share: 25%"
 		_status_label.text = (
-			"%s — Age %d · %s (Lv %d · XP %d/%d) · Talent: %s (%.2fx)\n" +
+			"%s — Age %d · %s · Talent: %s (%.2fx)\n" +
 			"Lanista: %s (Age %d)   |   Gear: %s (%d%%)%s%s"
 		) % [
 			career.active_fighter_display_name(),
 			career.active_fighter_age(),
 			career.ludus_rank_name(),
-			career.level,
-			career.xp,
-			CareerState.xp_for_next_level(career.level),
 			career.active_fighter_talent_label(),
 			career.active_fighter_talent(),
 			career.lanista_name,
@@ -1020,7 +1068,7 @@ func refresh(career: CareerState) -> void:
 	_log_label.text = career.last_log
 
 	var btn_palus: Button = _action_buttons["palus_train"]
-	btn_palus.text = "Palus Post Drill\n+35 XP · +2% END/SKL"
+	btn_palus.text = "Palus Post Drill\n+2% END/SKL"
 	btn_palus.disabled = not career.can_palus_train()
 
 	if _training_profile_label != null:
@@ -1044,25 +1092,25 @@ func refresh(career: CareerState) -> void:
 		]
 
 	var btn_str: Button = _action_buttons["train_strength"]
-	btn_str.text = "Strength: Double-Weight & Halteres\nHeavy weapons/cratis · +STR · +20 XP"
+	btn_str.text = "Strength: Double-Weight & Halteres\nHeavy weapons/cratis · +STR"
 	btn_str.disabled = not career.can_train("strength")
 
 	if _action_buttons.has("train_speed"):
 		var btn_spd: Button = _action_buttons["train_speed"]
-		btn_spd.text = "Velocitas: Cursus & Sand Sprints\nFootwork & explosive drills · +SPD · +20 XP"
+		btn_spd.text = "Velocitas: Cursus & Sand Sprints\nFootwork & explosive drills · +SPD"
 		btn_spd.disabled = not career.can_train("speed")
 
 	var btn_end: Button = _action_buttons["train_endurance"]
-	btn_end.text = "Endurance: Laps & Hordearii\nRunning/conditioning · +END · +20 XP"
+	btn_end.text = "Endurance: Laps & Hordearii\nRunning/conditioning · +END"
 	btn_end.disabled = not career.can_train("endurance")
 
 	if _action_buttons.has("train_toughness"):
 		var btn_tgh: Button = _action_buttons["train_toughness"]
-		btn_tgh.text = "Duritia: Hordearii & Sparring\nImpact hardening · +TGH · +20 XP"
+		btn_tgh.text = "Duritia: Hordearii & Sparring\nImpact hardening · +TGH"
 		btn_tgh.disabled = not career.can_train("toughness")
 
 	var btn_skl: Button = _action_buttons["train_skill"]
-	btn_skl.text = "Skill: Wooden Rudis & Palus\nSparring & post drills · +SKL · +20 XP"
+	btn_skl.text = "Skill: Wooden Rudis & Palus\nSparring & post drills · +SKL"
 	btn_skl.disabled = not career.can_train("skill")
 
 	var btn_rest: Button = _action_buttons["rest"]
@@ -1094,7 +1142,7 @@ func refresh(career: CareerState) -> void:
 					fbtn.disabled = true
 
 	var btn_rq: Button = _action_buttons["rest_quarter"]
-	btn_rq.text = "Rest a Quarter (Q+1)\n+40 HP · +25 XP"
+	btn_rq.text = "Rest a Quarter (Q+1)\n+40 HP"
 	btn_rq.disabled = not career.can_rest_quarter()
 
 	var btn_rep: Button = _action_buttons["repair"]
@@ -1127,25 +1175,30 @@ func refresh(career: CareerState) -> void:
 
 func _build_status_bar() -> PanelContainer:
 	var bar := _make_card(8)
-	bar.custom_minimum_size = Vector2(0, 44)
+	bar.custom_minimum_size = Vector2(0, 56)
+	var panel := bar.get_theme_stylebox("panel").duplicate() as StyleBox
+	panel.content_margin_top = 4.0
+	panel.content_margin_bottom = 4.0
+	bar.add_theme_stylebox_override("panel", panel)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 0)
+	col.alignment = BoxContainer.ALIGNMENT_CENTER
+	bar.add_child(col)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 14)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	bar.add_child(row)
+	col.add_child(row)
 
 	_bar_hp_label = _make_left_label("HP 100/100", 16, Color(0.55, 0.92, 0.55))
 	row.add_child(_bar_hp_label)
 
-	_bar_stats_label = _make_left_label("STR +0% · END +0% · SKL +0%", 15, Color(0.86, 0.90, 0.95))
-	row.add_child(_bar_stats_label)
-
 	_bar_money_label = _make_left_label("15 Denarii", 16, Color(0.98, 0.85, 0.40))
 	row.add_child(_bar_money_label)
 
-	_bar_rank_label = _make_left_label("Tiro · Lv 1 · Slave", 16, Color(0.96, 0.78, 0.48))
+	_bar_rank_label = _make_left_label("Tiro · Slave", 16, Color(0.96, 0.78, 0.48))
 	_bar_rank_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_bar_rank_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_bar_rank_label.clip_text = true
+	_bar_rank_label.clip_text = false
 	row.add_child(_bar_rank_label)
 
 	var pop_box := HBoxContainer.new()
@@ -1175,6 +1228,15 @@ func _build_status_bar() -> PanelContainer:
 
 	_bar_date_label = _make_left_label("73 BC · Q1 (Winter)", 15, Color(0.90, 0.86, 0.74))
 	row.add_child(_bar_date_label)
+
+	var stats_row := HBoxContainer.new()
+	stats_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	col.add_child(stats_row)
+	_bar_stats_label = _make_left_label("STR 100 · END 100 · SKL 100 · SPD 100 · TGH 100 · BRV 100", 16, Color(0.86, 0.90, 0.95))
+	_bar_stats_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_bar_stats_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	stats_row.add_child(_bar_stats_label)
+	bar.resized.connect(_fit_status_bar)
 
 	return bar
 

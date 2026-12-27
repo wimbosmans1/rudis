@@ -62,7 +62,6 @@ const REST_FREE_HEAL := 25.0
 const MEDICUS_COST := 8
 const MEDICUS_HEAL := 50.0
 const REST_QUARTER_HEAL := 40.0       ## ASSUMED: full quarter recovery in ludus infirmary/barracks.
-const REST_QUARTER_XP := 25           ## ASSUMED: light palus conditioning XP during a rest quarter.
 
 ## Sprint 2: Quarterly time progression (1 turn = 1 quarter / 3 months, fitting Meijer's ~2-3 bouts/year).
 const START_YEAR := 80                ## Job 49: Fixed AD 80 Flavian Rome / Colosseum inauguration year (negative = BC, positive = AD, no year 0).
@@ -87,21 +86,19 @@ const LUDUS_RANK_NAMES := {
 	LudusRank.PRIMUS_PALUS: "Primus Palus",
 }
 
-## Sprint 2: Gladiator level & palus training progression (numbers marked ASSUMED).
-const XP_LEVEL_BASE := 100            ## ASSUMED: XP required for Lv 1 -> Lv 2.
-const XP_LEVEL_STEP := 50             ## ASSUMED: additional XP required per subsequent level.
-const XP_WIN_BASE := 55               ## ASSUMED: XP gained for winning a bout.
-const XP_WIN_CLEAN := 15              ## ASSUMED: extra XP for a clean victory (>= 60 HP).
-const XP_SURVIVE := 25                ## ASSUMED: XP gained for surviving via missio or draw.
-const XP_PALUS_DRILL := 35            ## ASSUMED: XP gained from double-weight wooden palus post training.
-const XP_STAT_TRAIN := 20             ## ASSUMED: XP gained from focused palus stat drill.
+## Palus rank thresholds (all ASSUMED). Stats are the average of the six 100-mean core stats.
+const RANK_VETERANUS_WINS := 2            ## ASSUMED
+const RANK_VETERANUS_SURVIVED := 3        ## ASSUMED: alternative route, wins + missios.
+const RANK_VETERANUS_STATS := 88.0        ## ASSUMED
+const RANK_SECUNDUS_WINS := 4             ## ASSUMED
+const RANK_SECUNDUS_STATS := 94.0         ## ASSUMED
+const RANK_PRIMUS_WINS := 6               ## ASSUMED
+const RANK_PRIMUS_STATS := 100.0          ## ASSUMED
+const RANK_HIGH_WIN_RATE := 0.5           ## ASSUMED: wins / total bouts for Secundus and Primus Palus.
+
+## Sprint 2: Palus training progression (numbers marked ASSUMED).
 const PALUS_STAT_STEP := 0.02         ## ASSUMED: +2% endurance & +2% skill per palus post drill.
-const LEVEL_STRENGTH_STEP := 0.015    ## ASSUMED: +1.5% strength/acceleration per level above 1.
-const LEVEL_ENDURANCE_STEP := 0.02    ## ASSUMED: +2.0% endurance/stamina per level above 1.
-const LEVEL_SKILL_STEP := 0.015       ## ASSUMED: +1.5% skill/technique per level above 1.
-const LEVEL_SPEED_STEP := 0.015       ## ASSUMED: +1.5% speed/explosiveness per level above 1.
 const START_SPEED_DELTA := -0.05      ## ASSUMED: novice slave starting speed delta.
-const LEVEL_TOUGHNESS_STEP := 0.015   ## ASSUMED: +1.5% toughness/durability per level above 1.
 const START_TOUGHNESS_DELTA := -0.04  ## ASSUMED: novice slave starting toughness delta.
 const SCAEVA_CROWD_FAME_BONUS := 2    ## ASSUMED: small extra crowd-interest fame for a rare left-handed scaeva (Meijer Ch. 2).
 
@@ -243,9 +240,6 @@ var cause_of_death := ""
 var year := START_YEAR
 var quarter := 1
 
-## Sprint 2: Gladiator level & XP (also tracked per fighter on Lanista roster).
-var level := 1
-var xp := 0
 
 # Phase 2: Free Gladiator weekly bout pairings (2 realistic pairings).
 var contracts: Array[Dictionary] = []
@@ -389,17 +383,24 @@ func advance_quarter() -> void:
 		last_world_note = ""
 
 
-static func xp_for_next_level(lvl: int) -> int:
-	return XP_LEVEL_BASE + maxi(0, lvl - 1) * XP_LEVEL_STEP
+static func average_core_stats(stats: Dictionary) -> float:
+	var total := 0.0
+	for k in ["strength", "endurance", "skill", "speed", "toughness", "bravery"]:
+		total += float(stats.get(k, 100))
+	return total / 6.0
 
 
-static func compute_ludus_rank(w: int, missios: int, lvl: int) -> int:
-	## ASSUMED thresholds for Roman ludus rank promotion.
-	if w >= 6 and lvl >= 5:
+static func compute_ludus_rank(w: int, missios: int, avg_stats: float, total_bouts: int = -1) -> int:
+	## Palus rank depends only on the fighter's bout record and real stats.
+	if total_bouts < 0:
+		total_bouts = w + missios
+	total_bouts = maxi(total_bouts, w + missios)
+	var win_rate := float(w) / float(total_bouts) if total_bouts > 0 else 0.0
+	if w >= RANK_PRIMUS_WINS and win_rate >= RANK_HIGH_WIN_RATE and avg_stats >= RANK_PRIMUS_STATS:
 		return LudusRank.PRIMUS_PALUS
-	if w >= 4 and lvl >= 3:
+	if w >= RANK_SECUNDUS_WINS and win_rate >= RANK_HIGH_WIN_RATE and avg_stats >= RANK_SECUNDUS_STATS:
 		return LudusRank.SECUNDUS_PALUS
-	if w >= 2 or ((w + missios) >= 3 and lvl >= 2):
+	if avg_stats >= RANK_VETERANUS_STATS and (w >= RANK_VETERANUS_WINS or (w + missios) >= RANK_VETERANUS_SURVIVED):
 		return LudusRank.VETERANUS
 	return LudusRank.TIRO
 
@@ -407,27 +408,20 @@ static func compute_ludus_rank(w: int, missios: int, lvl: int) -> int:
 func ludus_rank() -> int:
 	var w := wins
 	var m := missio_count
+	var l := losses
 	if manages_roster():
 		var f := selected_fighter()
 		if not f.is_empty():
 			w = int(f.get("wins", 0))
 			m = int(f.get("missio_count", 0))
-	return compute_ludus_rank(w, m, level)
+			l = int(f.get("losses", 0))
+	# Every missio is also a recorded loss; don't count it twice.
+	var total_bouts := w + maxi(l, m)
+	return compute_ludus_rank(w, m, average_core_stats(effective_stats_100()), total_bouts)
 
 
 func ludus_rank_name() -> String:
 	return str(LUDUS_RANK_NAMES.get(ludus_rank(), "Tiro"))
-
-
-func level_stat_bonuses() -> Dictionary:
-	var lv_above := maxi(0, level - 1)
-	return {
-		"strength": float(lv_above) * LEVEL_STRENGTH_STEP,
-		"speed": float(lv_above) * LEVEL_SPEED_STEP,
-		"endurance": float(lv_above) * LEVEL_ENDURANCE_STEP,
-		"toughness": float(lv_above) * LEVEL_TOUGHNESS_STEP,
-		"skill": float(lv_above) * LEVEL_SKILL_STEP,
-	}
 
 
 func active_fighter_age() -> int:
@@ -443,14 +437,13 @@ func active_aging_modifiers() -> Dictionary:
 
 
 func effective_stat_deltas() -> Dictionary:
-	var lb := level_stat_bonuses()
 	var am := active_aging_modifiers()
 	return {
-		"strength": strength_bonus + float(lb["strength"]),
-		"speed": speed_bonus + float(lb["speed"]) + float(am.get("speed_delta", 0.0)),
-		"endurance": endurance_bonus + float(lb["endurance"]) + float(am["endurance_delta"]),
-		"toughness": toughness_bonus + float(lb["toughness"]),
-		"skill": skill_bonus + float(lb["skill"]) + float(am["skill_delta"]),
+		"strength": strength_bonus,
+		"speed": speed_bonus + float(am.get("speed_delta", 0.0)),
+		"endurance": endurance_bonus + float(am["endurance_delta"]),
+		"toughness": toughness_bonus,
+		"skill": skill_bonus + float(am["skill_delta"]),
 		"bravery": bravery_bonus,
 	}
 
@@ -497,25 +490,6 @@ func active_fighter_is_left_handed() -> bool:
 
 func active_fighter_style_fit() -> Dictionary:
 	return SF.best_class_for_stats(effective_stats_100())
-
-
-func add_xp(amount: int) -> Dictionary:
-	var gain := maxi(0, amount)
-	var old_level := level
-	var old_rank := ludus_rank()
-	xp += gain
-	while xp >= xp_for_next_level(level):
-		xp -= xp_for_next_level(level)
-		level += 1
-	_sync_to_selected_fighter()
-	var new_rank := ludus_rank()
-	return {
-		"xp_gain": gain,
-		"leveled_up": level > old_level,
-		"new_level": level,
-		"rank_changed": new_rank != old_rank,
-		"rank_name": str(LUDUS_RANK_NAMES.get(new_rank, "Tiro")),
-	}
 
 
 func bonus_share_rate() -> float:
@@ -589,8 +563,6 @@ func start_role(new_role: int, kind: int, rng_seed: int = 0, era_id: String = ""
 	forced_missio_roll = -1.0
 	year = START_YEAR
 	quarter = 1
-	level = 1
-	xp = 0
 	contracts.clear()
 	selected_contract_index = 0
 	active_contract = {}
@@ -685,8 +657,6 @@ func start_role(new_role: int, kind: int, rng_seed: int = 0, era_id: String = ""
 			bravery_bonus = 0.0
 			for sk in ["strength", "toughness", "speed", "endurance", "skill", "bravery"]:
 				player_potentials[sk] = maxf(float(player_potentials.get(sk, 1.0)), 1.02)  ## ASSUMED proven free fighter baseline potential
-			level = 2
-			xp = 0
 			generate_auctoramentum_offers()
 			generate_contracts()
 			last_log = "Free %s in Capua (%s). Sign an auctoramentum contract (25%% bonus share) to begin." % [
@@ -821,8 +791,6 @@ func promote_to_lanista() -> bool:
 	champ["wins"] = wins
 	champ["losses"] = losses
 	champ["missio_count"] = missio_count
-	champ["level"] = level
-	champ["xp"] = xp
 	var second_kind := _pick_recruit_kind(player_kind)
 	var rookie := _make_roster_fighter(
 		_pick_unused_name([champ_name]),
@@ -1253,8 +1221,6 @@ func _make_roster_fighter(
 		"wins": 0,
 		"losses": 0,
 		"missio_count": 0,
-		"level": 1,
-		"xp": 0,
 		"age": clampi(18 + posmod(RN.stable_hash(f_name + str(week)), 9), 18, 28),
 		"talent": float(rf_pots["overall"]),
 		"potentials": rf_pots,
@@ -1327,8 +1293,6 @@ func _sync_from_selected_fighter() -> void:
 	if f.has("potentials") and f["potentials"] is Dictionary and not (f["potentials"] as Dictionary).is_empty():
 		player_potentials = (f["potentials"] as Dictionary).duplicate(true)
 		player_talent = float(player_potentials.get("overall", float(f.get("talent", 1.0))))
-	level = maxi(1, int(f.get("level", 1)))
-	xp = maxi(0, int(f.get("xp", 0)))
 
 
 func _sync_to_selected_fighter() -> void:
@@ -1353,8 +1317,6 @@ func _sync_to_selected_fighter() -> void:
 	if not player_potentials.is_empty():
 		f["potentials"] = player_potentials.duplicate(true)
 		f["talent"] = float(player_potentials.get("overall", player_talent))
-	f["level"] = level
-	f["xp"] = xp
 	roster[selected_fighter_index] = f
 
 
@@ -1516,11 +1478,8 @@ func train(stat: String) -> Dictionary:
 		"skill":
 			skill_bonus = minf(max_b, skill_bonus + step)
 			last_log = "Sparred with wooden rudis & palus post drills. Skill is now %d / %d." % [int(effective_stats_100()["skill"]), int(round(ceil_100))]
-	var xp_res := add_xp(XP_STAT_TRAIN)
-	if bool(xp_res["leveled_up"]):
-		last_log += " Reached Lv %d (%s)!" % [level, ludus_rank_name()]
 	_sync_to_selected_fighter()
-	return {"ok": true, "message": last_log, "xp_gain": XP_STAT_TRAIN, "stat_gain": step, "leveled_up": bool(xp_res["leveled_up"])}
+	return {"ok": true, "message": last_log, "stat_gain": step}
 
 
 ## Sprint 2: Authentic Roman palus post training using double-weight wooden
@@ -1536,18 +1495,12 @@ func palus_train() -> Dictionary:
 	var cap := train_cap_for_role()
 	endurance_bonus = minf(maxf(endurance_bonus, _max_bonus_for_ceiling("endurance", cap)), endurance_bonus + PALUS_STAT_STEP)
 	skill_bonus = minf(maxf(skill_bonus, _max_bonus_for_ceiling("skill", cap)), skill_bonus + PALUS_STAT_STEP)
-	var xp_res := add_xp(XP_PALUS_DRILL)
-	last_log = "Palus drill (double-weight wooden weapons): +%d XP, END %+d%%, SKL %+d%%." % [
-		XP_PALUS_DRILL, int(round(endurance_bonus * 100.0)), int(round(skill_bonus * 100.0))]
-	if bool(xp_res["leveled_up"]):
-		last_log += " Level up -> Lv %d (%s)!" % [level, ludus_rank_name()]
+	last_log = "Palus drill (double-weight wooden weapons): END %+d%%, SKL %+d%%." % [
+		int(round(endurance_bonus * 100.0)), int(round(skill_bonus * 100.0))]
 	_sync_to_selected_fighter()
 	return {
 		"ok": true,
 		"message": last_log,
-		"xp_gain": XP_PALUS_DRILL,
-		"leveled_up": bool(xp_res["leveled_up"]),
-		"level": level,
 		"ludus_rank": ludus_rank_name(),
 	}
 
@@ -1562,7 +1515,6 @@ func rest_quarter() -> Dictionary:
 		return {"ok": false, "message": "Cannot rest a quarter right now."}
 	var before_hp := health
 	health = minf(START_HEALTH, health + REST_QUARTER_HEAL)
-	var xp_res := add_xp(REST_QUARTER_XP)
 	var upkeep := quarterly_upkeep_preview()
 	var upkeep_paid := mini(denarii, int(upkeep["total"]))
 	if upkeep_paid > 0:
@@ -1571,19 +1523,15 @@ func rest_quarter() -> Dictionary:
 	advance_quarter()
 	actions_left = ACTIONS_PER_WEEK
 	_sync_to_selected_fighter()
-	last_log = "Rested a full quarter (%s): +%d HP, +%d XP. Ready with %d actions." % [
-		current_date_label(), int(round(health - before_hp)), REST_QUARTER_XP, actions_left]
+	last_log = "Rested a full quarter (%s): +%d HP. Ready with %d actions." % [
+		current_date_label(), int(round(health - before_hp)), actions_left]
 	if upkeep_paid > 0:
 		last_log += " Upkeep -%dd." % upkeep_paid
-	if bool(xp_res["leveled_up"]):
-		last_log += " Reached Lv %d (%s)!" % [level, ludus_rank_name()]
 	save_to_disk()
 	return {
 		"ok": true,
 		"message": last_log,
 		"healed": int(round(health - before_hp)),
-		"xp_gain": REST_QUARTER_XP,
-		"leveled_up": bool(xp_res["leveled_up"]),
 		"year": year,
 		"quarter": quarter,
 		"upkeep_paid": upkeep_paid,
@@ -1951,7 +1899,7 @@ func _record_bout_result_core(player_won: bool, remaining_health: float) -> Dict
 		denarii += purse
 		fame += fame_gain
 		health = clampf(remaining_health, MIN_SURVIVAL_HP, START_HEALTH)
-		var xp_res := add_xp(XP_WIN_BASE + (XP_WIN_CLEAN if clean else 0))
+		_sync_to_selected_fighter()
 
 		# Update Legacy best_fame on every victory.
 		var leg := LegacyState.load_or_default(legacy_path)
@@ -1976,9 +1924,6 @@ func _record_bout_result_core(player_won: bool, remaining_health: float) -> Dict
 					"clean_win": clean,
 					"gear_wear": int(round(wear)),
 					"remaining_hp": int(round(health)),
-					"xp_gain": int(xp_res["xp_gain"]),
-					"leveled_up": bool(xp_res["leveled_up"]),
-					"level": level,
 					"ludus_rank": ludus_rank_name(),
 					"unlocked_role": Role.FREE_GLADIATOR,
 					"newly_unlocked": newly_unlocked,
@@ -2001,9 +1946,6 @@ func _record_bout_result_core(player_won: bool, remaining_health: float) -> Dict
 				"clean_win": clean,
 				"gear_wear": int(round(wear)),
 				"remaining_hp": int(round(health)),
-				"xp_gain": int(xp_res["xp_gain"]),
-				"leveled_up": bool(xp_res["leveled_up"]),
-				"level": level,
 				"ludus_rank": ludus_rank_name(),
 			}
 
@@ -2033,9 +1975,6 @@ func _record_bout_result_core(player_won: bool, remaining_health: float) -> Dict
 					"clean_win": clean,
 					"gear_wear": int(round(wear)),
 					"remaining_hp": int(round(health)),
-					"xp_gain": int(xp_res["xp_gain"]),
-					"leveled_up": bool(xp_res["leveled_up"]),
-					"level": level,
 					"ludus_rank": ludus_rank_name(),
 					"unlocked_role": Role.LANISTA,
 					"newly_unlocked": newly_lanista,
@@ -2058,14 +1997,11 @@ func _record_bout_result_core(player_won: bool, remaining_health: float) -> Dict
 				"clean_win": clean,
 				"gear_wear": int(round(wear)),
 				"remaining_hp": int(round(health)),
-				"xp_gain": int(xp_res["xp_gain"]),
-				"leveled_up": bool(xp_res["leveled_up"]),
-				"level": level,
 				"ludus_rank": ludus_rank_name(),
 			}
 
 		if is_political_role():
-			return _record_political_victory(opp_name, purse, fame_gain, clean, wear, xp_res)
+			return _record_political_victory(opp_name, purse, fame_gain, clean, wear)
 
 		# Role.LANISTA victory
 		lanista_wins += 1
@@ -2089,9 +2025,6 @@ func _record_bout_result_core(player_won: bool, remaining_health: float) -> Dict
 				"clean_win": clean,
 				"gear_wear": int(round(wear)),
 				"remaining_hp": int(round(health)),
-				"xp_gain": int(xp_res["xp_gain"]),
-				"leveled_up": bool(xp_res["leveled_up"]),
-				"level": level,
 				"ludus_rank": ludus_rank_name(),
 				"fighter_name": active_fighter_display_name(),
 			}
@@ -2106,9 +2039,6 @@ func _record_bout_result_core(player_won: bool, remaining_health: float) -> Dict
 			"clean_win": clean,
 			"gear_wear": int(round(wear)),
 			"remaining_hp": int(round(health)),
-			"xp_gain": int(xp_res["xp_gain"]),
-			"leveled_up": bool(xp_res["leveled_up"]),
-			"level": level,
 			"ludus_rank": ludus_rank_name(),
 			"fighter_name": active_fighter_display_name(),
 		}
@@ -2133,7 +2063,7 @@ func _record_bout_result_core(player_won: bool, remaining_health: float) -> Dict
 		var missio_pop := compute_popularity_bonuses(last_bout_stats, false, 0)
 		var missio_fame := MISSIO_CONSOLATION_FAME + int(missio_pop["variety_fame"])
 		fame += missio_fame
-		add_xp(XP_SURVIVE)
+		_sync_to_selected_fighter()
 		_sync_to_selected_fighter()
 		advance_quarter()
 		actions_left = ACTIONS_PER_WEEK
@@ -2296,7 +2226,7 @@ func _record_draw_core(ovation: bool) -> Dictionary:
 	gear_condition = maxf(0.0, gear_condition - wear)
 	var fame_gain := DRAW_FAME if ovation else 0
 	fame += fame_gain
-	add_xp(XP_SURVIVE)
+	_sync_to_selected_fighter()
 	advance_quarter()
 	actions_left = ACTIONS_PER_WEEK
 	if role == Role.FREE_GLADIATOR:
@@ -2317,11 +2247,41 @@ func _record_draw_core(ovation: bool) -> Dictionary:
 # Persistence (user://career.cfg; fails gracefully if storage is unavailable)
 # ---------------------------------------------------------------------------
 
+func _strip_legacy_progression() -> void:
+	for rf in roster:
+		if rf is Dictionary:
+			(rf as Dictionary).erase("level")
+			(rf as Dictionary).erase("xp")
+
+
+## Removes retired RPG wording from the last log stored by an older save.
+static func _clean_legacy_progression_log(text: String) -> String:
+	var cleaned := text
+	for prefix in [" Reached Lv ", " Level up -> Lv "]:
+		var start := cleaned.find(prefix)
+		if start >= 0:
+			var finish := cleaned.find(")!", start)
+			if finish >= 0:
+				cleaned = cleaned.substr(0, start) + cleaned.substr(finish + 2)
+	if cleaned.begins_with("Palus drill (double-weight wooden weapons): +"):
+		var xp_end := cleaned.find(" XP, ")
+		var colon := cleaned.find("): ")
+		if xp_end > colon:
+			cleaned = cleaned.substr(0, colon + 3) + cleaned.substr(xp_end + 5)
+	if cleaned.begins_with("Rested a full quarter"):
+		var hp_end := cleaned.find(" HP, +")
+		var xp_end2 := cleaned.find(" XP. Ready with")
+		if hp_end >= 0 and xp_end2 > hp_end:
+			cleaned = cleaned.substr(0, hp_end + 3) + "." + cleaned.substr(xp_end2 + 4)
+	return cleaned
+
+
 func save_to_disk(path: String = SAVE_PATH) -> bool:
 	if not active:
 		return false
 	if manages_roster():
 		_sync_to_selected_fighter()
+	_strip_legacy_progression()
 	var cfg := ConfigFile.new()
 	cfg.set_value("career", "active", active)
 	cfg.set_value("career", "role", role)
@@ -2374,8 +2334,6 @@ func save_to_disk(path: String = SAVE_PATH) -> bool:
 	cfg.set_value("career", "timeline_index", timeline_index)
 	cfg.set_value("career", "year", year)
 	cfg.set_value("career", "quarter", quarter)
-	cfg.set_value("career", "level", level)
-	cfg.set_value("career", "xp", xp)
 	# Sprint 3: crowd faction reputation and the bout-scoped cena libera choice.
 	cfg.set_value("career", "scutarii_rep", scutarii_rep)
 	cfg.set_value("career", "parmularii_rep", parmularii_rep)
@@ -2462,7 +2420,7 @@ func load_from_disk(path: String = SAVE_PATH) -> bool:
 	if not Fighter.is_realistic_pairing(player_kind, opponent_kind):
 		opponent_kind = int(Fighter.allowed_opponents(player_kind)[0])
 	opponent_rank = str(cfg.get_value("career", "opponent_rank", current_bout_spec()["rank"]))
-	last_log = str(cfg.get_value("career", "last_log", "Returned to the Capua ludus."))
+	last_log = _clean_legacy_progression_log(str(cfg.get_value("career", "last_log", "Returned to the Capua ludus.")))
 	cause_of_death = ""
 
 	contracts.clear()
@@ -2484,6 +2442,8 @@ func load_from_disk(path: String = SAVE_PATH) -> bool:
 		for item in raw_roster:
 			if item is Dictionary:
 				var rf: Dictionary = item
+				rf.erase("level")
+				rf.erase("xp")
 				if not rf.has("speed_bonus"):
 					rf["speed_bonus"] = 0.0
 				if not rf.has("toughness_bonus"):
@@ -2518,7 +2478,8 @@ func load_from_disk(path: String = SAVE_PATH) -> bool:
 	current_arena_id = loaded_arena if HistoricalData.has_amphitheatre(loaded_arena) else default_arena
 	var default_tl := HistoricalData.career_timeline_index_for(role, bout_number, lanista_wins)
 	timeline_index = clampi(int(cfg.get_value("career", "timeline_index", default_tl)), 0, HistoricalData.TIMELINE.size() - 1)
-	# Sprint 2: load quarterly calendar, level/XP, and auctoramentum contracts with backward-compatible defaults.
+	# Sprint 2: load quarterly calendar and auctoramentum contracts with backward-compatible defaults.
+	# Legacy saves may still contain retired RPG fields; they are ignored and never written back.
 	year = int(cfg.get_value("career", "year", START_YEAR))
 	if year == 0:
 		year = 1
@@ -2528,8 +2489,6 @@ func load_from_disk(path: String = SAVE_PATH) -> bool:
 	parmularii_rep = maxi(0, int(cfg.get_value("career", "parmularii_rep", 0)))
 	var cena_loaded := str(cfg.get_value("career", "cena_choice", ""))
 	cena_choice = cena_loaded if cena_loaded in FactionsRituals.CENA_CHOICES else ""
-	level = maxi(1, int(cfg.get_value("career", "level", 1)))
-	xp = maxi(0, int(cfg.get_value("career", "xp", 0)))
 	var raw_ac = cfg.get_value("career", "active_contract", {})
 	active_contract = raw_ac if raw_ac is Dictionary else {}
 	contract_offers.clear()
@@ -3028,8 +2987,6 @@ func _setup_political_roster(kind: int) -> void:
 func _setup_political_start(kind: int) -> void:
 	year = POLITICAL_START_YEAR
 	quarter = 1
-	level = 4
-	xp = 0
 	match role:
 		Role.EDITOR:
 			fame = EDITOR_START_FAME
@@ -3164,7 +3121,7 @@ func set_emperor_steps_in(enabled: bool) -> bool:
 	return true
 
 
-func _record_political_victory(opp_name: String, purse: int, fame_gain: int, clean: bool, wear: float, xp_res: Dictionary) -> Dictionary:
+func _record_political_victory(opp_name: String, purse: int, fame_gain: int, clean: bool, wear: float) -> Dictionary:
 	if not emperor_fights_personally() and selected_fighter_index >= 0 and selected_fighter_index < roster.size():
 		roster[selected_fighter_index]["wins"] = int(roster[selected_fighter_index].get("wins", 0)) + 1
 	_sync_to_selected_fighter()
@@ -3183,9 +3140,6 @@ func _record_political_victory(opp_name: String, purse: int, fame_gain: int, cle
 		"clean_win": clean,
 		"gear_wear": int(round(wear)),
 		"remaining_hp": int(round(health)),
-		"xp_gain": int(xp_res.get("xp_gain", 0)),
-		"leveled_up": bool(xp_res.get("leveled_up", false)),
-		"level": level,
 		"ludus_rank": ludus_rank_name(),
 		"fighter_name": active_fighter_display_name(),
 	}
@@ -3577,7 +3531,6 @@ func recruit_market_gladiator(ai_id: int) -> Dictionary:
 	recruit["talent"] = clampf(float(af.get("talent", RomanUniverse.roll_talent(_rng))), RomanUniverse.TALENT_MIN, RomanUniverse.TALENT_MAX)
 	recruit["wins"] = int(af.get("wins", 0))
 	recruit["losses"] = int(af.get("losses", 0))
-	recruit["level"] = maxi(1, 1 + tier_i)
 	var placed_idx := -1
 	for i in roster.size():
 		if not bool(roster[i].get("alive", false)):

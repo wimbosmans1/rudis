@@ -2,7 +2,7 @@ extends SceneTree
 ## Sprint 2 (Job 30) verification suite:
 ## 1. Three-way choice after winning the Rudis (retire, sign auctoramentum, become lanista) + autosave.
 ## 2. Real auctoramentum contracts (fixed bouts, locked class, 20% slave vs 25% free bonus share).
-## 3. Ludus ranks (Tiro -> Veteranus -> Secundus Palus -> Primus Palus), gladiator levels & palus training.
+## 3. Ludus ranks (Tiro -> Veteranus -> Secundus Palus -> Primus Palus), real stats & palus training.
 ## 4. Persistent top status bar across Slave / Free / Lanista Ludus & Result screens inside 1280x720.
 ## 5. Quarterly time progression (Q1->Q2->Q3->Q4->next year Q1, rest quarter) & pre-Sprint-2 save compatibility.
 
@@ -79,16 +79,14 @@ func _run() -> void:
 	_check(cal.year == 1 and cal.quarter == 1 and cal.current_date_label() == "AD 1 · Q1 (Winter)",
 		"crossing 1 BC Q4 skips year 0 and lands on AD 1 · Q1 (Winter)")
 
-	# Rest a Quarter heals +40 HP, grants +25 XP, refreshes actions, advances Q+1.
+	# Rest a Quarter heals +40 HP, refreshes actions, advances Q+1.
 	cal.health = 45.0
 	cal.actions_left = 0
-	var pre_xp := cal.xp
-	var pre_lv := cal.level
 	var rq := cal.rest_quarter()
 	_check(bool(rq["ok"]) and is_equal_approx(cal.health, 85.0) and cal.actions_left == CareerState.ACTIONS_PER_WEEK,
 		"rest_quarter heals +40 HP and refreshes quarter actions")
-	_check(cal.quarter == 2 and (cal.xp > pre_xp or cal.level > pre_lv),
-		"rest_quarter advances quarter and grants conditioning XP")
+	_check(cal.quarter == 2 and not rq.has("xp_gain") and not str(rq["message"]).contains("XP"),
+		"rest_quarter advances quarter without awarding XP")
 
 	# ==================================================================
 	# 2. Bonus share math: 20% Slave vs 25% Free Gladiator
@@ -147,42 +145,46 @@ func _run() -> void:
 		"continue_as_free_gladiator opens fresh auctoramentum offers")
 
 	# ==================================================================
-	# 4. Ludus ranks, gladiator levels & Palus training
+	# 4. Ludus ranks, real stats & Palus training
 	# ==================================================================
 	var rk := CareerState.new()
 	rk.start_new(G.SECUTOR, 303)
-	_check(rk.ludus_rank() == LR.TIRO and rk.ludus_rank_name() == "Tiro" and rk.level == 1,
-		"new slave starts as Tiro · Lv 1")
+	_check(rk.ludus_rank() == LR.TIRO and rk.ludus_rank_name() == "Tiro" and not ("level" in rk) and not ("xp" in rk),
+		"new slave starts as Tiro without level or XP")
 
-	# Palus post training adds +2% END, +2% SKL, +35 XP and consumes 1 action.
+	# Palus post training adds +2% END, +2% SKL and consumes 1 action.
+	# Start below this fighter's personal ceilings so the full gain is possible.
+	rk.endurance_bonus = minf(rk.endurance_bonus, rk._max_bonus_for_ceiling("endurance", rk.train_cap_for_role()) - 0.05)
+	rk.skill_bonus = minf(rk.skill_bonus, rk._max_bonus_for_ceiling("skill", rk.train_cap_for_role()) - 0.05)
 	var end_pre := rk.endurance_bonus
 	var skl_pre := rk.skill_bonus
 	var p1 := rk.palus_train()
-	_check(bool(p1["ok"]) and rk.actions_left == 1 and int(p1["xp_gain"]) == CareerState.XP_PALUS_DRILL,
-		"palus_train consumes 1 action and awards 35 XP")
+	_check(bool(p1["ok"]) and rk.actions_left == 1 and not p1.has("xp_gain") and not p1.has("level"),
+		"palus_train consumes 1 action and awards no XP")
 	_check(is_equal_approx(rk.endurance_bonus, end_pre + CareerState.PALUS_STAT_STEP) and is_equal_approx(rk.skill_bonus, skl_pre + CareerState.PALUS_STAT_STEP),
 		"palus_train raises endurance and skill by +2% each")
 
-	# Level-up boosts Fighter stats in the shared combat model.
+	# Training boosts Fighter stats in the shared combat model.
 	var f_node: Fighter = _main.player
 	f_node.apply_class(G.SECUTOR)
 	f_node.apply_career_modifiers(rk.player_modifiers())
-	var lv1_str := f_node.strength
-	var lv1_end := f_node.endurance
-	var lv1_skl := f_node.skill
+	var base_str := f_node.strength
+	var base_end := f_node.endurance
+	var base_skl := f_node.skill
 
-	rk.add_xp(300)  # Levels up past Lv 2 -> Lv 3
-	_check(rk.level >= 3, "add_xp advances gladiator level (now Lv %d)" % rk.level)
+	rk.strength_bonus += 0.05
+	rk.endurance_bonus += 0.05
+	rk.skill_bonus += 0.05
 	f_node.apply_class(G.SECUTOR)
 	f_node.apply_career_modifiers(rk.player_modifiers())
-	_check(f_node.strength > lv1_str and f_node.endurance > lv1_end and f_node.skill > lv1_skl,
-		"higher gladiator level improves Fighter strength, endurance, and skill in combat model")
+	_check(f_node.strength > base_str and f_node.endurance > base_end and f_node.skill > base_skl,
+		"higher real stats improve Fighter strength, endurance, and skill in combat model")
 
 	# Verify all 4 Ludus ranks in order.
-	_check(CareerState.compute_ludus_rank(0, 0, 1) == LR.TIRO, "0 wins, Lv 1 -> Tiro")
-	_check(CareerState.compute_ludus_rank(2, 0, 2) == LR.VETERANUS, "2 wins, Lv 2 -> Veteranus")
-	_check(CareerState.compute_ludus_rank(4, 0, 3) == LR.SECUNDUS_PALUS, "4 wins, Lv 3 -> Secundus Palus")
-	_check(CareerState.compute_ludus_rank(6, 0, 5) == LR.PRIMUS_PALUS, "6 wins, Lv 5 -> Primus Palus")
+	_check(CareerState.compute_ludus_rank(0, 0, 100.0) == LR.TIRO, "0 wins -> Tiro")
+	_check(CareerState.compute_ludus_rank(2, 0, 100.0) == LR.VETERANUS, "2 wins, average 100 -> Veteranus")
+	_check(CareerState.compute_ludus_rank(4, 0, 100.0) == LR.SECUNDUS_PALUS, "4 wins, average 100 -> Secundus Palus")
+	_check(CareerState.compute_ludus_rank(6, 0, 100.0) == LR.PRIMUS_PALUS, "6 wins, average 100 -> Primus Palus")
 
 	# ==================================================================
 	# 5. Three-way choice after winning the Rudis + autosave persistence
@@ -226,10 +228,9 @@ func _run() -> void:
 	r_lan.current_slot = TEST_SLOT
 	r_lan.bout_number = CareerState.TOTAL_BOUTS
 	r_lan.wins = 5
-	r_lan.level = 4
 	r_lan.record_bout_result(true, 75.0)
-	_check(r_lan.promote_to_lanista() and r_lan.role == R.LANISTA and r_lan.roster.size() == 2 and int(r_lan.roster[0]["level"]) == r_lan.level,
-		"Choice 3: promote_to_lanista directly after Rudis founds 2-fighter ludus preserving champion level")
+	_check(r_lan.promote_to_lanista() and r_lan.role == R.LANISTA and r_lan.roster.size() == 2 and int(r_lan.roster[0]["wins"]) == r_lan.wins and not r_lan.roster[0].has("level") and not r_lan.roster[0].has("xp"),
+		"Choice 3: promote_to_lanista directly after Rudis founds 2-fighter ludus preserving champion record")
 	_check(LegacyState.load_or_default(TEST_LEGACY).is_role_unlocked(R.LANISTA),
 		"Direct Rudis -> Lanista unlocks Lanista in Legacy")
 	_check(r_lan.autosave(), "Direct Rudis -> Lanista autosaves to slot")
@@ -251,8 +252,8 @@ func _run() -> void:
 
 	var compat := CareerState.new()
 	_check(compat.load_from_disk(TEST_OLD_SAVE), "pre-Sprint-2 career save loads without error")
-	_check(compat.year == CareerState.START_YEAR and compat.quarter == 1 and compat.level == 1 and compat.xp == 0,
-		"pre-Sprint-2 save defaults missing year/quarter/level/xp safely")
+	_check(compat.year == CareerState.START_YEAR and compat.quarter == 1 and not ("level" in compat) and not ("xp" in compat),
+		"pre-Sprint-2 save defaults missing year/quarter safely")
 	_check(compat.contract_offers.size() == 3 and compat.contracts.size() == 2,
 		"pre-Sprint-2 Free Gladiator save populates auctoramentum offers cleanly")
 
@@ -267,15 +268,16 @@ func _run() -> void:
 	var bar := ls.get_status_bar()
 	var bar_texts := ls.get_status_bar_texts()
 	_check(bar.visible and bar_texts["hp"].contains("100/100") and bar_texts["money"].contains("Denarii") and bar_texts["rank"].contains("Tiro") and bar_texts["date"].contains("AD 80"),
-		"Slave Ludus persistent top status bar shows HP, money, rank/level, and date/quarter")
+		"Slave Ludus persistent top status bar shows HP, money, rank, and date/quarter")
 	var slave_min := ls.get_ludus_root().get_combined_minimum_size()
 	_check(slave_min.x <= 1280.0 and slave_min.y <= 720.0,
 		"Slave Ludus with status bar fits inside 1280x720 (%.0fx%.0f)" % [slave_min.x, slave_min.y])
 
 	# Palus drill & Rest a Quarter buttons update status bar live & autosave.
+	var ui_skill_before: float = _main.career.skill_bonus
 	ls.get_action_button("palus_train").pressed.emit()
 	await _wait(2)
-	_check(_main.career.actions_left == 1 and _main.career.xp == CareerState.XP_PALUS_DRILL,
+	_check(_main.career.actions_left == 1 and _main.career.skill_bonus > ui_skill_before,
 		"UI Palus Post Drill button executes palus_train and updates career")
 
 	_main.career.health = 50.0
