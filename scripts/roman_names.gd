@@ -408,3 +408,53 @@ static func short_name(display: String) -> String:
 	if i >= 0:
 		s = s.substr(0, i)
 	return s
+
+## Job 49: Roman political & magistrate names (editores, duoviri, aediles, senators).
+const POLITICIAN_PRAENOMINA: Array[String] = [
+	"Marcus", "Lucius", "Gaius", "Quintus", "Titus", "Publius", "Decimus", "Sextus",
+	"Aulus", "Gnaeus", "Spurius", "Manius", "Servius", "Tiberius",
+]
+const POLITICIAN_NOMINA: Array[String] = [
+	"Clodius", "Flavius", "Cornelius", "Valerius", "Fabius", "Aemilius", "Calpurnius",
+	"Domitius", "Plinius", "Suetonius", "Tacitus", "Vettius", "Caecilius", "Nonius",
+	"Vibius", "Scribonius", "Sempronius", "Postumius", "Manlius", "Sulpicius",
+]
+const POLITICIAN_COGNOMINA: Array[String] = [
+	"Flaccus", "Piso", "Marcellus", "Priscus", "Severus", "Paullus", "Celer",
+	"Longinus", "Crispus", "Rufinus", "Messalla", "Nerva", "Agricola", "Frontinus",
+	"Bassus", "Capito", "Gallus", "Maximus", "Regulus", "Secundus", "Torquatus", "Varus",
+]
+
+
+static func politician(key: String, used: Array = []) -> String:
+	var h := stable_hash(key)
+	var taken := {}
+	for u in used:
+		taken[str(u).to_lower()] = true
+	var np := POLITICIAN_PRAENOMINA.size()
+	var nn := POLITICIAN_NOMINA.size()
+	var nc := POLITICIAN_COGNOMINA.size()
+	var total := np * nn * nc
+	var start := posmod(h, total)
+	for step in mini(total, 1500):
+		var idx := (start + step * 17) % total
+		var ip := idx % np
+		var ino := int(idx / np) % nn
+		var ic := int(idx / (np * nn)) % nc
+		var candidate := "%s %s %s" % [POLITICIAN_PRAENOMINA[ip], POLITICIAN_NOMINA[ino], POLITICIAN_COGNOMINA[ic]]
+		if not taken.has(candidate.to_lower()):
+			return candidate
+	return "%s %s %s" % [POLITICIAN_PRAENOMINA[h % np], POLITICIAN_NOMINA[h % nn], POLITICIAN_COGNOMINA[h % nc]]
+
+
+## Unique school name for a lanista in any of the 45 amphitheatre cities.
+static func school_for_city(owner: String, city: String, used_schools: Array = []) -> String:
+	var base := school_for_lanista(owner, city)
+	if not contains_name(used_schools, base):
+		return base
+	var gen := base.trim_prefix("Ludus ").split(" — ")[0]
+	for prefix in ["Familia", "Schola", "Collegium", "Ludus Novus"]:
+		var candidate := "%s %s — %s" % [prefix, gen, city]
+		if not contains_name(used_schools, candidate):
+			return candidate
+	return base

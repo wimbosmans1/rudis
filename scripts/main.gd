@@ -564,6 +564,14 @@ func _on_ludus_action(action_id: String) -> void:
 			career.repair_gear()
 		"upgrade":
 			career.upgrade_gear()
+		"upgrade_ludus":
+			career.upgrade_facility("ludus")
+		"upgrade_infirmary":
+			career.upgrade_facility("infirmary")
+		"upgrade_armoury":
+			career.upgrade_facility("armoury")
+		"upgrade_training_tools":
+			career.upgrade_facility("training_tools")
 	career.save_to_disk()
 	career.autosave()
 	menu.refresh_ludus(career)

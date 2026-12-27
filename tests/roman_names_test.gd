@@ -119,7 +119,7 @@ func _run() -> void:
 	_check(not overflow.is_empty() and not exhausted.has(overflow) and _no_generic(overflow) and not overflow.contains("1"),
 		"exhausted pool still yields a unique Roman name (%s)" % overflow)
 
-	var eras := ["", "pompeii_55ad", "colosseum_80ad", "decree_177ad", "twilight_395ad"]
+	var eras := ["", "spartacus_73bc", "pompeii_55ad", "colosseum_80ad", "decree_177ad", "twilight_395ad"]
 	var seen_schools: Array = []
 	for r in range(CareerState.Role.SLAVE, CareerState.Role.EMPEROR + 1):
 		for era in eras:

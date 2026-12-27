@@ -97,6 +97,18 @@ var _hub_panel_sections: Dictionary = {}
 var _active_hub_panel: String = ""
 var _hospital_summary_label: Label
 var _balcony_opinion_label: Label
+# Jobs 48 & 49: training profile, Lanista facility progression, and 45-amphitheatre world directory.
+var _training_profile_label: Label
+var _facilities_panel: PanelContainer
+var _facility_buttons: Dictionary = {}
+var _wld_economy_label: Label
+var _wld_amph_index: int = 0
+var _wld_amph_title: Label
+var _wld_amph_detail: Label
+var _wld_amph_prev: Button
+var _wld_amph_next: Button
+var _wld_amph_scroll: ScrollContainer
+var _wld_amph_touch_scroll: TouchScroll
 
 
 func _init() -> void:
@@ -753,7 +765,7 @@ func _refresh_status_bar(career: CareerState) -> void:
 		int(round(float(eff["skill"]) * 100.0)),
 	]
 	_bar_money_label.text = "%d Denarii" % career.denarii
-	_bar_rank_label.text = "%s · Lv %d · %s" % [career.ludus_rank_name(), career.level, career.role_name()]
+	_bar_rank_label.text = "%s · Lv %d · %s · Age %d" % [career.ludus_rank_name(), career.level, career.role_name(), career.active_fighter_age()]
 	if career.is_political_role():
 		# Sprint 5: for political roles the barometer shows public opinion.
 		_bar_pop_bar.value = clampf(float(career.public_opinion), 0.0, 100.0)
@@ -851,7 +863,8 @@ func refresh(career: CareerState) -> void:
 				var rclass := Fighter.class_name_of(int(rf.get("kind", 0)))
 				var rlv := maxi(1, int(rf.get("level", 1)))
 				if alive:
-					rbtn.text = "%s (Lv %d)\n%s · %d HP" % [rname, rlv, rclass, int(round(float(rf.get("health", 0.0))))]
+					var rage := int(rf.get("age", RomanUniverse.DEFAULT_FIGHTER_AGE))
+					rbtn.text = "%s (Age %d · Lv %d)\n%s · %d HP" % [rname, rage, rlv, rclass, int(round(float(rf.get("health", 0.0))))]
 					rbtn.disabled = false
 					var is_sel := i == career.selected_fighter_index
 					rbtn.modulate = Color(1.0, 0.88, 0.42) if is_sel else Color(0.82, 0.82, 0.85)
@@ -879,14 +892,19 @@ func refresh(career: CareerState) -> void:
 		elif career.role == CareerState.Role.FREE_GLADIATOR:
 			share_text = "   |   Bonus Share: 25%"
 		_status_label.text = (
-			"%s — %s (Lv %d · XP %d/%d)\n" +
-			"Gear: %s (%d%%)%s%s"
+			"%s — Age %d · %s (Lv %d · XP %d/%d) · Talent: %s (%.2fx)\n" +
+			"Lanista: %s (Age %d)   |   Gear: %s (%d%%)%s%s"
 		) % [
 			career.active_fighter_display_name(),
+			career.active_fighter_age(),
 			career.ludus_rank_name(),
 			career.level,
 			career.xp,
 			CareerState.xp_for_next_level(career.level),
+			career.active_fighter_talent_label(),
+			career.active_fighter_talent(),
+			career.lanista_name,
+			career.lanista_age,
 			career.gear_tier_name(),
 			int(round(career.gear_condition)),
 			"  [WORN!]" if career.gear_condition < CareerState.WEAR_THRESHOLD else "",
@@ -939,18 +957,20 @@ func refresh(career: CareerState) -> void:
 						str(c["label"]), opp_c, int(c["purse"])]
 					var sel := i == career.selected_contract_index
 					cbtn.modulate = Color(1.0, 0.88, 0.42) if sel else Color(0.80, 0.80, 0.84)
-			_bout_label.text = "Opponent: %s  |  Missio: %d%%  |  Arena: %s" % [
+			_bout_label.text = "Opponent: %s (Age %d)  |  Missio: %d%%  |  Arena: %s" % [
 				career.opponent_display_name(),
+				career.opponent_age,
 				int(round(career.missio_survival_chance() * 100.0)),
 				str(arena_info["name"]),
 			]
 	else:
 		_bout_header_label.text = "SCHEDULED BOUT (REALISTIC PAIRING)"
 		_bout_label.text = (
-			"NEXT BOUT: %s   |   Arena: %s\n" +
+			"NEXT BOUT: %s (Age %d)   |   Arena: %s\n" +
 			"Base Purse: %dd   |   Fame: +%d   |   Missio: %d%%   |   Era: %s"
 		) % [
 			career.opponent_display_name(),
+			career.opponent_age,
 			str(arena_info["name"]),
 			int(spec["purse"]),
 			int(spec["fame"]),
@@ -965,24 +985,62 @@ func refresh(career: CareerState) -> void:
 	btn_palus.text = "Palus Post Drill\n+35 XP · +2% END/SKL"
 	btn_palus.disabled = not career.can_palus_train()
 
+	if _training_profile_label != null:
+		var eff_t := career.effective_stat_deltas()
+		_training_profile_label.text = (
+			"Age %d · Talent: %s (%.2fx) · STR %+d%% · END %+d%% · SKL %+d%%\n" +
+			"Facilities: %s · Tools: %s (%.2fx growth)"
+		) % [
+			career.active_fighter_age(),
+			career.active_fighter_talent_label(),
+			career.active_fighter_talent(),
+			int(round(float(eff_t["strength"]) * 100.0)),
+			int(round(float(eff_t["endurance"]) * 100.0)),
+			int(round(float(eff_t["skill"]) * 100.0)),
+			RomanUniverse.ludus_tier_name(career.ludus_tier),
+			RomanUniverse.tools_tier_name(career.training_tools_tier),
+			career.training_facility_multiplier(),
+		]
+
 	var btn_str: Button = _action_buttons["train_strength"]
-	btn_str.text = "Palus: Strength\n+4% STR · +20 XP"
+	btn_str.text = "Strength: Double-Weight & Halteres\nHeavy weapons/cratis · +STR · +20 XP"
 	btn_str.disabled = not career.can_train("strength")
 
 	var btn_end: Button = _action_buttons["train_endurance"]
-	btn_end.text = "Palus: Endurance\n+4% END · +20 XP"
+	btn_end.text = "Endurance: Laps & Hordearii\nRunning/conditioning · +END · +20 XP"
 	btn_end.disabled = not career.can_train("endurance")
 
 	var btn_skl: Button = _action_buttons["train_skill"]
-	btn_skl.text = "Palus: Skill\n+4% SKL · +20 XP"
+	btn_skl.text = "Skill: Wooden Rudis & Palus\nSparring & post drills · +SKL · +20 XP"
 	btn_skl.disabled = not career.can_train("skill")
 
 	var btn_rest: Button = _action_buttons["rest"]
+	var m_cost := career.medicus_cost_for_facilities()
+	var m_heal := int(round(career.medicus_heal_for_facilities()))
 	if career.will_use_medicus():
-		btn_rest.text = "Infirmary (Medicus)\n+50 HP (%dd)" % CareerState.MEDICUS_COST
+		var med_src := "Valetudinarium" if career.infirmary_tier >= 1 else "Outside Medicus"
+		btn_rest.text = "Infirmary (%s)\n+%d HP (%dd)" % [med_src, m_heal, m_cost]
 	else:
 		btn_rest.text = "Rest in Cells\n+25 HP (Free)"
 	btn_rest.disabled = not career.can_rest_or_heal()
+	if _hospital_summary_label != null:
+		_hospital_summary_label.text = "Facility: %s (Medicus: +%d HP for %dd). Or rest a full quarter to heal +40 HP & advance time." % [
+			RomanUniverse.infirmary_tier_name(career.infirmary_tier), m_heal, m_cost]
+
+	if _facilities_panel != null:
+		_facilities_panel.visible = is_lanista
+		if is_lanista:
+			for fid in ["ludus", "infirmary", "training_tools", "armoury"]:
+				var fbtn: Button = _facility_buttons.get(fid)
+				if fbtn == null:
+					continue
+				var finfo := career.facility_info(fid)
+				if int(finfo["tier"]) < int(finfo["max_tier"]):
+					fbtn.text = "%s\n-> %s (%dd)" % [str(finfo["label"]), str(finfo["next_label"]), int(finfo["next_cost"])]
+					fbtn.disabled = not career.can_upgrade_facility(fid)
+				else:
+					fbtn.text = "%s\n(Max Tier)" % str(finfo["label"])
+					fbtn.disabled = true
 
 	var btn_rq: Button = _action_buttons["rest_quarter"]
 	btn_rq.text = "Rest a Quarter (Q+1)\n+40 HP · +25 XP"
@@ -1244,6 +1302,10 @@ func _build_hub_panel_overlay() -> Control:
 	_actions_label = _make_left_label("Quarter Actions Left: 2 / 2", 20, Color(0.96, 0.84, 0.46))
 	training_sec.add_child(_actions_label)
 
+	_training_profile_label = _make_left_label("", 15, Color(0.90, 0.88, 0.78))
+	_training_profile_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	training_sec.add_child(_training_profile_label)
+
 	var train_grid := GridContainer.new()
 	train_grid.columns = 2
 	train_grid.add_theme_constant_override("h_separation", 10)
@@ -1302,6 +1364,26 @@ func _build_hub_panel_overlay() -> Control:
 	_recruit_button.pressed.connect(func() -> void: recruit_requested.emit())
 	roster_row.add_child(_recruit_button)
 	_roster_panel.visible = false
+
+	_facilities_panel = _make_card(8)
+	cella_sec.add_child(_facilities_panel)
+	var fac_box := VBoxContainer.new()
+	fac_box.add_theme_constant_override("separation", 4)
+	_facilities_panel.add_child(fac_box)
+	fac_box.add_child(_make_left_label("LANISTA FACILITIES (UPGRADE WITH TREASURY)", 14, Color(0.95, 0.78, 0.40)))
+	var fac_row := HBoxContainer.new()
+	fac_row.add_theme_constant_override("separation", 6)
+	fac_box.add_child(fac_row)
+	for fid in ["ludus", "infirmary", "training_tools", "armoury"]:
+		var fbtn := _make_styled_button(fid, Vector2(180, 48), 13,
+			Color(0.16, 0.20, 0.14, 0.94), Color(0.68, 0.82, 0.50, 0.95))
+		fbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var act_id: String = "upgrade_" + str(fid)
+		fbtn.pressed.connect(func() -> void: action_requested.emit(act_id))
+		_facility_buttons[fid] = fbtn
+		_action_buttons[act_id] = fbtn
+		fac_row.add_child(fbtn)
+	_facilities_panel.visible = false
 
 	_status_header_label = _make_left_label("YOUR GLADIATOR", 16, Color(0.88, 0.72, 0.40))
 	cella_sec.add_child(_status_header_label)
@@ -2618,6 +2700,10 @@ func _build_world_overlay() -> Control:
 	_wld_munera_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(_wld_munera_label)
 
+	_wld_economy_label = _make_left_label("", 12, Color(0.86, 0.94, 0.76))
+	_wld_economy_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(_wld_economy_label)
+
 	var cols := HBoxContainer.new()
 	cols.add_theme_constant_override("separation", 12)
 	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -2637,6 +2723,30 @@ func _build_world_overlay() -> Control:
 	_wld_rivals_label = _make_left_label("", 12, Color(0.84, 0.78, 0.66))
 	_wld_rivals_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	left_box.add_child(_wld_rivals_label)
+
+	# Job 49: 45-Amphitheatre Directory Inspector (Politicians, Lanistae & Facilities, Slaves/Gladiators)
+	var dir_hdr := HBoxContainer.new()
+	dir_hdr.add_theme_constant_override("separation", 6)
+	left_box.add_child(dir_hdr)
+	_wld_amph_prev = _make_styled_button("<", Vector2(40, 32), 15)
+	_wld_amph_prev.pressed.connect(cycle_world_amphitheatre.bind(-1))
+	dir_hdr.add_child(_wld_amph_prev)
+	_wld_amph_title = _make_left_label("AMPHITHEATRE DIRECTORY (1/45)", 14, Color(0.98, 0.84, 0.44))
+	_wld_amph_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	dir_hdr.add_child(_wld_amph_title)
+	_wld_amph_next = _make_styled_button(">", Vector2(40, 32), 15)
+	_wld_amph_next.pressed.connect(cycle_world_amphitheatre.bind(1))
+	dir_hdr.add_child(_wld_amph_next)
+
+	_wld_amph_scroll = ScrollContainer.new()
+	_wld_amph_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_wld_amph_scroll.custom_minimum_size = Vector2(0, 155)
+	left_box.add_child(_wld_amph_scroll)
+	_wld_amph_touch_scroll = TouchScroll.attach(_wld_amph_scroll)
+	_wld_amph_detail = _make_left_label("", 12, Color(0.92, 0.90, 0.82))
+	_wld_amph_detail.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_wld_amph_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_wld_amph_scroll.add_child(_wld_amph_detail)
 
 	var right_card := _make_card(10)
 	right_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -2782,6 +2892,21 @@ func _refresh_world() -> void:
 	else:
 		_wld_market_note.text = "Viewing the regional market (recruiting unlocks as Lanista, Editor, Senator, or Emperor)."
 
+	if _wld_economy_label != null:
+		var totals := RomanUniverse.world_population_totals(c.world_state)
+		var econ: Dictionary = c.last_quarter_economy()
+		if econ.is_empty():
+			_wld_economy_label.text = "Empire Population (%d Amphitheatres): %d Politicians · %d Lanistae · %d Fighters (%d Slaves, %d Free) · %dd Held" % [
+				int(totals["venues"]), int(totals["politicians"]), int(totals["ludi"]),
+				int(totals["fighters"]), int(totals["slaves"]), int(totals["free_gladiators"]), int(totals["total_denarii_held"])]
+		else:
+			_wld_economy_label.text = "Last Quarter (%d Venues): %d Munera · %d Bouts · %dd Circulated (Pol->Lan %dd, Fighters %dd, Upgrades %dd) · %d Upgrades" % [
+				int(totals["venues"]), int(econ.get("munera_held", 0)), int(econ.get("bouts_fought", 0)),
+				int(econ.get("total_denarii_circulated", 0)), int(econ.get("denarii_politician_to_lanista", 0)),
+				int(econ.get("denarii_to_fighters", 0)), int(econ.get("denarii_facility_upgrades", 0)),
+				int(econ.get("facility_upgrades", 0))]
+	_refresh_world_amphitheatre()
+
 	var market := c.market_gladiators()
 	for i in _wld_market_rows.size():
 		var slot: Dictionary = _wld_market_rows[i]
@@ -2793,9 +2918,10 @@ func _refresh_world() -> void:
 			var ai_id := int(af.get("id", -1))
 			slot["ai_id"] = ai_id
 			var cost := int(af.get("cost", 35))
-			lbl.text = "%s (%s) · Age %d · %dW-%dL · T%d · %dd\n%s" % [
+			var t_lbl := str(af.get("talent_label", RomanUniverse.talent_label(float(af.get("talent", 1.0)))))
+			lbl.text = "%s (%s) · Age %d · %s · %dW-%dL · T%d · %dd\n%s" % [
 				str(af["name"]), Fighter.class_name_of(int(af["kind"])),
-				int(af["age"]), int(af["wins"]), int(af["losses"]),
+				int(af["age"]), t_lbl, int(af["wins"]), int(af["losses"]),
 				int(af["tier"]), cost, str(af.get("ludus", ""))]
 			btn.text = "Hire %dd" % cost
 			btn.disabled = not c.can_recruit_market_gladiator(ai_id)
@@ -2817,3 +2943,67 @@ func _on_world_recruit_pressed(row_index: int) -> void:
 		_refresh_world()
 		refresh(_world_career)
 		politics_changed.emit()
+
+func cycle_world_amphitheatre(delta: int) -> void:
+	var n := HistoricalData.AMPHITHEATRE_ORDER.size()
+	if n <= 0:
+		return
+	_wld_amph_index = posmod(_wld_amph_index + delta, n)
+	_refresh_world_amphitheatre()
+	Terminology.apply_tree(self)
+
+
+func select_world_amphitheatre(arena_id: String) -> void:
+	var idx := HistoricalData.AMPHITHEATRE_ORDER.find(arena_id)
+	if idx >= 0:
+		_wld_amph_index = idx
+		_refresh_world_amphitheatre()
+
+
+func get_world_amphitheatre_text() -> String:
+	_ensure_world_overlay()
+	return _latin_text(_wld_amph_detail) if _wld_amph_detail != null else ""
+
+
+func _refresh_world_amphitheatre() -> void:
+	if _world_career == null or _wld_amph_title == null or _wld_amph_detail == null:
+		return
+	var order := HistoricalData.AMPHITHEATRE_ORDER
+	if order.is_empty():
+		return
+	_wld_amph_index = clampi(_wld_amph_index, 0, order.size() - 1)
+	var aid := str(order[_wld_amph_index])
+	var v: Dictionary = _world_career.world_amphitheatre(aid)
+	if v.is_empty():
+		_wld_amph_title.text = "AMPHITHEATRE (%d/%d)" % [_wld_amph_index + 1, order.size()]
+		_wld_amph_detail.text = "No directory data."
+		return
+	_wld_amph_title.text = "%s (%s) · %d/%d · Cap %d" % [
+		str(v.get("name", aid)), str(v.get("region", "")),
+		_wld_amph_index + 1, order.size(), int(v.get("capacity_num", 0))]
+	var lines: Array[String] = []
+	lines.append("POLITICIANS:")
+	for p in v.get("politicians", []):
+		lines.append("  • %s (%s, Age %d) · %dd · Pop %d · Games %d · %s" % [
+			str(p.get("name", "")), str(p.get("role", "")), int(p.get("age", 40)),
+			int(p.get("treasury", 0)), int(p.get("popularity", 50)),
+			int(p.get("games_hosted", 0)), str(p.get("faction", "neutral")).capitalize()])
+	lines.append("LANISTAE & SCHOOLS:")
+	for l in v.get("ludi", []):
+		var badges := RomanUniverse.facility_summary_badges(l)
+		lines.append("  • %s — %s (Age %d) · %dd · [%s]" % [
+			str(l.get("name", "")), str(l.get("lanista", "")), int(l.get("lanista_age", 38)),
+			int(l.get("treasury", 0)), badges])
+		for f in l.get("fighters", []):
+			if not bool(f.get("alive", true)):
+				continue
+			var st := "Free" if str(f.get("status", "slave")) == "free" else "Slave"
+			lines.append("     - %s (%s %s, Age %d) · SKL %d STR %d END %d · %s · %dW-%dL · %dd" % [
+				str(f.get("name", "")), st, Fighter.class_name_of(int(f.get("kind", 0))),
+				int(f.get("age", 20)),
+				int(round(float(f.get("skill", 40.0)))),
+				int(round(float(f.get("strength", 40.0)))),
+				int(round(float(f.get("endurance", 40.0)))),
+				str(f.get("talent_label", "Solid")),
+				int(f.get("wins", 0)), int(f.get("losses", 0)), int(f.get("peculium", 0))])
+	_wld_amph_detail.text = "\n".join(lines)

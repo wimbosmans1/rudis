@@ -57,20 +57,20 @@ func _run() -> void:
 	var cal := CareerState.new()
 	cal.legacy_path = TEST_LEGACY
 	cal.start_new(G.MURMILLO, 101)
-	_check(cal.year == -73 and cal.quarter == 1 and cal.current_date_label() == "73 BC · Q1 (Winter)",
-		"new career starts in 73 BC · Q1 (Winter)")
+	_check(cal.year == 80 and cal.quarter == 1 and cal.current_date_label() == "AD 80 · Q1 (Winter)",
+		"new career starts in AD 80 · Q1 (Winter)")
 	cal.record_bout_result(true, 80.0)
-	_check(cal.year == -73 and cal.quarter == 2 and cal.current_date_label() == "73 BC · Q2 (Spring)",
+	_check(cal.year == 80 and cal.quarter == 2 and cal.current_date_label() == "AD 80 · Q2 (Spring)",
 		"Bout 1 win advances time by 1 quarter to Q2 (Spring)")
 	cal.record_bout_result(true, 80.0)
-	_check(cal.quarter == 3 and cal.current_date_label() == "73 BC · Q3 (Summer)",
+	_check(cal.quarter == 3 and cal.current_date_label() == "AD 80 · Q3 (Summer)",
 		"Bout 2 win advances to Q3 (Summer)")
 	cal.record_bout_result(true, 80.0)
-	_check(cal.quarter == 4 and cal.current_date_label() == "73 BC · Q4 (Autumn)",
+	_check(cal.quarter == 4 and cal.current_date_label() == "AD 80 · Q4 (Autumn)",
 		"Bout 3 win advances to Q4 (Autumn)")
 	cal.record_bout_result(true, 80.0)
-	_check(cal.year == -72 and cal.quarter == 1 and cal.current_date_label() == "72 BC · Q1 (Winter)",
-		"Q4 -> Q1 rolls over from 73 BC to 72 BC")
+	_check(cal.year == 81 and cal.quarter == 1 and cal.current_date_label() == "AD 81 · Q1 (Winter)",
+		"Q4 -> Q1 rolls over from AD 80 to AD 81")
 
 	# Skip year 0 when crossing BC -> AD.
 	cal.year = -1
@@ -266,7 +266,7 @@ func _run() -> void:
 	var ls: LudusScreen = _main.menu.get_ludus_screen()
 	var bar := ls.get_status_bar()
 	var bar_texts := ls.get_status_bar_texts()
-	_check(bar.visible and bar_texts["hp"].contains("100/100") and bar_texts["money"].contains("Denarii") and bar_texts["rank"].contains("Tiro") and bar_texts["date"].contains("73 BC"),
+	_check(bar.visible and bar_texts["hp"].contains("100/100") and bar_texts["money"].contains("Denarii") and bar_texts["rank"].contains("Tiro") and bar_texts["date"].contains("AD 80"),
 		"Slave Ludus persistent top status bar shows HP, money, rank/level, and date/quarter")
 	var slave_min := ls.get_ludus_root().get_combined_minimum_size()
 	_check(slave_min.x <= 1280.0 and slave_min.y <= 720.0,

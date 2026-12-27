@@ -121,7 +121,7 @@ func _test_half_gregarii() -> void:
 	var empty := PoliticsDecree.validate_munus_card([])
 	_check(not bool(empty["ok"]) and str(empty["reason"]).contains("empty"), "empty card rejected")
 	var c := _political(CareerState.Role.EDITOR)
-	_check(c.year == 177, "fresh Editor career starts in AD 177 (ASSUMED)")
+	_check(c.year == 80, "fresh Editor career starts in AD 80 (Job 49 period lock)")
 	_check(bool(c.validate_munus_card(c.last_card_tiers)["ok"]), "default political card obeys the half-gregarii rule")
 	var rej := c.set_munus_card([G, 3, 4, 4])
 	_check(not bool(rej["ok"]) and c.last_card_tiers != [G, 3, 4, 4], "Editor card setter rejects an invalid card")

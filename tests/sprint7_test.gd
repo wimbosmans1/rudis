@@ -140,7 +140,7 @@ func _test_historical_events_and_no_duplicates() -> void:
 func _test_ai_ecosystem_and_market_recruiting() -> void:
 	var c := CareerState.new()
 	c.legacy_path = TEST_LEGACY
-	c.start_role(CareerState.Role.LANISTA, Fighter.GladiatorClass.MURMILLO, 707)
+	c.start_role(CareerState.Role.LANISTA, Fighter.GladiatorClass.MURMILLO, 707, "spartacus_73bc")
 	c.denarii = 400
 	_check(c.market_gladiators().size() >= 6, "initial living AI gladiator pool populated (%d)" % c.market_gladiators().size())
 	_check(c.rival_ludi().size() == 4, "4 rival ludi initialized")
@@ -273,11 +273,11 @@ func _test_new_career_eras_and_world_ui() -> void:
 	menu.show_new_career()
 	await _wait(2)
 	var era_btns: Dictionary = menu.get_era_buttons()
-	_check(era_btns["value"] != null and (era_btns["value"] as Button).text.contains("73 BC"),
-		"New Career defaults to 73 BC — Spartacus era")
+	_check(era_btns["value"] != null and (era_btns["value"] as Button).text.contains("AD 80"),
+		"New Career defaults to AD 80 — Colosseum era")
 	menu.cycle_era(1)
 	await _wait(1)
-	_check(menu.get_selected_era_id() == "pompeii_55ad", "cycling era moves to AD 55 — Pompeii")
+	_check(menu.get_selected_era_id() == "decree_177ad", "cycling era moves to AD 177 — Price Decree")
 	menu.select_era("colosseum_80ad")
 	await _wait(1)
 	_check((era_btns["value"] as Button).text.contains("AD 80"), "selecting Colosseum era updates Era button")

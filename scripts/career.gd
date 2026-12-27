@@ -64,7 +64,7 @@ const REST_QUARTER_HEAL := 40.0       ## ASSUMED: full quarter recovery in ludus
 const REST_QUARTER_XP := 25           ## ASSUMED: light palus conditioning XP during a rest quarter.
 
 ## Sprint 2: Quarterly time progression (1 turn = 1 quarter / 3 months, fitting Meijer's ~2-3 bouts/year).
-const START_YEAR := -73               ## Capua ludus starting year (73 BC, negative = BC, positive = AD, no year 0).
+const START_YEAR := 80                ## Job 49: Fixed AD 80 Flavian Rome / Colosseum inauguration year (negative = BC, positive = AD, no year 0).
 const QUARTER_NAMES := {
 	1: "Q1 (Winter)",
 	2: "Q2 (Spring)",
@@ -276,8 +276,16 @@ var last_economy_note := ""
 ## Sprint 7 (Jobs 36 & 34): living Roman universe, fighter aging & historical eras.
 var fighter_age: int = RomanUniverse.DEFAULT_FIGHTER_AGE
 var _quarters_lived := 0
-var starting_era_id: String = "spartacus_73bc"
+var starting_era_id: String = "colosseum_80ad"
 var world_state: Dictionary = {}
+## Jobs 48 & 49: explicit ages, individual talent, and Lanista facility tiers.
+var lanista_age: int = 38             ## ASSUMED starting age of your lanista (or yourself as Lanista).
+var opponent_age: int = 22            ## ASSUMED age of the scheduled opponent.
+var player_talent: float = 1.0        ## ASSUMED individual training talent multiplier (0.65-1.45).
+var ludus_tier: int = 0               ## 0 = Rented Yard, 1 = Basic Ludus, 2 = Full Ludus, 3 = Imperial Ludus.
+var infirmary_tier: int = 0           ## 0 = Outside Medicus, 1 = Basic Valetudinarium, 2 = Staffed Valetudinarium.
+var armoury_tier: int = 0             ## 0 = Basic Rack, 1 = Smithy & Rack, 2 = Master Armoury.
+var training_tools_tier: int = 0      ## 0 = Basic Palus, 1 = Double-Weight & Halteres, 2 = Full Conditioning Yard.
 var seen_historical_events: Array[String] = []
 var last_world_note := ""
 
@@ -341,6 +349,7 @@ func advance_quarter() -> void:
 	if _quarters_lived >= 4:
 		_quarters_lived -= 4
 		fighter_age += 1
+		lanista_age += 1
 		if manages_roster():
 			for i in roster.size():
 				if bool(roster[i].get("alive", false)):
@@ -527,7 +536,30 @@ func start_role(new_role: int, kind: int, rng_seed: int = 0, era_id: String = ""
 	last_economy_note = ""
 	fighter_age = RomanUniverse.DEFAULT_FIGHTER_AGE
 	_quarters_lived = 0
-	starting_era_id = "spartacus_73bc"
+	starting_era_id = "colosseum_80ad"
+	# Job 48 (ASSUMED): realistic starting age per role.
+	match role:
+		Role.SLAVE:
+			fighter_age = RomanUniverse.DEFAULT_FIGHTER_AGE
+			lanista_age = _rng.randi_range(34, 46)
+		Role.FREE_GLADIATOR:
+			fighter_age = _rng.randi_range(22, 27)
+			lanista_age = _rng.randi_range(34, 46)
+		Role.LANISTA:
+			fighter_age = RomanUniverse.DEFAULT_FIGHTER_AGE
+			lanista_age = _rng.randi_range(32, 44)
+		Role.EDITOR, Role.SENATOR:
+			fighter_age = _rng.randi_range(32, 48)
+			lanista_age = fighter_age
+		Role.EMPEROR:
+			fighter_age = 40
+			lanista_age = 40
+	player_talent = RomanUniverse.roll_talent(_rng)
+	# Job 49: Lanista starts in rented quarters without a full ludus or private infirmary.
+	ludus_tier = 0 if role == Role.LANISTA else (1 if is_political_role() else 0)
+	infirmary_tier = 0 if role == Role.LANISTA else (1 if is_political_role() else 0)
+	armoury_tier = 0
+	training_tools_tier = 0
 	world_state = {}
 	seen_historical_events.clear()
 	last_world_note = ""
@@ -587,7 +619,7 @@ func start_role(new_role: int, kind: int, rng_seed: int = 0, era_id: String = ""
 				str(first_f["name"]), str(second_f["name"])]
 		Role.EDITOR, Role.SENATOR, Role.EMPEROR:
 			_setup_political_start(kind)
-			starting_era_id = "decree_177ad"
+			starting_era_id = "colosseum_80ad"
 	if not era_id.is_empty() and RomanUniverse.has_era(era_id):
 		var era := RomanUniverse.get_era(era_id)
 		year = int(era["year"])
@@ -759,6 +791,7 @@ func schedule_next_bout() -> void:
 		opponent_kind = int(allowed[_rng.randi_range(0, allowed.size() - 1)])
 	opponent_rank = str(current_bout_spec()["rank"])
 	_assign_opponent_name()
+	opponent_age = clampi(19 + bout_number + posmod(RN.stable_hash(opponent_name + str(week)), 9), 18, 36)
 	if role == Role.SLAVE:
 		assign_slave_bout_by_lanista()
 
@@ -1100,7 +1133,8 @@ func _make_roster_fighter(
 		"missio_count": 0,
 		"level": 1,
 		"xp": 0,
-		"age": RomanUniverse.DEFAULT_FIGHTER_AGE,
+		"age": clampi(18 + posmod(RN.stable_hash(f_name + str(week)), 9), 18, 28),
+		"talent": RomanUniverse.roll_talent(_rng),
 		"alive": true,
 	}
 
@@ -1271,21 +1305,22 @@ func train(stat: String) -> Dictionary:
 		return {"ok": false, "message": "Cannot train %s right now." % stat}
 	actions_left -= 1
 	var cap := train_cap_for_role()
+	var step := snappedf(clampf(TRAIN_STEP * active_fighter_talent() * training_facility_multiplier(), TRAIN_STEP * 0.75, TRAIN_STEP * 1.85), 0.005)
 	match stat:
 		"strength":
-			strength_bonus = minf(cap, strength_bonus + TRAIN_STEP)
-			last_log = "Drilled at the palus. Strength is now %+d%%." % int(round(strength_bonus * 100.0))
+			strength_bonus = minf(cap, strength_bonus + step)
+			last_log = "Trained with double-weight wooden weapons, heavy cratis shield & halteres weights. Strength is now %+d%%." % int(round(strength_bonus * 100.0))
 		"endurance":
-			endurance_bonus = minf(cap, endurance_bonus + TRAIN_STEP)
-			last_log = "Ran conditioning laps. Endurance is now %+d%%." % int(round(endurance_bonus * 100.0))
+			endurance_bonus = minf(cap, endurance_bonus + step)
+			last_log = "Completed courtyard running laps, calisthenics & hordearii conditioning. Endurance is now %+d%%." % int(round(endurance_bonus * 100.0))
 		"skill":
-			skill_bonus = minf(cap, skill_bonus + TRAIN_STEP)
-			last_log = "Sparred with the doctores. Skill is now %+d%%." % int(round(skill_bonus * 100.0))
+			skill_bonus = minf(cap, skill_bonus + step)
+			last_log = "Sparred with wooden rudis & palus post drills. Skill is now %+d%%." % int(round(skill_bonus * 100.0))
 	var xp_res := add_xp(XP_STAT_TRAIN)
 	if bool(xp_res["leveled_up"]):
 		last_log += " Reached Lv %d (%s)!" % [level, ludus_rank_name()]
 	_sync_to_selected_fighter()
-	return {"ok": true, "message": last_log, "xp_gain": XP_STAT_TRAIN, "leveled_up": bool(xp_res["leveled_up"])}
+	return {"ok": true, "message": last_log, "xp_gain": XP_STAT_TRAIN, "stat_gain": step, "leveled_up": bool(xp_res["leveled_up"])}
 
 
 ## Sprint 2: Authentic Roman palus post training using double-weight wooden
@@ -1356,8 +1391,30 @@ func rest_quarter() -> Dictionary:
 	}
 
 
+func medicus_cost_for_facilities() -> int:
+	## ASSUMED: Tier 0 outside medicus costs 8d (baseline), Tier 1 valetudinarium 5d, Tier 2 staffed 2d.
+	match clampi(infirmary_tier, 0, 2):
+		1:
+			return 5
+		2:
+			return 2
+		_:
+			return MEDICUS_COST
+
+
+func medicus_heal_for_facilities() -> float:
+	## ASSUMED: Tier 0 outside medicus heals 50 HP (baseline), Tier 1 65 HP, Tier 2 80 HP.
+	match clampi(infirmary_tier, 0, 2):
+		1:
+			return 65.0
+		2:
+			return 80.0
+		_:
+			return MEDICUS_HEAL
+
+
 func will_use_medicus() -> bool:
-	return denarii >= MEDICUS_COST
+	return denarii >= medicus_cost_for_facilities()
 
 
 func can_rest_or_heal() -> bool:
@@ -1369,11 +1426,14 @@ func rest_or_heal() -> Dictionary:
 		return {"ok": false, "message": "Already at full health or no actions left."}
 	actions_left -= 1
 	var before := health
+	var m_cost := medicus_cost_for_facilities()
+	var m_heal := medicus_heal_for_facilities()
 	if will_use_medicus():
-		denarii -= MEDICUS_COST
-		health = minf(START_HEALTH, health + MEDICUS_HEAL)
-		last_log = "Paid the medicus (%dd). Recovered +%d HP (now %d / 100)." % [
-			MEDICUS_COST, int(round(health - before)), int(round(health))]
+		denarii -= m_cost
+		health = minf(START_HEALTH, health + m_heal)
+		var source := "valetudinarium medicus" if infirmary_tier >= 1 else "outside medicus"
+		last_log = "Paid the %s (%dd). Recovered +%d HP (now %d / 100)." % [
+			source, m_cost, int(round(health - before)), int(round(health))]
 	else:
 		health = minf(START_HEALTH, health + REST_FREE_HEAL)
 		last_log = "Rested in the cells. Recovered +%d HP (now %d / 100)." % [
@@ -2066,6 +2126,14 @@ func save_to_disk(path: String = SAVE_PATH) -> bool:
 	cfg.set_value("career", "starting_era_id", starting_era_id)
 	cfg.set_value("career", "world_state", world_state)
 	cfg.set_value("career", "seen_historical_events", seen_historical_events)
+	# Jobs 48 & 49: ages, talent & facility tiers.
+	cfg.set_value("career", "lanista_age", lanista_age)
+	cfg.set_value("career", "opponent_age", opponent_age)
+	cfg.set_value("career", "player_talent", player_talent)
+	cfg.set_value("career", "ludus_tier", ludus_tier)
+	cfg.set_value("career", "infirmary_tier", infirmary_tier)
+	cfg.set_value("career", "armoury_tier", armoury_tier)
+	cfg.set_value("career", "training_tools_tier", training_tools_tier)
 	return cfg.save(path) == OK
 
 
@@ -2194,7 +2262,7 @@ func load_from_disk(path: String = SAVE_PATH) -> bool:
 	# Sprint 7: backward-compatible defaults for older saves.
 	fighter_age = maxi(16, int(cfg.get_value("career", "fighter_age", RomanUniverse.DEFAULT_FIGHTER_AGE)))
 	_quarters_lived = clampi(int(cfg.get_value("career", "quarters_lived", 0)), 0, 3)
-	starting_era_id = str(cfg.get_value("career", "starting_era_id", "decree_177ad" if is_political_role() else "spartacus_73bc"))
+	starting_era_id = str(cfg.get_value("career", "starting_era_id", "colosseum_80ad"))
 	var raw_world = cfg.get_value("career", "world_state", {})
 	world_state = raw_world.duplicate(true) if raw_world is Dictionary else {}
 	seen_historical_events.clear()
@@ -2214,7 +2282,21 @@ func load_from_disk(path: String = SAVE_PATH) -> bool:
 	opponent_lanista = RN.clean(cfg.get_value("career", "opponent_lanista", ""))
 	if is_political_role() and roster.is_empty():
 		_setup_political_roster(player_kind)
+	# Jobs 48 & 49: load or backfill ages, talent & facilities for older saves.
+	lanista_age = maxi(24, int(cfg.get_value("career", "lanista_age", 34 + posmod(RN.stable_hash(lanista_name), 14))))
+	opponent_age = maxi(18, int(cfg.get_value("career", "opponent_age", 20 + posmod(RN.stable_hash(opponent_name + str(bout_number)), 11))))
+	player_talent = clampf(float(cfg.get_value("career", "player_talent", RomanUniverse.deterministic_talent("player:%d" % name_seed))), RomanUniverse.TALENT_MIN, RomanUniverse.TALENT_MAX)
+	ludus_tier = clampi(int(cfg.get_value("career", "ludus_tier", 1 if is_political_role() else 0)), 0, 3)
+	infirmary_tier = clampi(int(cfg.get_value("career", "infirmary_tier", 1 if is_political_role() else 0)), 0, 2)
+	armoury_tier = clampi(int(cfg.get_value("career", "armoury_tier", 0)), 0, 2)
+	training_tools_tier = clampi(int(cfg.get_value("career", "training_tools_tier", 0)), 0, 2)
+	for i in roster.size():
+		if not roster[i].has("age"):
+			roster[i]["age"] = 19 + posmod(RN.stable_hash(str(roster[i].get("name", i))), 9)
+		if not roster[i].has("talent"):
+			roster[i]["talent"] = RomanUniverse.deterministic_talent("roster:%d:%s" % [name_seed, str(roster[i].get("name", i))])
 	ensure_world_state()
+	RomanUniverse.ensure_amphitheatres_populated(world_state, year, _rng)
 	_backfill_names(legacy_names)
 	return true
 
@@ -2572,7 +2654,7 @@ static func list_slots() -> Array[Dictionary]:
 # (Editor, Senator, Emperor). Balance numbers are ASSUMED.
 # ---------------------------------------------------------------------------
 
-const POLITICAL_START_YEAR := 177          ## ASSUMED: a fresh political career opens in AD 177, the year of the decree.
+const POLITICAL_START_YEAR := 80           ## Job 49: Fixed AD 80 starting year for all careers (Colosseum inauguration).
 const EDITOR_START_DENARII := 400         ## ASSUMED: starting treasury for a fresh Editor.
 const SENATOR_START_DENARII := 700        ## ASSUMED: starting treasury for a fresh Senator.
 const EMPEROR_START_DENARII := 1200       ## ASSUMED: starting treasury for a fresh Emperor.
@@ -3071,6 +3153,8 @@ func ensure_world_state() -> void:
 		if not school_name.is_empty():
 			_resolve_rival_school_collisions()
 			_reconcile_fighter_names()
+	else:
+		RomanUniverse.ensure_amphitheatres_populated(world_state, year, _rng)
 
 
 func _record_initial_historical_events() -> void:
@@ -3168,6 +3252,7 @@ func recruit_market_gladiator(ai_id: int) -> Dictionary:
 		f_name = RN.gladiator("%d:hire:%d" % [name_seed, ai_id], _career_fighter_names(true))
 	var recruit := _make_roster_fighter(f_name, kind_i, g_tier, stat_b, stat_b, stat_b)
 	recruit["age"] = int(af.get("age", RomanUniverse.DEFAULT_FIGHTER_AGE))
+	recruit["talent"] = clampf(float(af.get("talent", RomanUniverse.roll_talent(_rng))), RomanUniverse.TALENT_MIN, RomanUniverse.TALENT_MAX)
 	recruit["wins"] = int(af.get("wins", 0))
 	recruit["losses"] = int(af.get("losses", 0))
 	recruit["level"] = maxi(1, 1 + tier_i)
@@ -3607,3 +3692,148 @@ func munus_card_fighter_names() -> Array:
 		used.append(n)
 		out.append(n)
 	return out
+
+# ---------------------------------------------------------------------------
+# Jobs 48 & 49: Talent, Facility Progression & 45-Amphitheatre World Accessors
+# ---------------------------------------------------------------------------
+
+func active_fighter_talent() -> float:
+	if manages_roster():
+		var f := selected_fighter()
+		if not f.is_empty():
+			return clampf(float(f.get("talent", 1.0)), RomanUniverse.TALENT_MIN, RomanUniverse.TALENT_MAX)
+	return clampf(player_talent, RomanUniverse.TALENT_MIN, RomanUniverse.TALENT_MAX)
+
+
+func active_fighter_talent_label() -> String:
+	return RomanUniverse.talent_label(active_fighter_talent())
+
+
+func training_facility_multiplier() -> float:
+	## ASSUMED: Ludus tier (+10% per tier) * Training Tools tier (1.0 / 1.15 / 1.30).
+	var lt := clampi(ludus_tier, 0, 3)
+	var tt := clampi(training_tools_tier, 0, 2)
+	return (1.0 + 0.10 * float(lt)) * RomanUniverse.FACILITY_TOOLS_MULT[tt]
+
+
+func facility_info(facility_id: String) -> Dictionary:
+	match facility_id:
+		"ludus":
+			var t := clampi(ludus_tier, 0, 3)
+			var max_t := 3
+			return {
+				"id": "ludus",
+				"title": "Ludus Quarters",
+				"tier": t,
+				"max_tier": max_t,
+				"label": RomanUniverse.ludus_tier_name(t),
+				"next_label": RomanUniverse.ludus_tier_name(t + 1) if t < max_t else "Maxed",
+				"next_cost": RomanUniverse.FACILITY_LUDUS_COSTS[t + 1] if t < max_t else 0,
+			}
+		"infirmary":
+			var t := clampi(infirmary_tier, 0, 2)
+			var max_t := 2
+			return {
+				"id": "infirmary",
+				"title": "Infirmary (Valetudinarium)",
+				"tier": t,
+				"max_tier": max_t,
+				"label": RomanUniverse.infirmary_tier_name(t),
+				"next_label": RomanUniverse.infirmary_tier_name(t + 1) if t < max_t else "Maxed",
+				"next_cost": RomanUniverse.FACILITY_INFIRMARY_COSTS[t + 1] if t < max_t else 0,
+			}
+		"armoury":
+			var t := clampi(armoury_tier, 0, 2)
+			var max_t := 2
+			return {
+				"id": "armoury",
+				"title": "Armoury",
+				"tier": t,
+				"max_tier": max_t,
+				"label": RomanUniverse.armoury_tier_name(t),
+				"next_label": RomanUniverse.armoury_tier_name(t + 1) if t < max_t else "Maxed",
+				"next_cost": RomanUniverse.FACILITY_ARMOURY_COSTS[t + 1] if t < max_t else 0,
+			}
+		"training_tools":
+			var t := clampi(training_tools_tier, 0, 2)
+			var max_t := 2
+			return {
+				"id": "training_tools",
+				"title": "Training Tools",
+				"tier": t,
+				"max_tier": max_t,
+				"label": RomanUniverse.tools_tier_name(t),
+				"next_label": RomanUniverse.tools_tier_name(t + 1) if t < max_t else "Maxed",
+				"next_cost": RomanUniverse.FACILITY_TOOLS_COSTS[t + 1] if t < max_t else 0,
+			}
+		_:
+			return {}
+	return {}
+
+
+func can_upgrade_facility(facility_id: String) -> bool:
+	if not active or not manages_roster():
+		return false
+	var info := facility_info(facility_id)
+	if info.is_empty():
+		return false
+	if int(info["tier"]) >= int(info["max_tier"]):
+		return false
+	return denarii >= int(info["next_cost"])
+
+
+func upgrade_facility(facility_id: String) -> Dictionary:
+	var info := facility_info(facility_id)
+	if info.is_empty():
+		return {"ok": false, "message": "Unknown facility: %s" % facility_id}
+	if not manages_roster():
+		return {"ok": false, "message": "Only a Lanista or political patron can upgrade ludus facilities."}
+	if int(info["tier"]) >= int(info["max_tier"]):
+		return {"ok": false, "message": "%s is already at maximum tier (%s)." % [str(info["title"]), str(info["label"])]}
+	var cost := int(info["next_cost"])
+	if denarii < cost:
+		return {"ok": false, "message": "Need %dd to upgrade to %s (have %dd)." % [cost, str(info["next_label"]), denarii]}
+	denarii -= cost
+	var new_tier := int(info["tier"]) + 1
+	match facility_id:
+		"ludus":
+			ludus_tier = new_tier
+		"infirmary":
+			infirmary_tier = new_tier
+		"armoury":
+			armoury_tier = new_tier
+		"training_tools":
+			training_tools_tier = new_tier
+	var new_label := str(info["next_label"])
+	record_ledger("facility", -cost, "Upgraded %s to %s" % [str(info["title"]), new_label])
+	last_log = "Upgraded %s to %s (-%dd)." % [str(info["title"]), new_label, cost]
+	save_to_disk()
+	return {"ok": true, "message": last_log, "tier": new_tier, "cost": cost, "label": new_label}
+
+
+func facilities_summary() -> String:
+	return "%s · %s · %s · %s" % [
+		RomanUniverse.ludus_tier_name(ludus_tier),
+		RomanUniverse.infirmary_tier_name(infirmary_tier),
+		RomanUniverse.tools_tier_name(training_tools_tier),
+		RomanUniverse.armoury_tier_name(armoury_tier),
+	]
+
+
+func world_amphitheatres() -> Dictionary:
+	ensure_world_state()
+	var a = world_state.get("amphitheatres", {})
+	return a if a is Dictionary else {}
+
+
+func world_amphitheatre(arena_id: String) -> Dictionary:
+	var all := world_amphitheatres()
+	if all.has(arena_id):
+		return all[arena_id]
+	return {}
+
+
+func last_quarter_economy() -> Dictionary:
+	ensure_world_state()
+	var e = world_state.get("last_quarter_economy", {})
+	return e if e is Dictionary else {}

@@ -63,7 +63,7 @@ var _violence_buttons: Array[Button] = []
 var _selected_role: int = CareerState.Role.SLAVE
 var _role_buttons: Array[Button] = []
 ## Sprint 7 (Job 34): selectable historical starting era on New Career.
-var _selected_era_id: String = "spartacus_73bc"
+var _selected_era_id: String = "colosseum_80ad"
 var _era_explicitly_chosen := false
 var _new_career_subtitle: Label
 var _era_prev_button: Button
@@ -718,7 +718,7 @@ func _make_role_row() -> VBoxContainer:
 func _on_role_button(role: int) -> void:
 	select_role(role)
 	if not _era_explicitly_chosen:
-		_selected_era_id = "decree_177ad" if role >= CareerState.Role.EDITOR else "spartacus_73bc"
+		_selected_era_id = "colosseum_80ad"
 		_refresh_era_selector()
 
 
