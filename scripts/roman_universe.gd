@@ -591,7 +591,11 @@ static func _make_ai_fighter(id_num: int, used_names: Array, rng: RandomNumberGe
 		var fallback: Dictionary = RIVAL_LUDI_TEMPLATES[posmod(id_num, RIVAL_LUDI_TEMPLATES.size())]
 		ludus_name = str(fallback["name"])
 		ludus_owner = str(fallback["lanista"])
-	var talent := roll_talent(rng)
+	var h_cm := SF.roll_height_cm(rng)
+	var w_kg := SF.roll_weight_kg(rng, h_cm)
+	var left_h := SF.roll_is_left_handed(rng)
+	var pots := SF.roll_potentials(rng, h_cm, w_kg)
+	var talent := float(pots["overall"])
 	var base_stat := 86.0 + float(tier) * 9.5  ## ASSUMED 100-mean scale across market tiers 0..3.
 	var skill_v := snappedf(clampf(roll_normal(rng, base_stat, 9.0), STAT_MIN, STAT_MAX), 0.1)
 	var str_v := snappedf(clampf(roll_normal(rng, base_stat, 9.0), STAT_MIN, STAT_MAX), 0.1)
@@ -599,9 +603,6 @@ static func _make_ai_fighter(id_num: int, used_names: Array, rng: RandomNumberGe
 	var end_v := snappedf(clampf(roll_normal(rng, base_stat, 9.0), STAT_MIN, STAT_MAX), 0.1)
 	var tgh_v := snappedf(clampf(roll_normal(rng, base_stat, 9.0), STAT_MIN, STAT_MAX), 0.1)
 	var brav_v := snappedf(clampf(roll_normal(rng, 92.0 + float(tier) * 6.0, 10.0), STAT_MIN, STAT_MAX), 0.1)
-	var h_cm := SF.roll_height_cm(rng)
-	var w_kg := SF.roll_weight_kg(rng, h_cm)
-	var left_h := SF.roll_is_left_handed(rng)
 	return {
 		"id": id_num,
 		"name": chosen_name,
@@ -628,6 +629,7 @@ static func _make_ai_fighter(id_num: int, used_names: Array, rng: RandomNumberGe
 		"talent": talent,
 		"talent_score": talent_score(talent),
 		"talent_label": talent_label(talent),
+		"potentials": pots,
 		"peculium": w * 4 + tier * 6,
 		"market_value": market_cost_for_tier(tier),
 		"ludus": ludus_name,
@@ -1208,7 +1210,7 @@ static func _compute_fighter_tier(f: Dictionary) -> int:
 ## Migrates legacy 0-100 scale saves cleanly to the 100-mean scale (old 50 -> 100).
 static func migrate_world_stat_scale(world_state: Dictionary) -> void:
 	var scale_done := int(world_state.get("stat_scale", 0)) >= STAT_SCALE_VERSION
-	if scale_done and bool(world_state.get("sprint8_backfilled", false)):
+	if scale_done and bool(world_state.get("sprint8_backfilled", false)) and bool(world_state.get("job66_backfilled", false)):
 		return
 	var migrate_fighter := func(f: Dictionary) -> void:
 		var sk := float(f.get("skill", 50.0))
@@ -1233,6 +1235,9 @@ static func migrate_world_stat_scale(world_state: Dictionary) -> void:
 				f["height_cm"] = int(phys["height_cm"])
 			if not f.has("weight_kg"):
 				f["weight_kg"] = float(phys["weight_kg"])
+		if not f.has("potentials") or not (f["potentials"] is Dictionary) or (f["potentials"] as Dictionary).is_empty():
+			var p_bf := SF.backfill_potentials(str(f.get("name", "f")) + ":" + str(f.get("id", 0)), float(f.get("talent", 1.0)), int(f.get("height_cm", int(SF.HEIGHT_MEAN_CM))), float(f.get("weight_kg", SF.WEIGHT_MEAN_KG)))
+			f["potentials"] = p_bf
 		if not f.has("talent_score"):
 			f["talent_score"] = talent_score(float(f.get("talent", 1.0)))
 		f["tier"] = _compute_fighter_tier(f)
@@ -1257,6 +1262,7 @@ static func migrate_world_stat_scale(world_state: Dictionary) -> void:
 							migrate_fighter.call(f)
 	world_state["stat_scale"] = STAT_SCALE_VERSION
 	world_state["sprint8_backfilled"] = true
+	world_state["job66_backfilled"] = true
 
 
 static func _free_share(arena_id: String) -> float:
@@ -1317,7 +1323,11 @@ static func _make_world_fighter(
 		age = rng.randi_range(19, 28) if is_free else rng.randi_range(16, 22)
 	else:
 		age = rng.randi_range(17, 36)
-	var talent := roll_talent(rng)
+	var h_cm := SF.roll_height_cm(rng)
+	var w_kg := SF.roll_weight_kg(rng, h_cm)
+	var left_h := SF.roll_is_left_handed(rng)
+	var pots := SF.roll_potentials(rng, h_cm, w_kg)
+	var talent := float(pots["overall"])
 	# ASSUMED 100-mean IQ-style bell curve:
 	# - Raw young slaves enter around ~88 (sd 11)
 	# - Newly signed free auctorati enter around ~96 (sd 12)
@@ -1337,9 +1347,6 @@ static func _make_world_fighter(
 	var tgh_v := snappedf(clampf(roll_normal(rng, base_mean, sd), STAT_MIN, STAT_MAX), 0.1)
 	var brav_mean := (102.0 if is_free else 92.0) if young_recruit else (96.0 + float(size_tier) * 2.0 + (4.0 if is_free else 0.0))
 	var brav_v := snappedf(clampf(roll_normal(rng, brav_mean, 14.0), STAT_MIN, STAT_MAX), 0.1)
-	var h_cm := SF.roll_height_cm(rng)
-	var w_kg := SF.roll_weight_kg(rng, h_cm)
-	var left_h := SF.roll_is_left_handed(rng)
 	var w := 0 if young_recruit else rng.randi_range(0, 2 + size_tier * 2 + maxi(0, int((age - 22) / 3)))
 	var l := 0 if young_recruit else rng.randi_range(0, 2 + maxi(0, int((age - 24) / 4)))
 	var fame := w * 10 + (15 if is_free else 0)
@@ -1367,6 +1374,7 @@ static func _make_world_fighter(
 		"talent": talent,
 		"talent_score": talent_score(talent),
 		"talent_label": talent_label(talent),
+		"potentials": pots,
 		"peculium": rng.randi_range(4, 14) if young_recruit else rng.randi_range(10, 26 + size_tier * 16),
 		"alive": true,
 		"ludus_id": ludus_id,
@@ -2230,13 +2238,24 @@ static func _tick_living_amphitheatres(
 			# Train & heal surviving fighters on 100-mean scale (talent-driven physiological ceiling, ASSUMED).
 			var heal_cost := FACILITY_INFIRMARY_HEAL_COST[inf_tier]
 			var heal_amt := 26.0 if inf_tier == 0 else (38.0 if inf_tier == 1 else 52.0)
+			var base_br := 96.5 + (lan_bonus - 1.0) * 16.0
+			var base_c := base_br + (tools_mult - 1.0) * 22.0
 			for f in living:
-				var f_age := int(f.get("age", 22))
-				var ftal := float(f.get("talent", 1.0))
+				var f_age := int(f["age"])
+				var ftal := float(f["talent"])
 				var age_f := growth_age_factor(f_age)
 
-				# Individual ceiling centered on ~104 for average talent (1.00), ~78 for modest (0.70), ~150+ for prodigy (1.42) in top yard.
-				var ceiling := 96.5 + (ftal - 1.0) * 105.0 + (tools_mult - 1.0) * 22.0 + (lan_bonus - 1.0) * 16.0
+				# Job 66: shared per-stat physiological ceilings (same formula as player training).
+				var fpots: Dictionary = f["potentials"] if f.has("potentials") else {}
+				if fpots.is_empty():
+					fpots = SF.backfill_potentials(str(f.get("name", "f")) + ":" + str(f.get("id", 0)), ftal, int(f.get("height_cm", int(SF.HEIGHT_MEAN_CM))), float(f.get("weight_kg", SF.WEIGHT_MEAN_KG)))
+					f["potentials"] = fpots
+				var c_sk := clampf(base_c + (float(fpots["skill"]) - 1.0) * 105.0, 72.0, 175.0) + 1.0
+				var c_st := clampf(base_c + (float(fpots["strength"]) - 1.0) * 105.0, 72.0, 175.0)
+				var c_sp := clampf(base_c + (float(fpots["speed"]) - 1.0) * 105.0, 72.0, 175.0)
+				var c_en := clampf(base_c + (float(fpots["endurance"]) - 1.0) * 105.0, 72.0, 175.0)
+				var c_tg := clampf(base_c + (float(fpots["toughness"]) - 1.0) * 105.0, 72.0, 175.0)
+				var c_br := clampf(base_br + (float(fpots["bravery"]) - 1.0) * 105.0, 72.0, 175.0)
 				var sk := float(f.get("skill", STAT_MEAN))
 				var st := float(f.get("strength", STAT_MEAN))
 				var sp := float(f.get("speed", STAT_MEAN))
@@ -2247,19 +2266,19 @@ static func _tick_living_amphitheatres(
 				var phys_decay := 0.0 if f_age <= 32 else (float(f_age - 32) * 0.35)
 				var sk_decay := 0.0 if f_age <= 37 else (float(f_age - 37) * 0.18)
 
-				var g_sk := (ceiling + 1.0 - sk) * (0.095 * age_f if sk < ceiling + 1.0 else 0.03)
-				var g_st := (ceiling - st) * (0.095 * age_f if st < ceiling else 0.03)
-				var g_sp := (ceiling - sp) * (0.095 * age_f if sp < ceiling else 0.03)
-				var g_en := (ceiling - en) * (0.095 * age_f if en < ceiling else 0.03)
-				var g_tg := (ceiling - tg) * (0.095 * age_f if tg < ceiling else 0.03)
+				var g_sk := (c_sk - sk) * (0.095 * age_f if sk < c_sk else 0.03)
+				var g_st := (c_st - st) * (0.095 * age_f if st < c_st else 0.03)
+				var g_sp := (c_sp - sp) * (0.095 * age_f if sp < c_sp else 0.03)
+				var g_en := (c_en - en) * (0.095 * age_f if en < c_en else 0.03)
+				var g_tg := (c_tg - tg) * (0.095 * age_f if tg < c_tg else 0.03)
 
 				f["skill"] = snappedf(clampf(sk + g_sk * rng.randf_range(0.80, 1.20) - sk_decay, STAT_MIN, STAT_MAX), 0.1)
 				f["strength"] = snappedf(clampf(st + g_st * rng.randf_range(0.80, 1.20) - phys_decay, STAT_MIN, STAT_MAX), 0.1)
 				f["speed"] = snappedf(clampf(sp + g_sp * rng.randf_range(0.80, 1.20) - phys_decay, STAT_MIN, STAT_MAX), 0.1)
 				f["endurance"] = snappedf(clampf(en + g_en * rng.randf_range(0.80, 1.20) - phys_decay, STAT_MIN, STAT_MAX), 0.1)
 				f["toughness"] = snappedf(clampf(tg + g_tg * rng.randf_range(0.80, 1.20) - phys_decay * 0.7, STAT_MIN, STAT_MAX), 0.1)
-				# Gentle mean-reversion on bravery when idle.
-				f["bravery"] = snappedf(clampf(br + (STAT_MEAN - br) * 0.025, STAT_MIN, STAT_MAX), 0.1)
+				# Gentle drift toward personal grit/bravery potential when idle.
+				f["bravery"] = snappedf(clampf(br + (c_br - br) * 0.025, STAT_MIN, STAT_MAX), 0.1)
 				f["tier"] = _compute_fighter_tier(f)
 				f["market_value"] = _compute_market_value(f)
 

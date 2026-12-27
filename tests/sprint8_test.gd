@@ -27,6 +27,7 @@ func _run() -> void:
 	_test_job65_toughness_and_scaeva()
 	_test_job62_variety_and_special_finisher()
 	await _test_job58_lanista_assignment_and_ui()
+	_test_job66_correlated_potentials()
 	_test_legacy_save_backfill()
 	print("SPRINT 8 SUMMARY: %d passed, %d failed" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
@@ -341,7 +342,95 @@ func _test_legacy_save_backfill() -> void:
 	var af: Dictionary = loaded.world_state["ai_gladiators"][0]
 	_check(ok and int(st["height_cm"]) >= SF.HEIGHT_MIN_CM and float(st["weight_kg"]) >= SF.WEIGHT_MIN_KG,
 		"legacy career save backfills player height (%d cm) and weight (%.1f kg)" % [int(st["height_cm"]), float(st["weight_kg"])])
-	_check(af.has("speed") and af.has("toughness") and af.has("height_cm") and af.has("weight_kg") and af.has("is_left_handed"),
+	_check(loaded.player_potentials.has("domains") and loaded.player_potentials.has("strength"),
+		"legacy career save backfills correlated 4-domain & 6-stat potentials")
+	_check(af.has("speed") and af.has("toughness") and af.has("height_cm") and af.has("weight_kg") and af.has("is_left_handed") and af.has("potentials"),
 		"legacy world save backfills speed (%.1f), toughness (%.1f), height (%d), weight (%.1f), scaeva (%s)" % [
 			float(af["speed"]), float(af["toughness"]), int(af["height_cm"]), float(af["weight_kg"]), str(af["is_left_handed"])])
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
+
+func _test_job66_correlated_potentials() -> void:
+	print("--- Job 66: Divided Correlated Talents & Per-Stat Potential Ceilings ---")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 6601
+	var big_pow := 0.0
+	var small_pow := 0.0
+	var lean_qk := 0.0
+	var heavy_qk := 0.0
+	var big_iq := 0.0
+	var small_iq := 0.0
+	var big_grit := 0.0
+	var small_grit := 0.0
+	var explosive_heavy := 0
+	const N := 400
+	for _i in N:
+		var p_big := SF.roll_potentials(rng, 180, 92.0)
+		var p_small := SF.roll_potentials(rng, 158, 62.0)
+		var p_lean := SF.roll_potentials(rng, 168, 63.0)
+		var p_heavy := SF.roll_potentials(rng, 174, 96.0)
+		big_pow += (float(p_big["strength"]) + float(p_big["toughness"])) * 0.5
+		small_pow += (float(p_small["strength"]) + float(p_small["toughness"])) * 0.5
+		lean_qk += (float(p_lean["speed"]) + float(p_lean["endurance"])) * 0.5
+		heavy_qk += (float(p_heavy["speed"]) + float(p_heavy["endurance"])) * 0.5
+		big_iq += float(p_big["skill"])
+		small_iq += float(p_small["skill"])
+		big_grit += float(p_big["bravery"])
+		small_grit += float(p_small["bravery"])
+		if float(p_heavy["speed"]) >= 1.12:
+			explosive_heavy += 1
+	big_pow /= float(N)
+	small_pow /= float(N)
+	lean_qk /= float(N)
+	heavy_qk /= float(N)
+	big_iq /= float(N)
+	small_iq /= float(N)
+	big_grit /= float(N)
+	small_grit /= float(N)
+	print("  Correlated potentials (N=%d): Power big=%.3f vs small=%.3f | Quick lean=%.3f vs heavy=%.3f | IQ big=%.3f vs small=%.3f | Grit big=%.3f vs small=%.3f | rare explosive heavyweights=%d" % [
+		N, big_pow, small_pow, lean_qk, heavy_qk, big_iq, small_iq, big_grit, small_grit, explosive_heavy])
+	_check(big_pow > small_pow + 0.15, "tall/heavy frame correlates with higher Power/Durability potential (%.3f vs %.3f)" % [big_pow, small_pow])
+	_check(lean_qk > heavy_qk + 0.12, "lean frame correlates with higher Quickness/Conditioning potential (%.3f vs %.3f)" % [lean_qk, heavy_qk])
+	_check(explosive_heavy >= 1, "bell curve still allows rare explosive heavyweights (%d/%d)" % [explosive_heavy, N])
+	_check(absf(big_iq - small_iq) < 0.04 and absf(big_grit - small_grit) < 0.04,
+		"Combat IQ (diff %.3f) and Grit (diff %.3f) stay independent of body size" % [absf(big_iq - small_iq), absf(big_grit - small_grit)])
+
+	# Player training tapers near personal per-stat ceiling & respects physiological limit.
+	var c := CareerState.new()
+	c.start_role(CareerState.Role.FREE_GLADIATOR, Fighter.GladiatorClass.MURMILLO, 6602)
+	c.player_potentials = {
+		"domains": {"power": 1.25, "quickness": 0.75, "combat_iq": 1.05, "grit": 1.00},
+		"strength": 1.25, "toughness": 1.22, "speed": 0.75, "endurance": 0.76, "skill": 1.05, "bravery": 1.00, "overall": 1.01,
+	}
+	c.strength_bonus = -0.15
+	c.speed_bonus = -0.15
+	var str_ceil := c.stat_ceiling_100("strength")
+	var spd_ceil := c.stat_ceiling_100("speed")
+	_check(str_ceil > spd_ceil + 30.0, "personal per-stat ceilings diverge by domain (STR %.1f vs SPD %.1f)" % [str_ceil, spd_ceil])
+
+	# Train strength well below ceiling vs near ceiling -> taper shrinks gain!
+	c.actions_left = 10
+	var r_low := c.train("strength")
+	var gain_low := float(r_low["stat_gain"])
+	c.strength_bonus = minf(c.train_cap_for_role() - 0.03, (str_ceil - 105.0) / 100.0)
+	var r_near := c.train("strength")
+	var gain_near := float(r_near["stat_gain"])
+	_check(gain_low > gain_near, "training gain tapers as stat nears personal ceiling (%.3f -> %.3f)" % [gain_low, gain_near])
+
+	# Once at personal ceiling, cannot train that stat past physiological limit (while high-ceiling stat still trains).
+	c.speed_bonus = (spd_ceil - 100.0) / 100.0 + 0.01
+	_check(not c.can_train("speed") and c.can_train("strength"),
+		"cannot train Speed past its personal ceiling (%.1f) while Strength (%.1f) remains trainable" % [spd_ceil, str_ceil])
+
+	# Facilities / doctores raise effective ceiling.
+	var ceil_before := c.stat_ceiling_100("strength")
+	c.ludus_tier = 2
+	c.training_tools_tier = 2
+	_check(c.stat_ceiling_100("strength") > ceil_before + 5.0,
+		"upgrading ludus & training tools raises effective ceiling (%.1f -> %.1f)" % [ceil_before, c.stat_ceiling_100("strength")])
+
+	# English & Latin scouting labels.
+	var en_s := SF.potential_summary(c.player_potentials, false)
+	var la_s := SF.potential_summary(c.player_potentials, true)
+	_check(en_s.contains("Potential:") and en_s.contains("Power 125") and la_s.contains("Indoles:") and la_s.contains("Vis 125"),
+		"English & Latin potential scouting summaries render cleanly (%s | %s)" % [en_s, la_s])

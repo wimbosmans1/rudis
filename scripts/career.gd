@@ -306,7 +306,8 @@ var world_state: Dictionary = {}
 ## Jobs 48 & 49: explicit ages, individual talent, and Lanista facility tiers.
 var lanista_age: int = 38             ## ASSUMED starting age of your lanista (or yourself as Lanista).
 var opponent_age: int = 22            ## ASSUMED age of the scheduled opponent.
-var player_talent: float = 1.0        ## ASSUMED individual training talent multiplier (0.65-1.45).
+var player_talent: float = 1.0        ## ASSUMED derived overall talent multiplier (0.65-1.45) from 4 domains.
+var player_potentials: Dictionary = {} ## Job 66: 4-domain & 6-stat correlated potentials.
 var ludus_tier: int = 0               ## 0 = Rented Yard, 1 = Basic Ludus, 2 = Full Ludus, 3 = Imperial Ludus.
 var infirmary_tier: int = 0           ## 0 = Outside Medicus, 1 = Basic Valetudinarium, 2 = Staffed Valetudinarium.
 var armoury_tier: int = 0             ## 0 = Basic Rack, 1 = Smithy & Rack, 2 = Master Armoury.
@@ -646,6 +647,8 @@ func start_role(new_role: int, kind: int, rng_seed: int = 0, era_id: String = ""
 	height_cm = SF.roll_height_cm(_rng)
 	weight_kg = SF.roll_weight_kg(_rng, height_cm)
 	is_left_handed = SF.roll_is_left_handed(_rng)
+	player_potentials = SF.roll_potentials(_rng, height_cm, weight_kg)
+	player_talent = float(player_potentials["overall"])
 	lanista_assignment_reason_en = ""
 	lanista_assignment_reason_la = ""
 	match role:
@@ -680,6 +683,8 @@ func start_role(new_role: int, kind: int, rng_seed: int = 0, era_id: String = ""
 			toughness_bonus = 0.0
 			skill_bonus = 0.0
 			bravery_bonus = 0.0
+			for sk in ["strength", "toughness", "speed", "endurance", "skill", "bravery"]:
+				player_potentials[sk] = maxf(float(player_potentials.get(sk, 1.0)), 1.02)  ## ASSUMED proven free fighter baseline potential
 			level = 2
 			xp = 0
 			generate_auctoramentum_offers()
@@ -1225,6 +1230,9 @@ func _make_roster_fighter(
 		f_name = RN.gladiator("%d:new:%d:%d" % [name_seed, week, roster.size()], _career_fighter_names(true))
 	var rf_h := SF.roll_height_cm(_rng)
 	var rf_w := SF.roll_weight_kg(_rng, rf_h)
+	var rf_pots := SF.roll_potentials(_rng, rf_h, rf_w)
+	for sk in ["strength", "toughness", "speed", "endurance", "skill", "bravery"]:
+		rf_pots[sk] = maxf(float(rf_pots.get(sk, 1.0)), 0.98)  ## ASSUMED vetted ludus recruit baseline potential
 	return {
 		"name": f_name,
 		"kind": kind,
@@ -1248,7 +1256,8 @@ func _make_roster_fighter(
 		"level": 1,
 		"xp": 0,
 		"age": clampi(18 + posmod(RN.stable_hash(f_name + str(week)), 9), 18, 28),
-		"talent": RomanUniverse.roll_talent(_rng),
+		"talent": float(rf_pots["overall"]),
+		"potentials": rf_pots,
 		"alive": true,
 	}
 
@@ -1315,6 +1324,9 @@ func _sync_from_selected_fighter() -> void:
 	height_cm = int(f.get("height_cm", int(SF.HEIGHT_MEAN_CM)))
 	weight_kg = float(f.get("weight_kg", SF.WEIGHT_MEAN_KG))
 	is_left_handed = bool(f.get("is_left_handed", false))
+	if f.has("potentials") and f["potentials"] is Dictionary and not (f["potentials"] as Dictionary).is_empty():
+		player_potentials = (f["potentials"] as Dictionary).duplicate(true)
+		player_talent = float(player_potentials.get("overall", float(f.get("talent", 1.0))))
 	level = maxi(1, int(f.get("level", 1)))
 	xp = maxi(0, int(f.get("xp", 0)))
 
@@ -1338,6 +1350,9 @@ func _sync_to_selected_fighter() -> void:
 	f["height_cm"] = height_cm
 	f["weight_kg"] = weight_kg
 	f["is_left_handed"] = is_left_handed
+	if not player_potentials.is_empty():
+		f["potentials"] = player_potentials.duplicate(true)
+		f["talent"] = float(player_potentials.get("overall", player_talent))
 	f["level"] = level
 	f["xp"] = xp
 	roster[selected_fighter_index] = f
@@ -1411,21 +1426,63 @@ func _has_living_active_fighter() -> bool:
 	return not f.is_empty() and bool(f.get("alive", false))
 
 
+## Job 66: Active fighter's 4-domain & 6-stat correlated potentials (auto-backfilled if missing).
+func active_fighter_potentials() -> Dictionary:
+	if manages_roster():
+		var f := selected_fighter()
+		if not f.is_empty():
+			var fp = f.get("potentials", {})
+			if fp is Dictionary and not (fp as Dictionary).is_empty():
+				return fp
+			var bf := SF.backfill_potentials(str(f.get("name", "roster")), float(f.get("talent", 1.0)), int(f.get("height_cm", int(SF.HEIGHT_MEAN_CM))), float(f.get("weight_kg", SF.WEIGHT_MEAN_KG)))
+			f["potentials"] = bf
+			return bf
+	if player_potentials.is_empty():
+		player_potentials = SF.backfill_potentials("%s:%d" % [player_name, name_seed], player_talent, height_cm, weight_kg)
+	return player_potentials
+
+
+## Job 66: Shared per-stat physiological ceiling (100-mean) using facilities & doctores,
+## identical to RomanUniverse AI training.
+func stat_ceiling_100(stat: String) -> float:
+	var pots := active_fighter_potentials()
+	var p_mult := float(pots.get(stat, active_fighter_talent()))
+	var doctores_bonus := 1.35 + float(clampi(ludus_tier, 0, 3)) * 0.08  ## ASSUMED Capua doctores/yard coaching bonus
+	# Proven Free Gladiators / Lanista starters have at least basic conditioning headroom (105) if not explicitly overridden.
+	return SF.effective_stat_ceiling_100(p_mult, training_facility_multiplier(), doctores_bonus)
+
+
+func _max_bonus_for_ceiling(stat: String, cap: float) -> float:
+	var ceil_100 := stat_ceiling_100(stat)
+	var eff := effective_stat_deltas()
+	var cur_bonus := 0.0
+	match stat:
+		"strength": cur_bonus = strength_bonus
+		"speed": cur_bonus = speed_bonus
+		"endurance": cur_bonus = endurance_bonus
+		"toughness": cur_bonus = toughness_bonus
+		"skill": cur_bonus = skill_bonus
+	var non_bonus := float(eff.get(stat, 0.0)) - cur_bonus
+	var ceil_bonus := (ceil_100 - 100.0) / 100.0 - non_bonus
+	return minf(cap, ceil_bonus)
+
+
 func can_train(stat: String) -> bool:
 	if not active or actions_left <= 0 or not _has_living_active_fighter():
 		return false
 	var cap := train_cap_for_role()
+	var max_b := _max_bonus_for_ceiling(stat, cap)
 	match stat:
 		"strength":
-			return strength_bonus < cap - 0.0001
+			return strength_bonus < max_b - 0.002
 		"speed":
-			return speed_bonus < cap - 0.0001
+			return speed_bonus < max_b - 0.002
 		"endurance":
-			return endurance_bonus < cap - 0.0001
+			return endurance_bonus < max_b - 0.002
 		"toughness":
-			return toughness_bonus < cap - 0.0001
+			return toughness_bonus < max_b - 0.002
 		"skill":
-			return skill_bonus < cap - 0.0001
+			return skill_bonus < max_b - 0.002
 		_:
 			return false
 
@@ -1435,23 +1492,30 @@ func train(stat: String) -> Dictionary:
 		return {"ok": false, "message": "Cannot train %s right now." % stat}
 	actions_left -= 1
 	var cap := train_cap_for_role()
-	var step := snappedf(clampf(TRAIN_STEP * active_fighter_talent() * training_facility_multiplier(), TRAIN_STEP * 0.75, TRAIN_STEP * 1.85), 0.005)
+	var max_b := _max_bonus_for_ceiling(stat, cap)
+	var cur_100 := float(effective_stats_100().get(stat, 100))
+	var ceil_100 := stat_ceiling_100(stat)
+	var age_f := RomanUniverse.growth_age_factor(active_fighter_age())
+	var taper := SF.stat_training_taper(cur_100, ceil_100, age_f)
+	var stat_pot := float(active_fighter_potentials().get(stat, active_fighter_talent()))
+	var raw_step := TRAIN_STEP * stat_pot * training_facility_multiplier() * taper
+	var step := snappedf(clampf(raw_step, 0.01, TRAIN_STEP * 1.85), 0.005)
 	match stat:
 		"strength":
-			strength_bonus = minf(cap, strength_bonus + step)
-			last_log = "Trained with double-weight wooden weapons, heavy cratis shield & halteres weights. Strength is now %d." % int(effective_stats_100()["strength"])
+			strength_bonus = minf(max_b, strength_bonus + step)
+			last_log = "Trained with double-weight wooden weapons, heavy cratis shield & halteres weights. Strength is now %d / %d." % [int(effective_stats_100()["strength"]), int(round(ceil_100))]
 		"speed":
-			speed_bonus = minf(cap, speed_bonus + step)
-			last_log = "Ran courtyard sand sprints, footwork ladders & explosive lunge drills. Speed is now %d." % int(effective_stats_100()["speed"])
+			speed_bonus = minf(max_b, speed_bonus + step)
+			last_log = "Ran courtyard sand sprints, footwork ladders & explosive lunge drills. Speed is now %d / %d." % [int(effective_stats_100()["speed"]), int(round(ceil_100))]
 		"endurance":
-			endurance_bonus = minf(cap, endurance_bonus + step)
-			last_log = "Completed courtyard running laps, calisthenics & hordearii conditioning. Endurance is now %d." % int(effective_stats_100()["endurance"])
+			endurance_bonus = minf(max_b, endurance_bonus + step)
+			last_log = "Completed courtyard running laps, calisthenics & hordearii conditioning. Endurance is now %d / %d." % [int(effective_stats_100()["endurance"]), int(round(ceil_100))]
 		"toughness":
-			toughness_bonus = minf(cap, toughness_bonus + step)
-			last_log = "Hardened frame on hordearii barley diet & heavy-contact drills. Toughness is now %d." % int(effective_stats_100()["toughness"])
+			toughness_bonus = minf(max_b, toughness_bonus + step)
+			last_log = "Hardened frame on hordearii barley diet & heavy-contact drills. Toughness is now %d / %d." % [int(effective_stats_100()["toughness"]), int(round(ceil_100))]
 		"skill":
-			skill_bonus = minf(cap, skill_bonus + step)
-			last_log = "Sparred with wooden rudis & palus post drills. Skill is now %d." % int(effective_stats_100()["skill"])
+			skill_bonus = minf(max_b, skill_bonus + step)
+			last_log = "Sparred with wooden rudis & palus post drills. Skill is now %d / %d." % [int(effective_stats_100()["skill"]), int(round(ceil_100))]
 	var xp_res := add_xp(XP_STAT_TRAIN)
 	if bool(xp_res["leveled_up"]):
 		last_log += " Reached Lv %d (%s)!" % [level, ludus_rank_name()]
@@ -1470,8 +1534,8 @@ func palus_train() -> Dictionary:
 		return {"ok": false, "message": "No actions left for palus post training."}
 	actions_left -= 1
 	var cap := train_cap_for_role()
-	endurance_bonus = minf(cap, endurance_bonus + PALUS_STAT_STEP)
-	skill_bonus = minf(cap, skill_bonus + PALUS_STAT_STEP)
+	endurance_bonus = minf(maxf(endurance_bonus, _max_bonus_for_ceiling("endurance", cap)), endurance_bonus + PALUS_STAT_STEP)
+	skill_bonus = minf(maxf(skill_bonus, _max_bonus_for_ceiling("skill", cap)), skill_bonus + PALUS_STAT_STEP)
 	var xp_res := add_xp(XP_PALUS_DRILL)
 	last_log = "Palus drill (double-weight wooden weapons): +%d XP, END %+d%%, SKL %+d%%." % [
 		XP_PALUS_DRILL, int(round(endurance_bonus * 100.0)), int(round(skill_bonus * 100.0))]
@@ -2339,6 +2403,7 @@ func save_to_disk(path: String = SAVE_PATH) -> bool:
 	cfg.set_value("career", "lanista_age", lanista_age)
 	cfg.set_value("career", "opponent_age", opponent_age)
 	cfg.set_value("career", "player_talent", player_talent)
+	cfg.set_value("career", "player_potentials", player_potentials)
 	cfg.set_value("career", "ludus_tier", ludus_tier)
 	cfg.set_value("career", "infirmary_tier", infirmary_tier)
 	cfg.set_value("career", "armoury_tier", armoury_tier)
@@ -2427,6 +2492,8 @@ func load_from_disk(path: String = SAVE_PATH) -> bool:
 					rf["bravery_bonus"] = 0.0
 				if not rf.has("is_left_handed"):
 					rf["is_left_handed"] = false
+				if not rf.has("potentials") or not (rf["potentials"] is Dictionary) or (rf["potentials"] as Dictionary).is_empty():
+					rf["potentials"] = SF.backfill_potentials(str(rf.get("name", "roster")), float(rf.get("talent", 1.0)), int(rf.get("height_cm", int(SF.HEIGHT_MEAN_CM))), float(rf.get("weight_kg", SF.WEIGHT_MEAN_KG)))
 				if not rf.has("height_cm") or not rf.has("weight_kg"):
 					var rphys := SF.backfill_physique(str(rf.get("name", "roster")), int(rf.get("kind", -1)))
 					if not rf.has("height_cm"):
@@ -2525,6 +2592,11 @@ func load_from_disk(path: String = SAVE_PATH) -> bool:
 	lanista_age = maxi(24, int(cfg.get_value("career", "lanista_age", 34 + posmod(RN.stable_hash(lanista_name), 14))))
 	opponent_age = maxi(18, int(cfg.get_value("career", "opponent_age", 20 + posmod(RN.stable_hash(opponent_name + str(bout_number)), 11))))
 	player_talent = clampf(float(cfg.get_value("career", "player_talent", RomanUniverse.deterministic_talent("player:%d" % name_seed))), RomanUniverse.TALENT_MIN, RomanUniverse.TALENT_MAX)
+	var raw_pots = cfg.get_value("career", "player_potentials", {})
+	if raw_pots is Dictionary and not (raw_pots as Dictionary).is_empty():
+		player_potentials = (raw_pots as Dictionary).duplicate(true)
+	else:
+		player_potentials = SF.backfill_potentials("%s:%d" % [player_name, name_seed], player_talent, height_cm, weight_kg)
 	ludus_tier = clampi(int(cfg.get_value("career", "ludus_tier", 1 if is_political_role() else 0)), 0, 3)
 	infirmary_tier = clampi(int(cfg.get_value("career", "infirmary_tier", 1 if is_political_role() else 0)), 0, 2)
 	armoury_tier = clampi(int(cfg.get_value("career", "armoury_tier", 0)), 0, 2)

@@ -1,5 +1,6 @@
 class_name LudusScreen
 extends Control
+const SF = preload("res://scripts/style_fit.gd")
 ## Phase 1, 2 & Sprint 2 (Jobs 9, 10 & 30): Capua Ludus management screen,
 ## persistent top status bar, auctoramentum contracts, palus training,
 ## quarterly calendar, and post-bout 3-way Rudis/contract choice screen.
@@ -934,7 +935,8 @@ func refresh(career: CareerState) -> void:
 		var s100 := career.effective_stats_100()
 		var fit := career.active_fighter_style_fit()
 		var scaeva_tag := " · [Scaeva]" if bool(s100.get("is_left_handed", false)) else ""
-		_stats_label.text = "Statura %d cm · Pondus %.1f kg%s   |   STR %d · SPD %d · END %d · Duritia %d · SKL %d · BRV %d   |   Best Fit: %s" % [
+		var pot_line := SF.potential_summary(career.active_fighter_potentials(), Terminology.use_latin())
+		_stats_label.text = "Statura %d cm · Pondus %.1f kg%s   |   STR %d · SPD %d · END %d · Duritia %d · SKL %d · BRV %d   |   Best Fit: %s\n%s" % [
 			int(s100["height_cm"]),
 			float(s100["weight_kg"]),
 			scaeva_tag,
@@ -945,6 +947,7 @@ func refresh(career: CareerState) -> void:
 			int(s100["skill"]),
 			int(s100["bravery"]),
 			str(fit["class_name"]),
+			pot_line,
 		]
 		if _physique_label != null:
 			var assign_note := career.lanista_assignment_reason_la if Terminology.use_latin() else career.lanista_assignment_reason_en
@@ -1024,19 +1027,17 @@ func refresh(career: CareerState) -> void:
 		var st_t := career.effective_stats_100()
 		var tal_v := career.active_fighter_talent()
 		_training_profile_label.text = (
-			"Age %d · Talent: %d (%s, %.2fx) · STR %d · SPD %d · END %d · Duritia %d · SKL %d · BRV %d\n" +
+			"Age %d · Talent: %d (%s) · STR %d/%d · SPD %d/%d · END %d/%d · Duritia %d/%d · SKL %d/%d\n" +
 			"Facilities: %s · Tools: %s (%.2fx growth)"
 		) % [
 			career.active_fighter_age(),
 			RomanUniverse.talent_score(tal_v),
 			career.active_fighter_talent_label(),
-			tal_v,
-			int(st_t["strength"]),
-			int(st_t["speed"]),
-			int(st_t["endurance"]),
-			int(st_t["toughness"]),
-			int(st_t["skill"]),
-			int(st_t["bravery"]),
+			int(st_t["strength"]), int(round(career.stat_ceiling_100("strength"))),
+			int(st_t["speed"]), int(round(career.stat_ceiling_100("speed"))),
+			int(st_t["endurance"]), int(round(career.stat_ceiling_100("endurance"))),
+			int(st_t["toughness"]), int(round(career.stat_ceiling_100("toughness"))),
+			int(st_t["skill"]), int(round(career.stat_ceiling_100("skill"))),
 			RomanUniverse.ludus_tier_name(career.ludus_tier),
 			RomanUniverse.tools_tier_name(career.training_tools_tier),
 			career.training_facility_multiplier(),

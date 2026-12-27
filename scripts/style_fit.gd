@@ -234,3 +234,112 @@ static func lanista_assignment_reason(kind: int, stats: Dictionary) -> Dictionar
 				"en": "The trainer and instructors saw a balanced, fearless build (%d cm, %d kg; BRV %d, SKL %d) and assigned you to Provocator — steady behind the breastplate." % [h, w, br, sk],
 				"la": "Lanista et doctores aequum animum tuum (%d cm, %d kg; AUD %d, ARS %d) inspexerunt et te Provocatori addixerunt." % [h, w, br, sk],
 			}
+
+
+# ---------------------------------------------------------------------------
+# Job 66: Divided, Realistic Correlated Talents & Per-Stat Potential Ceilings
+# ---------------------------------------------------------------------------
+# Four partially correlated talent domains (all constants ASSUMED):
+#   - power     -> strength & toughness (positively correlated with skeletal frame: height + weight)
+#   - quickness -> speed & endurance (positively correlated with lean power-to-weight ratio)
+#   - combat_iq -> skill (independent of body size)
+#   - grit      -> bravery (independent mental trait)
+const POT_MULT_MIN := 0.65            ## ASSUMED minimum domain/stat talent multiplier.
+const POT_MULT_MAX := 1.45            ## ASSUMED maximum domain/stat talent multiplier.
+const POT_FRAME_POWER_SLOPE := 0.095  ## ASSUMED Power/Durability talent shift per frame z-score.
+const POT_LEAN_QUICK_SLOPE := 0.085   ## ASSUMED Quickness/Conditioning talent shift per lean z-score.
+const POT_DOMAIN_SD := 0.135          ## ASSUMED bell-curve SD for correlated domains.
+const POT_INDEP_SD := 0.15            ## ASSUMED bell-curve SD for independent domains (Combat IQ, Grit).
+const POT_STAT_SPREAD_SD := 0.045     ## ASSUMED individual stat variance around its domain multiplier.
+const POT_CEILING_MIN := 72.0         ## ASSUMED lowest physiological 100-mean stat ceiling.
+const POT_CEILING_MAX := 175.0        ## ASSUMED highest physiological 100-mean stat ceiling.
+
+
+static func _frame_z(height_cm: int, weight_kg: float) -> Dictionary:
+	var zh := (float(height_cm) - HEIGHT_MEAN_CM) / HEIGHT_SD_CM
+	var zw := (weight_kg - WEIGHT_MEAN_KG) / WEIGHT_SD_KG
+	var size_z := clampf(0.55 * zw + 0.45 * zh, -2.5, 2.5)
+	var lean_z := clampf(-0.70 * zw + 0.25 * zh, -2.5, 2.5)
+	return {"size_z": size_z, "lean_z": lean_z}
+
+
+## Rolls 4 partially correlated talent domains and 6 per-stat talent multipliers.
+static func roll_potentials(rng: RandomNumberGenerator, height_cm: int, weight_kg: float) -> Dictionary:
+	var fz := _frame_z(height_cm, weight_kg)
+	var size_z := float(fz["size_z"])
+	var lean_z := float(fz["lean_z"])
+
+	var d_power := snappedf(clampf(_normal_draw(rng, 1.0 + size_z * POT_FRAME_POWER_SLOPE, POT_DOMAIN_SD), POT_MULT_MIN, POT_MULT_MAX), 0.01)
+	var d_quick := snappedf(clampf(_normal_draw(rng, 1.0 + lean_z * POT_LEAN_QUICK_SLOPE, POT_DOMAIN_SD), POT_MULT_MIN, POT_MULT_MAX), 0.01)
+	var d_iq := snappedf(clampf(_normal_draw(rng, 1.0, POT_INDEP_SD), POT_MULT_MIN, POT_MULT_MAX), 0.01)
+	var d_grit := snappedf(clampf(_normal_draw(rng, 1.0, POT_INDEP_SD), POT_MULT_MIN, POT_MULT_MAX), 0.01)
+
+	var p_str := snappedf(clampf(_normal_draw(rng, d_power, POT_STAT_SPREAD_SD), POT_MULT_MIN, POT_MULT_MAX), 0.01)
+	var p_tgh := snappedf(clampf(_normal_draw(rng, d_power, POT_STAT_SPREAD_SD), POT_MULT_MIN, POT_MULT_MAX), 0.01)
+	var p_spd := snappedf(clampf(_normal_draw(rng, d_quick, POT_STAT_SPREAD_SD), POT_MULT_MIN, POT_MULT_MAX), 0.01)
+	var p_end := snappedf(clampf(_normal_draw(rng, d_quick, POT_STAT_SPREAD_SD), POT_MULT_MIN, POT_MULT_MAX), 0.01)
+	var p_skl := snappedf(clampf(_normal_draw(rng, d_iq, POT_STAT_SPREAD_SD * 0.6), POT_MULT_MIN, POT_MULT_MAX), 0.01)
+	var p_brv := snappedf(clampf(_normal_draw(rng, d_grit, POT_STAT_SPREAD_SD * 0.6), POT_MULT_MIN, POT_MULT_MAX), 0.01)
+
+	var overall := snappedf(clampf((d_power + d_quick + d_iq + d_grit) * 0.25, POT_MULT_MIN, POT_MULT_MAX), 0.01)
+	return {
+		"domains": {
+			"power": d_power,
+			"quickness": d_quick,
+			"combat_iq": d_iq,
+			"grit": d_grit,
+		},
+		"strength": p_str,
+		"toughness": p_tgh,
+		"speed": p_spd,
+		"endurance": p_end,
+		"skill": p_skl,
+		"bravery": p_brv,
+		"overall": overall,
+	}
+
+
+## Deterministically backfills correlated 4-domain & 6-stat potentials for legacy saves
+## that only stored a single overall talent value.
+static func backfill_potentials(seed_key: String, legacy_talent: float, height_cm: int, weight_kg: float) -> Dictionary:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(abs(seed_key.hash())) + 6600
+	var rolled := roll_potentials(rng, height_cm, weight_kg)
+	var target := clampf(legacy_talent, POT_MULT_MIN, POT_MULT_MAX)
+	var shift := target - float(rolled["overall"])
+	var doms: Dictionary = rolled["domains"]
+	for dk in ["power", "quickness", "combat_iq", "grit"]:
+		doms[dk] = snappedf(clampf(float(doms[dk]) + shift, POT_MULT_MIN, POT_MULT_MAX), 0.01)
+	for sk in ["strength", "toughness", "speed", "endurance", "skill", "bravery"]:
+		rolled[sk] = snappedf(clampf(float(rolled[sk]) + shift, POT_MULT_MIN, POT_MULT_MAX), 0.01)
+	rolled["domains"] = doms
+	rolled["overall"] = snappedf(clampf((float(doms["power"]) + float(doms["quickness"]) + float(doms["combat_iq"]) + float(doms["grit"])) * 0.25, POT_MULT_MIN, POT_MULT_MAX), 0.01)
+	return rolled
+
+
+## Shared physiological 100-mean stat ceiling for BOTH player training and AI world sim.
+## Facilities (tools_mult) and doctores (doctores_bonus) help push a fighter's effective ceiling.
+static func effective_stat_ceiling_100(stat_pot_mult: float, tools_mult: float = 1.0, doctores_bonus: float = 1.0) -> float:
+	var raw := 96.5 + (stat_pot_mult - 1.0) * 105.0 + (tools_mult - 1.0) * 22.0 + (doctores_bonus - 1.0) * 16.0
+	return snappedf(clampf(raw, POT_CEILING_MIN, POT_CEILING_MAX), 0.1)
+
+
+## Shared training taper factor (0.0 at/above ceiling, smoothly tapering as current approaches ceiling).
+static func stat_training_taper(current_100: float, ceiling_100: float, age_factor: float) -> float:
+	var headroom := ceiling_100 - current_100
+	if headroom <= 0.05:
+		return 0.0
+	var taper := clampf(headroom / 28.0, 0.12, 1.35)  ## ASSUMED diminishing-returns curve near ceiling
+	return taper * clampf(age_factor, 0.25, 1.25)
+
+
+## Concise English or Latin scouting summary of the 4 talent domains (100-mean scores).
+static func potential_summary(potentials: Dictionary, use_latin: bool = false) -> String:
+	var doms: Dictionary = potentials.get("domains", {})
+	var pw := int(round(float(doms.get("power", 1.0)) * 100.0))
+	var qk := int(round(float(doms.get("quickness", 1.0)) * 100.0))
+	var iq := int(round(float(doms.get("combat_iq", 1.0)) * 100.0))
+	var gr := int(round(float(doms.get("grit", 1.0)) * 100.0))
+	if use_latin:
+		return "Indoles: Vis %d · Celeritas %d · Ingenium %d · Animus %d" % [pw, qk, iq, gr]
+	return "Potential: Power %d · Quick %d · Combat IQ %d · Grit %d" % [pw, qk, iq, gr]
