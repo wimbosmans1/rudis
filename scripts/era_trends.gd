@@ -49,7 +49,7 @@ const EVENTS: Array = [
 	["era_plague_165", 165, 2, "calamity", 1, "colosseum", "The Antonine Plague", "A deadly pestilence spreads through the Empire as soldiers return from the East.", "More fighters die of disease, and cities spend less on munera."],
 	["era_marcomannic_166", 166, 2, "war", 1, "carnuntum", "The Marcomannic Wars Begin", "Germanic peoples attack across the Danube, and Rome fights a long northern war.", "Northern captives reach the markets while war drains civic purses."],
 	["era_tax_177", 177, 1, "economy", 1, "italica", "Marcus Aurelius Taxes the Lanistae", "Facing war costs, Marcus Aurelius taxes the earnings of gladiator managers and agents.", "Lanistae pay 30% of their assessed profits to the state."],
-	["era_price_cap_177", 177, 3, "economy", 1, "italica", "Senate Caps Gladiator Prices", "The Senate replaces the tax with price limits, recorded on bronze at Italica.", "Appearance fees and slave prices are capped, and half of each card must be gregarii."],
+	["era_price_cap_177", 177, 3, "economy", 1, "italica", "Senate Caps Gladiator Prices", "The Senate replaces the tax with price limits, recorded on bronze at Italica.", "Appearance fees and slave prices are capped for every ludus."],
 	["era_plague_end_181", 181, 1, "calamity", 0, "colosseum", "The Great Plague Subsides", "The Antonine plague finally recedes after years of loss across the Empire.", "Disease deaths fall and civic funding recovers."],
 	["era_commodus_180", 180, 1, "imperial", 1, "colosseum", "Commodus Becomes Emperor", "Commodus succeeds Marcus Aurelius and makes peace on the northern frontier.", "Lavish Roman munera return to the Colosseum."],
 	["era_commodus_185", 185, 4, "culture", 1, "colosseum", "Commodus Fights in the Arena", "Commodus enters the arena himself, styling himself Hercules.", "Rome hosts more munera, and crowds grow less willing to grant missio."],
@@ -535,7 +535,7 @@ static func begin(world: Dictionary, year: int, quarter: int) -> Dictionary:
 		var skirmish := false
 		if year == 83 and quarter == 3:
 			skirmish = true  # Domitian's campaign against the Chatti (general Roman history).
-		elif not early and not major and quarter == 2:
+		elif not early and not major and quarter == 2 and now - int(s.get("skirmish_until", -100000)) >= 12:  ## ASSUMED cooldown
 			skirmish = unit("skirmish:%d" % year) < 0.16  ## ASSUMED
 		if skirmish and now > int(s.get("skirmish_until", -100000)):
 			s["skirmish_until"] = now + 2  ## ASSUMED three quarters
@@ -548,7 +548,7 @@ static func begin(world: Dictionary, year: int, quarter: int) -> Dictionary:
 				"A small wave of captives briefly lowers slave prices.", aid, early)
 
 		if not early and quarter == 3 and not (year >= 165 and year <= 180) and not (year >= 249 and year <= 262):
-			if unit("fever:%d" % year) < 0.07:  ## ASSUMED
+			if now - int(s.get("fever_until", -100000)) >= 32 and unit("fever:%d" % year) < 0.07:  ## ASSUMED rare outbreaks
 				var reg := str(REGIONS[int(unit("fever_region:%d" % year) * float(REGIONS.size())) % REGIONS.size()])
 				s["fever_until"] = now + 3  ## ASSUMED four quarters
 				s["fever_region"] = reg
