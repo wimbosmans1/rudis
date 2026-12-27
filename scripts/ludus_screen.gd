@@ -1442,22 +1442,22 @@ func _refresh_hub_scene(career: CareerState) -> void:
 			"Tap a Roman station: Munus Tablet, Treasury, Senate Balcony, Milestone, or Arena Arch"
 		)
 		_politics_button.text = "Curia"
-		_hub_scene.update_hotspot("munus", Rect2(56, 118, 290, 78),
+		_hub_scene.update_image_hotspot("munus", SceneHotspotView.image_bounds(0.045, 0.25, 0.275, 0.44),
 			"Munus Wax Tablet · AD 177 Card", "munus", true)
 		_ledger_button.text = "Ledger"
-		_hub_scene.update_hotspot("desk", Rect2(56, 336, 290, 78),
+		_hub_scene.update_image_hotspot("desk", SceneHotspotView.image_bounds(0.04, 0.65, 0.275, 0.8),
 			"Treasury Chest · Subsidies & Missilia", "treasury", true)
 		_balcony_hotspot_button.text = "Senate Balcony"
-		_hub_scene.update_hotspot("balcony", Rect2(475, 118, 290, 78),
+		_hub_scene.update_image_hotspot("balcony", SceneHotspotView.image_bounds(0.37, 0.28, 0.63, 0.4),
 			"Opinion %d · Promotions" % career.public_opinion, "balcony", true)
 		if career.role == CareerState.Role.EMPEROR:
 			_imperial_stand_button.text = "Imperial Stand: ON" if career.emperor_steps_in else "Imperial Stand"
-			_hub_scene.update_hotspot("imperial_stand", Rect2(475, 336, 290, 78),
+			_hub_scene.update_image_hotspot("imperial_stand", SceneHotspotView.image_bounds(0.4, 0.5, 0.6, 0.76),
 				"Fighting in the Sand!" if career.emperor_steps_in else "Step Into the Sand", "imperial_stand", true)
 		_world_button.text = "World"
-		_hub_scene.update_hotspot("milestone", Rect2(894, 118, 290, 78),
+		_hub_scene.update_image_hotspot("milestone", SceneHotspotView.image_bounds(0.745, 0.17, 0.965, 0.36),
 			"Roman Milestone · Calendar & Atlas", "milestone", true)
-		_hub_scene.update_hotspot("gate", Rect2(894, 336, 290, 86),
+		_hub_scene.update_image_hotspot("gate", SceneHotspotView.image_bounds(0.735, 0.55, 0.99, 0.8),
 			"Arena Arch · Host Munus!", "arch", true)
 	elif career.role == CareerState.Role.LANISTA:
 		# Hub 2 — Lanista's Yard
@@ -1468,21 +1468,21 @@ func _refresh_hub_scene(career: CareerState) -> void:
 			"Tap a station: Yard Roster, Recruiting Gate, Lanista's Desk, Wall Edictum, Milestone, or Gate"
 		)
 		_cella_hotspot_button.text = "Yard Roster"
-		_hub_scene.update_hotspot("cella", Rect2(56, 118, 290, 78),
+		_hub_scene.update_image_hotspot("cella", SceneHotspotView.image_bounds(0.04, 0.18, 0.285, 0.36),
 			"%d Living · Gear & Training" % career.living_roster_count(), "roster", true)
 		_recruiting_hotspot_button.text = "Recruiting Gate"
-		_hub_scene.update_hotspot("recruiting", Rect2(56, 336, 290, 78),
+		_hub_scene.update_image_hotspot("recruiting", SceneHotspotView.image_bounds(0.03, 0.5, 0.285, 0.71),
 			"Living AI Recruiting Market", "gate", true)
 		_ledger_button.text = "Ledger"
-		_hub_scene.update_hotspot("desk", Rect2(475, 118, 290, 78),
+		_hub_scene.update_image_hotspot("desk", SceneHotspotView.image_bounds(0.395, 0.175, 0.62, 0.37),
 			"Lanista's Desk · Upkeep & Bets", "desk", true)
 		_edictum_hotspot_button.text = "Wall Edictum"
-		_hub_scene.update_hotspot("edictum", Rect2(475, 336, 290, 78),
+		_hub_scene.update_image_hotspot("edictum", SceneHotspotView.image_bounds(0.38, 0.535, 0.63, 0.71),
 			"Next Bout & Cena Libera", "edictum", true)
 		_world_button.text = "World"
-		_hub_scene.update_hotspot("milestone", Rect2(894, 118, 290, 78),
+		_hub_scene.update_image_hotspot("milestone", SceneHotspotView.image_bounds(0.725, 0.12, 0.98, 0.32),
 			"Roman Milestone · Calendar & Atlas", "milestone", true)
-		_hub_scene.update_hotspot("gate", Rect2(894, 336, 290, 86),
+		_hub_scene.update_image_hotspot("gate", SceneHotspotView.image_bounds(0.795, 0.47, 0.98, 0.735),
 			"Iron Arena Gate · Fight!", "gate", true)
 	else:
 		# Hub 1 — Ludus Courtyard (Slave & Free Gladiator), split by role in Job 46.
@@ -1496,12 +1496,12 @@ func _refresh_hub_scene(career: CareerState) -> void:
 				"Tap a place: Palus Post to train, Wall Edictum to read your booked bout, or the Gate on your lanista's orders"
 			)
 			_palus_hotspot_button.text = "Palus Post"
-			_hub_scene.update_hotspot("palus", Rect2(90, 236, 320, 88),
+			_hub_scene.update_image_hotspot("palus", SceneHotspotView.image_bounds(0.312, 0.39, 0.448, 0.815),
 				"Training (%d/%d Left)" % [career.actions_left, CareerState.ACTIONS_PER_WEEK], "palus", true)
 			_edictum_hotspot_button.text = "Wall Edictum"
-			_hub_scene.update_hotspot("edictum", Rect2(480, 236, 320, 88),
+			_hub_scene.update_image_hotspot("edictum", SceneHotspotView.image_bounds(0.454, 0.532, 0.685, 0.64),
 				"Lanista's Booked Bout · Read Only", "edictum", true)
-			_hub_scene.update_hotspot("gate", Rect2(870, 236, 320, 88),
+			_hub_scene.update_image_hotspot("gate", SceneHotspotView.image_bounds(0.815, 0.385, 0.99, 0.66),
 				"March to %s" % str(career.current_arena_data().get("name", "the arena")), "gate", true)
 		else:
 			# Free Gladiator: Equipment, Infirmary and Quarters unlocked; World stays with the lanista.
@@ -1512,21 +1512,22 @@ func _refresh_hub_scene(career: CareerState) -> void:
 				"Tap a place in the courtyard: Palus, Armoury, Infirmary, Cella, Edictum, or Gate"
 			)
 			_palus_hotspot_button.text = "Palus Post"
-			_hub_scene.update_hotspot("palus", Rect2(70, 108, 290, 76),
+			_hub_scene.update_image_hotspot("palus", SceneHotspotView.image_bounds(0.318, 0.39, 0.448, 0.815),
 				"Training (%d/%d Left)" % [career.actions_left, CareerState.ACTIONS_PER_WEEK], "palus", true)
 			_gear_button.text = "Equipment"
-			_hub_scene.update_hotspot("armoury", Rect2(70, 246, 290, 76),
+			_hub_scene.update_image_hotspot("armoury", SceneHotspotView.image_bounds(0.206, 0.388, 0.312, 0.655),
 				"Armoury Rack · %d%% Cond." % int(round(career.gear_condition)), "armoury", true)
 			_hospital_hotspot_button.text = "Infirmary"
-			_hub_scene.update_hotspot("hospital", Rect2(70, 384, 290, 76),
+			_hub_scene.update_image_hotspot("hospital", SceneHotspotView.image_bounds(0.03, 0.335, 0.2, 0.735),
 				"Hospital Door · HP %d/100" % int(round(career.health)), "hospital", true)
+			_hub_scene.configure_art_caption("armoury", true, 184.0)
 			_cella_hotspot_button.text = "Cella Barracks"
-			_hub_scene.update_hotspot("cella", Rect2(490, 150, 310, 78),
+			_hub_scene.update_image_hotspot("cella", SceneHotspotView.image_bounds(0.456, 0.385, 0.765, 0.478),
 				"Contracts & Fighter Stats", "cella", true)
 			_edictum_hotspot_button.text = "Wall Edictum"
-			_hub_scene.update_hotspot("edictum", Rect2(490, 330, 310, 78),
+			_hub_scene.update_image_hotspot("edictum", SceneHotspotView.image_bounds(0.454, 0.536, 0.7, 0.64),
 				"Next Bout, Cena & Betting", "edictum", true)
-			_hub_scene.update_hotspot("gate", Rect2(910, 240, 300, 88),
+			_hub_scene.update_image_hotspot("gate", SceneHotspotView.image_bounds(0.815, 0.385, 0.99, 0.66),
 				"Iron Arena Gate · Fight!", "gate", true)
 
 func _build_result_view() -> Control:

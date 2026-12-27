@@ -86,6 +86,72 @@ func _check_hotspot_words(view: SceneHotspotView, label: String) -> void:
 	_check(view.get_plaque_backing_alpha() >= 0.9, "%s: caption plaques have a dark high-contrast backing" % label)
 
 
+## Job 44 Phase 2: approved pixel-art backgrounds and landmark alignment.
+func _check_background(view: SceneHotspotView, file: String, label: String) -> void:
+	var path := "res://assets/art/scenes/" + file
+	var tex := view.get_background_texture()
+	var loaded := tex != null and view.background_texture_path == path and tex.resource_path == path
+	_check(loaded and tex.get_size() == Vector2(320, 180), "%s loads approved 320x180 background %s" % [label, file])
+	var bg := view.get_background_rect()
+	var canvas := Rect2(Vector2.ZERO, view.size)
+	_check(view.texture_filter == CanvasItem.TEXTURE_FILTER_NEAREST
+		and absf(bg.size.x / bg.size.y - 16.0 / 9.0) < 0.001
+		and bg.grow(0.5).encloses(canvas),
+		"%s background covers the scene with nearest filtering and unchanged aspect ratio" % label)
+	var transparent := true
+	for id in view.get_visible_hotspot_rects().keys():
+		var btn := view.get_hotspot_button(id)
+		var style := btn.get_theme_stylebox("normal") as StyleBoxFlat
+		if style == null or style.bg_color.a > 0.2:
+			transparent = false
+	_check(transparent, "%s hotspots leave the pixel art visible" % label)
+
+
+func _check_ludus_alignment(view: SceneHotspotView, slave: bool, label: String) -> void:
+	var bg := view.get_background_rect()
+	# Points on the actual objects in the approved v4 courtyard image.
+	var landmarks := {
+		"palus": Vector2(0.372, 0.60),
+		"edictum": Vector2(0.484, 0.566),
+		"gate": Vector2(0.909, 0.52),
+	}
+	if not slave:
+		landmarks["armoury"] = Vector2(0.248, 0.55)
+		landmarks["hospital"] = Vector2(0.125, 0.55)
+		landmarks["cella"] = Vector2(0.60, 0.45)
+	var rects := view.get_visible_hotspot_rects()
+	var aligned := rects.size() == landmarks.size()
+	var clean := true
+	var local_canvas := Rect2(Vector2.ZERO, view.size)
+	var plaques := view.get_visible_plaque_rects()
+	var keys := rects.keys()
+	for id in landmarks.keys():
+		var btn := view.get_hotspot_button(id)
+		if btn == null or not btn.visible:
+			aligned = false
+			continue
+		var r := Rect2(btn.position, btn.size)
+		var point: Vector2 = bg.position + (landmarks[id] as Vector2) * bg.size
+		if not r.has_point(point):
+			aligned = false
+	for i in keys.size():
+		var id: String = keys[i]
+		var r: Rect2 = rects[id]
+		if r.size.x < 44.0 or r.size.y < 44.0:
+			clean = false
+		var btn := view.get_hotspot_button(id)
+		if not local_canvas.encloses(Rect2(btn.position, btn.size)):
+			clean = false
+		var pr: Rect2 = plaques.get(id, Rect2())
+		if not view.get_global_rect().encloses(pr):
+			clean = false
+		for j in range(i + 1, keys.size()):
+			if r.intersects(rects[keys[j]]):
+				clean = false
+	_check(aligned, "%s: every Ludus hotspot contains its painted landmark" % label)
+	_check(clean, "%s: Ludus hotspots are touch-sized, non-overlapping, and captions stay in the scene" % label)
+
+
 func _set_latin(on: bool) -> void:
 	var st := root.get_node_or_null("Settings")
 	if st != null:
@@ -280,6 +346,44 @@ func _run() -> void:
 			_check_hotspot_words(ludus.get_hub_scene(), "%s hub (%s)" % [wc.role_name(), mode])
 	_set_latin(false)
 	await _wait(2)
+
+	# Job 44 Phase 2 backgrounds across all roles, then fallback behaviour.
+	menu.show_title()
+	await _wait(2)
+	_check_background(menu.get_entry_scene(), "entry_forum.png", "Entry Scene")
+	for role in [CareerState.Role.SLAVE, CareerState.Role.FREE_GLADIATOR, CareerState.Role.LANISTA,
+			CareerState.Role.EDITOR, CareerState.Role.SENATOR, CareerState.Role.EMPEROR]:
+		var ac := CareerState.new()
+		ac.start_role(role, Fighter.GladiatorClass.MURMILLO, 620)
+		_main.career = ac
+		menu.show_ludus(ac)
+		await _wait(3)
+		var av: SceneHotspotView = ludus.get_hub_scene()
+		var file := "ludus_courtyard.png"
+		if role == CareerState.Role.LANISTA:
+			file = "lanista_yard.png"
+		elif ac.is_political_role():
+			file = "curia_pulvinar.png"
+		_check_background(av, file, ac.role_name())
+		if file == "ludus_courtyard.png":
+			_check_ludus_alignment(av, role == CareerState.Role.SLAVE, ac.role_name())
+
+	var fallback := SceneHotspotView.new()
+	fallback.size = Vector2(1280, 720)
+	root.add_child(fallback)
+	var fb := Button.new()
+	fb.text = "Test"
+	fallback.register_hotspot("test", fb, Rect2(20, 20, 200, 70), "Caption", "palus")
+	fallback.background_texture_path = "res://assets/art/scenes/ludus_courtyard.png"
+	_check(fallback.get_background_texture() != null, "Optional background texture path loads pixel art")
+	fallback.set_scene("ludus", "res://assets/art/scenes/does_not_exist.png")
+	_check(fallback.get_background_texture() == null and fb.get_theme_stylebox("normal") is StyleBoxTexture,
+		"Missing background falls back to the procedural scene and original hotspot style")
+	fallback.set_scene("ludus", "")
+	_check(fallback.get_background_texture() == null and fallback.get_hotspot_button("test") == fb,
+		"Empty background path keeps the fallback scene and interactive hotspots")
+	fallback.queue_free()
+	await _wait(1)
 
 	print("SCENE HOTSPOTS TEST SUMMARY: %d passed, %d failed" % [_passes, _failures])
 	quit(0 if _failures == 0 else 1)

@@ -15,6 +15,16 @@ const PODIUM_TEX := "res://assets/art/arena/podium.png"
 
 var scene_kind: String = "entry"
 var background_path: String = ""
+## Optional pixel-art background; alias for the existing background_path slot.
+var background_texture_path: String:
+	get:
+		return background_path
+	set(value):
+		background_path = value
+		_reload_custom_bg()
+		_apply_all_hotspot_styles()
+		_layout_image_hotspots()
+		queue_redraw()
 var scene_title: String = ""
 var scene_subtitle: String = ""
 
@@ -40,6 +50,71 @@ func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_PASS
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	clip_contents = true
+	resized.connect(_on_scene_resized)
+
+
+func _on_scene_resized() -> void:
+	_layout_image_hotspots()
+	queue_redraw()
+
+
+## Aspect-preserving cover rectangle. On wide hub canvases, crop a little more
+## of the foreground than of the sky so the distant buildings stay intact.
+func get_background_rect() -> Rect2:
+	var canvas := Vector2(size.x if size.x > 0.0 else 1280.0, size.y if size.y > 0.0 else 720.0)
+	if _custom_bg == null:
+		return Rect2(Vector2.ZERO, canvas)
+	var ts := _custom_bg.get_size()
+	if ts.x <= 0.0 or ts.y <= 0.0:
+		return Rect2(Vector2.ZERO, canvas)
+	var factor := maxf(canvas.x / ts.x, canvas.y / ts.y)
+	var drawn := ts * factor
+	return Rect2((canvas - drawn) * Vector2(0.5, 0.35), drawn)
+
+
+func get_background_texture() -> Texture2D:
+	return _custom_bg
+
+
+## Rectangle from normalized image edges (left, top, right, bottom).
+static func image_bounds(left: float, top: float, right: float, bottom: float) -> Rect2:
+	return Rect2(left, top, right - left, bottom - top)
+
+
+func image_to_local(n: Rect2) -> Rect2:
+	var bg := get_background_rect()
+	return Rect2(bg.position + n.position * bg.size, n.size * bg.size)
+
+
+func anchor_hotspot_to_image(id: String, normalized: Rect2) -> void:
+	if not _hotspots.has(id):
+		return
+	_hotspots[id]["image_rect"] = normalized
+	_place_image_hotspot(id)
+	queue_redraw()
+
+
+func update_image_hotspot(id: String, normalized: Rect2, subtitle: String = "", motif: String = "", visible_flag: bool = true) -> void:
+	update_hotspot(id, image_to_local(normalized), subtitle, motif, visible_flag)
+	anchor_hotspot_to_image(id, normalized)
+
+
+func _place_image_hotspot(id: String) -> void:
+	var entry: Dictionary = _hotspots[id]
+	if not entry.has("image_rect"):
+		return
+	var r := image_to_local(entry["image_rect"])
+	var btn: Button = entry["button"]
+	entry["rect"] = r
+	btn.position = r.position
+	btn.custom_minimum_size = r.size
+	btn.size = r.size
+	_fit_button_text(btn)
+
+
+func _layout_image_hotspots() -> void:
+	for id in _hotspot_order:
+		_place_image_hotspot(id)
 
 
 func _ready() -> void:
@@ -51,6 +126,8 @@ func _ready() -> void:
 	_stands_tex = _load_tex(STANDS_TEX)
 	_podium_tex = _load_tex(PODIUM_TEX)
 	_reload_custom_bg()
+	_apply_all_hotspot_styles()
+	_layout_image_hotspots()
 	var fit_settings := get_node_or_null("/root/Settings")
 	if fit_settings != null and fit_settings.has_signal("terms_changed"):
 		fit_settings.terms_changed.connect(func(_l: bool) -> void: _refit_all_labels.call_deferred())
@@ -74,7 +151,45 @@ func set_scene(kind: String, bg_path: String = "", title: String = "", subtitle:
 	scene_title = title
 	scene_subtitle = subtitle
 	_reload_custom_bg()
+	_apply_all_hotspot_styles()
+	_layout_image_hotspots()
 	queue_redraw()
+
+
+func _apply_all_hotspot_styles() -> void:
+	for id in _hotspot_order:
+		_apply_hotspot_style(id)
+
+
+## Over real artwork the hit area stays almost transparent so the landmark
+## remains visible; only the outlined action word and a light frame mark it.
+func _apply_hotspot_style(id: String) -> void:
+	var entry: Dictionary = _hotspots[id]
+	var btn: Button = entry["button"]
+	var art := _custom_bg != null
+	if entry.has("styled_art") and bool(entry["styled_art"]) == art:
+		return
+	entry["styled_art"] = art
+	if not art:
+		UiArt.style_button(btn, bool(entry.get("accent", false)))
+		if entry.has("icon_max_width"):
+			btn.add_theme_constant_override("icon_max_width", int(entry["icon_max_width"]))
+		return
+	if not entry.has("icon_max_width") and btn.icon != null:
+		entry["icon_max_width"] = btn.get_theme_constant("icon_max_width")
+	for state in ["normal", "hover", "pressed", "focus", "disabled", "hover_pressed"]:
+		var box := StyleBoxFlat.new()
+		box.bg_color = Color(0.05, 0.03, 0.02, 0.0)
+		if state == "hover" or state == "pressed" or state == "hover_pressed":
+			box.bg_color = Color(1.0, 0.85, 0.45, 0.12)
+		box.set_content_margin_all(4.0)
+		btn.add_theme_stylebox_override(state, box)
+	btn.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	btn.add_theme_color_override("font_outline_color", Color(0.04, 0.02, 0.01, 1.0))
+	btn.add_theme_constant_override("outline_size", 6)
+	if btn.icon != null:
+		# Keep the navigation icon, but smaller so it covers less of the landmark.
+		btn.add_theme_constant_override("icon_max_width", 36)
 
 
 func _reload_custom_bg() -> void:
@@ -114,6 +229,12 @@ func register_hotspot(id: String, btn: Button, rect: Rect2, subtitle: String = "
 	}
 	if not _hotspot_order.has(id):
 		_hotspot_order.append(id)
+	_apply_hotspot_style(id)
+	_fit_button_text(btn)
+	if not btn.has_meta("hotspot_press_connected"):
+		btn.set_meta("hotspot_press_connected", true)
+		btn.button_down.connect(queue_redraw)
+		btn.button_up.connect(queue_redraw)
 	queue_redraw()
 
 
@@ -130,6 +251,9 @@ func update_hotspot(id: String, rect: Rect2, subtitle: String = "", motif: Strin
 		return
 	var entry: Dictionary = _hotspots[id]
 	var btn: Button = entry["button"]
+	entry.erase("image_rect")
+	entry.erase("caption_above")
+	entry.erase("caption_min_width")
 	entry["rect"] = rect
 	if not subtitle.is_empty():
 		entry["subtitle"] = subtitle
@@ -184,7 +308,7 @@ func _draw() -> void:
 	var full := Rect2(Vector2.ZERO, Vector2(w, h))
 
 	if _custom_bg != null:
-		draw_texture_rect(_custom_bg, full, false)
+		draw_texture_rect(_custom_bg, get_background_rect(), false)
 	else:
 		_draw_architectural_backdrop(w, h)
 
@@ -199,6 +323,14 @@ func _draw() -> void:
 		var r := Rect2(btn.position, btn.size)
 		var hovered := (_hovered_id == id) or btn.has_focus()
 		var accent := bool(entry.get("accent", false))
+		if _custom_bg != null:
+			var active := hovered or btn.is_pressed()
+			if active:
+				draw_rect(r.grow(1.0), Color(0.06, 0.03, 0.02, 0.65), false, 5.0)
+				draw_rect(r.grow(1.0), Color(1.0, 0.86, 0.42, 1.0), false, 3.0)
+			else:
+				draw_rect(r, Color(1.0, 0.94, 0.76, 0.45 if accent else 0.36), false, 1.0)
+			continue
 		_draw_hotspot_motif(str(entry.get("motif", "")), r, hovered, accent)
 
 		# Subtle diegetic glow/frame around the plaque.
@@ -413,17 +545,71 @@ func _fit_button_text(btn: Button) -> void:
 			icon_w = btn.icon.get_width()
 		avail -= icon_w + float(btn.get_theme_constant("h_separation"))
 	var fs := _fit_font_size(font, btn.text, maxf(avail, 20.0), base, 12)
-	btn.add_theme_font_size_override("font_size", fs)
+	var wrap := false
+	if _custom_bg != null and fs < mini(base, 16) and btn.icon == null and btn.text.contains(" ") and btn.size.y >= 60.0:
+		# Narrow landmarks: use two or three readable lines without changing the label.
+		for candidate in range(mini(base, 18), fs, -1):
+			var lines := _wrapped_lines(font, btn.text, maxf(avail, 20.0), candidate)
+			var fits := lines.size() <= 3 and lines.size() * font.get_height(candidate) <= btn.size.y - 8.0
+			for line in lines:
+				if font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, candidate).x > maxf(avail, 20.0):
+					fits = false
+			if fits:
+				fs = candidate
+				wrap = true
+				break
+	var mode := TextServer.AUTOWRAP_WORD_SMART if wrap else TextServer.AUTOWRAP_OFF
+	if btn.autowrap_mode != mode:
+		btn.autowrap_mode = mode
+	if btn.get_theme_font_size("font_size") != fs:
+		btn.add_theme_font_size_override("font_size", fs)
 	if not btn.has_meta("hotspot_fit_connected"):
 		btn.set_meta("hotspot_fit_connected", true)
 		btn.resized.connect(_fit_button_text.bind(btn))
 
 
+static func _wrapped_lines(font: Font, text: String, max_w: float, fs: int) -> Array[String]:
+	var lines: Array[String] = []
+	var current := ""
+	for word in text.split(" ", false):
+		var trial := word if current.is_empty() else current + " " + word
+		if not current.is_empty() and font.get_string_size(trial, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > max_w:
+			lines.append(current)
+			current = word
+		else:
+			current = trial
+	if not current.is_empty():
+		lines.append(current)
+	return lines
+
+
+## Optional caption placement for narrow landmarks in pixel-art scenes.
+func configure_art_caption(id: String, above: bool = false, min_width: float = 0.0) -> void:
+	if _hotspots.has(id):
+		_hotspots[id]["caption_above"] = above
+		_hotspots[id]["caption_min_width"] = min_width
+		queue_redraw()
+
+
 ## Job 52: caption plaque rect of a hotspot in local scene coordinates.
 func _plaque_rect(id: String) -> Rect2:
-	var btn: Button = _hotspots[id]["button"]
+	var entry: Dictionary = _hotspots[id]
+	var btn: Button = entry["button"]
 	var r := Rect2(btn.position, btn.size)
-	return Rect2(r.position.x + 4.0, r.end.y + 5.0, r.size.x - 8.0, PLAQUE_H)
+	var pill := Rect2(r.position.x + 4.0, r.end.y + 5.0, r.size.x - 8.0, PLAQUE_H)
+	if _custom_bg != null:
+		var min_w := float(entry.get("caption_min_width", 0.0))
+		if min_w > pill.size.x:
+			pill.size.x = min_w
+			pill.position.x = r.position.x
+		if bool(entry.get("caption_above", false)):
+			pill.position.y = r.position.y - PLAQUE_H - 5.0
+		var w := size.x if size.x > 0.0 else 1280.0
+		var h := size.y if size.y > 0.0 else 720.0
+		pill.position.x = clampf(pill.position.x, 3.0, maxf(3.0, w - pill.size.x - 3.0))
+		var bottom := h - (36.0 if not scene_subtitle.is_empty() else 3.0)
+		pill.position.y = clampf(pill.position.y, 3.0, maxf(3.0, bottom - PLAQUE_H))
+	return pill
 
 
 ## Job 52: caption plaque rects { id: Rect2 } in global coordinates (visible only).
@@ -457,7 +643,14 @@ func hotspot_label_fits(id: String) -> bool:
 		if icon_w <= 0.0:
 			icon_w = btn.icon.get_width()
 		avail -= icon_w + float(btn.get_theme_constant("h_separation"))
-	return font.get_string_size(btn.text, HORIZONTAL_ALIGNMENT_LEFT, -1, btn.get_theme_font_size("font_size")).x <= maxf(avail, 20.0) + 0.5
+	var fs := btn.get_theme_font_size("font_size")
+	if btn.autowrap_mode != TextServer.AUTOWRAP_OFF:
+		var lines := _wrapped_lines(font, btn.text, maxf(avail, 20.0), fs)
+		for line in lines:
+			if font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > maxf(avail, 20.0) + 0.5:
+				return false
+		return lines.size() * font.get_height(fs) <= btn.size.y
+	return font.get_string_size(btn.text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x <= maxf(avail, 20.0) + 0.5
 
 
 ## Job 52: true when the caption plaque text fits inside its plaque.

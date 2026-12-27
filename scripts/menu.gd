@@ -954,6 +954,13 @@ func _build_title_screen() -> Control:
 	_entry_scene.register_hotspot("tuning_lyre", _options_button, Rect2(840, 540, 270, 74),
 		"Tuning Lyre · Audio & Violence", "lyre")
 
+	# Job 44 Phase 2: anchor Entry Scene hotspots to the painted landmarks.
+	_entry_scene.anchor_hotspot_to_image("arena_arch", SceneHotspotView.image_bounds(0.383, 0.4, 0.617, 0.525))
+	_entry_scene.anchor_hotspot_to_image("recruitment_notice", SceneHotspotView.image_bounds(0.065, 0.35, 0.307, 0.48))
+	_entry_scene.anchor_hotspot_to_image("wax_tablets", SceneHotspotView.image_bounds(0.72, 0.32, 0.962, 0.45))
+	_entry_scene.anchor_hotspot_to_image("scholars_column", SceneHotspotView.image_bounds(0.03, 0.6, 0.242, 0.76))
+	_entry_scene.anchor_hotspot_to_image("tuning_lyre", SceneHotspotView.image_bounds(0.745, 0.58, 0.957, 0.76))
+
 	_start_button = _free_play_button
 
 	# Job 45: one-tap English / Latin terminology pill, top-right corner,
