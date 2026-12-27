@@ -761,8 +761,30 @@ func get_active_hub_kind() -> String:
 	return _hub_scene.scene_kind if _hub_scene != null else ""
 
 
+## Job 77: a Slave has no personal agency over the Infirmary, Armoury, World or Ledger;
+## the lanista controls those until the rudis (Job 46, Fik Meijer).
+func _slave_blocks(career: CareerState) -> bool:
+	return career != null and career.role == CareerState.Role.SLAVE
+
+
+func _current_hub_career() -> CareerState:
+	if _cena_career != null:
+		return _cena_career
+	return _gear_career
+
+
+func _note_slave_lanista_control() -> void:
+	if _hub_scene == null:
+		return
+	_hub_scene.scene_subtitle = "Your lanista controls the Valetudinarium, Armamentarium, World and Ledger until you earn the rudis."
+	_hub_scene.queue_redraw()
+
+
 func open_hub_panel(panel_id: String) -> void:
 	if _hub_panel_overlay == null or not _hub_panel_sections.has(panel_id):
+		return
+	if panel_id == "hospital" and _slave_blocks(_current_hub_career()):
+		_note_slave_lanista_control()
 		return
 	_active_hub_panel = panel_id
 	for k in _hub_panel_sections.keys():
@@ -1349,6 +1371,22 @@ Max Tier" % [str(finfo["label"]), t_cur, t_max]
 		_enter_arena_button.disabled = true
 
 
+	# Job 77: Slave Cella & Edictum never offer Armoury, Infirmary or Ledger shortcuts.
+	var slave_locked := career.role == CareerState.Role.SLAVE
+	if _cella_gear_btn != null:
+		_cella_gear_btn.visible = not slave_locked
+	if _cella_rest_btn != null:
+		_cella_rest_btn.visible = not slave_locked
+	if _edict_ledger_btn != null:
+		_edict_ledger_btn.visible = not slave_locked
+	if slave_locked:
+		if is_gear_visible():
+			close_gear()
+		if is_hub_panel_visible("hospital"):
+			close_hub_panel()
+		if is_ledger_visible():
+			close_ledger()
+
 	_refresh_hub_scene(career)
 	_refresh_era_dispatch(career)
 	Terminology.apply_tree(self)  # Job 45
@@ -1859,18 +1897,18 @@ func _build_hub_panel_overlay() -> Control:
 	var maint_row := HBoxContainer.new()
 	maint_row.add_theme_constant_override("separation", 8)
 	cella_sec.add_child(maint_row)
-	var cella_gear_btn := _make_styled_button("Armamentarium", Vector2(180, 56), 16)
-	cella_gear_btn.pressed.connect(func() -> void:
+	_cella_gear_btn = _make_styled_button("Armamentarium", Vector2(180, 56), 16)
+	_cella_gear_btn.pressed.connect(func() -> void:
 		close_hub_panel()
 		if _gear_career != null:
 			open_gear(_gear_career))
-	maint_row.add_child(cella_gear_btn)
+	maint_row.add_child(_cella_gear_btn)
 	var cella_train_btn := _make_styled_button("Palus Drills", Vector2(150, 56), 16)
 	cella_train_btn.pressed.connect(func() -> void: open_hub_panel("training"))
 	maint_row.add_child(cella_train_btn)
-	var cella_rest_btn := _make_styled_button("Infirmary", Vector2(140, 56), 16)
-	cella_rest_btn.pressed.connect(func() -> void: open_hub_panel("hospital"))
-	maint_row.add_child(cella_rest_btn)
+	_cella_rest_btn = _make_styled_button("Infirmary", Vector2(140, 56), 16)
+	_cella_rest_btn.pressed.connect(func() -> void: open_hub_panel("hospital"))
+	maint_row.add_child(_cella_rest_btn)
 
 	_log_label = _make_left_label("", 15, Color(0.95, 0.88, 0.68))
 	_log_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -1916,14 +1954,14 @@ func _build_hub_panel_overlay() -> Control:
 		open_cena())
 	edict_actions.add_child(_cena_button)
 
-	var edict_ledger_btn := _make_styled_button("Ledger & Sponsio Bets", Vector2(240, 58), 17)
-	edict_ledger_btn.pressed.connect(func() -> void:
+	_edict_ledger_btn = _make_styled_button("Ledger & Sponsio Bets", Vector2(240, 58), 17)
+	_edict_ledger_btn.pressed.connect(func() -> void:
 		close_hub_panel()
 		if _ledger_career != null:
 			open_ledger(_ledger_career)
 		elif _cena_career != null:
 			open_ledger(_cena_career))
-	edict_actions.add_child(edict_ledger_btn)
+	edict_actions.add_child(_edict_ledger_btn)
 
 	_arenas_button = _make_styled_button("Amphitheatres Atlas", Vector2(220, 58), 17)
 	_arenas_button.icon = UiArt.tex(UiArt.ICON_ARENAS)
@@ -2046,18 +2084,12 @@ func _refresh_hub_scene(career: CareerState) -> void:
 				"ludus",
 				"res://assets/art/scenes/ludus_courtyard.png",
 				"SLAVE CELLA & LUDUS COURTYARD",
-				"%s  ·  Step out to Palus Courtyard, Valetudinarium, Armamentarium, or Arena on your lanista's orders" % career.slave_cell_status_label(Terminology.use_latin())
+				"%s  ·  Step out to the Palus, read the Wall Edictum, or march to the Arena on your lanista's orders" % career.slave_cell_status_label(Terminology.use_latin())
 			)
 			_palus_hotspot_button.text = "Palus Post"
 			_hub_scene.update_image_hotspot("palus", SceneHotspotView.image_bounds(0.318, 0.39, 0.448, 0.815),
 				"Courtyard · %dh Left" % career.quarter_hours_left, "palus", true)
-			_gear_button.text = "Equipment"
-			_hub_scene.update_image_hotspot("armoury", SceneHotspotView.image_bounds(0.206, 0.388, 0.312, 0.655),
-				"Armamentarium · %d%%" % int(round(career.gear_condition)), "armoury", true)
-			_hub_scene.configure_art_caption("armoury", true, 184.0)
-			_hospital_hotspot_button.text = "Infirmary"
-			_hub_scene.update_image_hotspot("hospital", SceneHotspotView.image_bounds(0.03, 0.335, 0.2, 0.735),
-				"Valetudinarium · HP %d" % int(round(career.health)), "hospital", true)
+			# Job 77: Infirmary and Armoury stay hidden for a Slave (lanista-controlled, Job 46).
 			_cella_hotspot_button.text = "Cella Barracks"
 			_hub_scene.update_image_hotspot("cella", SceneHotspotView.image_bounds(0.456, 0.385, 0.765, 0.478),
 				career.slave_cell_status_label(Terminology.use_latin()), "cella", true)
@@ -2213,6 +2245,9 @@ signal gear_buy_requested(item_id: String)
 signal gear_equip_requested(item_id: String)
 
 var _gear_button: Button
+var _cella_gear_btn: Button
+var _cella_rest_btn: Button
+var _edict_ledger_btn: Button
 var _gear_view: Control
 var _gear_title: Label
 var _gear_money: Label
@@ -2284,6 +2319,9 @@ func current_gear_slot() -> String:
 
 
 func open_gear(career: CareerState) -> void:
+	if _slave_blocks(career) or _slave_blocks(_current_hub_career()):
+		_note_slave_lanista_control()
+		return
 	if _gear_view == null:
 		_gear_view = _build_gear_view()
 		add_child(_gear_view)
@@ -3436,6 +3474,9 @@ func _ensure_ledger_overlay() -> void:
 func open_ledger(career: CareerState) -> void:
 	if career == null:
 		return
+	if _slave_blocks(career) or _slave_blocks(_current_hub_career()):
+		_note_slave_lanista_control()
+		return
 	_ensure_ledger_overlay()
 	_ledger_career = career
 	_refresh_ledger()
@@ -3750,7 +3791,8 @@ func open_world(career: CareerState) -> void:
 		return
 	_ensure_world_overlay()
 	_world_career = career
-	_wld_era_open = false
+	# Job 77: a Slave may read the Chronicle, but never the World directory or market.
+	_wld_era_open = _slave_blocks(career)
 	_refresh_world()
 	_world_overlay.visible = true
 
@@ -4035,6 +4077,9 @@ func get_era_dispatch() -> PanelContainer:
 
 func set_world_chronicle_tab(open: bool) -> void:
 	_ensure_world_overlay()
+	# Job 77: Slaves stay on the read-only Chronicle.
+	if _slave_blocks(_world_career):
+		open = true
 	_wld_era_open = open
 	_refresh_era_world()
 	Terminology.apply_tree(self)
@@ -4071,6 +4116,8 @@ func _refresh_era_world() -> void:
 		else:
 			arow_c.visible = false
 
+	if _wld_era_button != null:
+		_wld_era_button.visible = not _slave_blocks(c)
 	if _wld_era_open:
 		Terminology.set_bilingual(_wld_era_button, "Back to Directory", "Back to Directory")
 	else:

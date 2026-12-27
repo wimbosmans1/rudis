@@ -151,8 +151,9 @@ func _run() -> void:
 	_check(sl.slave_cell_status_label(false).contains("Courtyard Cell"),
 		"Job 51: Veteranus Slave earns freer Courtyard Cell (%s)" % sl.slave_cell_status_label(false))
 	var sl_vis: Dictionary = ludus.get_hub_scene().get_visible_hotspot_rects()
-	_check(sl_vis.size() == 6 and sl_vis.has("cella") and sl_vis.has("palus") and sl_vis.has("hospital") and sl_vis.has("armoury"),
-		"Job 51: Slave Cella hub exposes all 6 scene exits (got %d)" % sl_vis.size())
+	_check(sl_vis.size() == 4 and sl_vis.has("cella") and sl_vis.has("palus") and sl_vis.has("edictum") and sl_vis.has("gate")
+			and not sl_vis.has("hospital") and not sl_vis.has("armoury"),
+		"Job 51/77: Slave Cella hub exposes Cella, Palus, Edictum & Gate only (got %d: %s)" % [sl_vis.size(), str(sl_vis.keys())])
 
 	# Check English & Latin readable nameplates on Slave hub
 	Terminology.set_use_latin(false)
@@ -452,6 +453,124 @@ func _run() -> void:
 	ludus._on_terms_changed(was_latin)
 	_check(latin_ok and english_ok, "Job 63: Armoury captions support English and Latin")
 	ludus.close_gear()
+
+	# =========================================================================
+	# JOB 77 — Slave Hub Menu Leak (Infirmary / Armoury / Ledger stay lanista-controlled)
+	# =========================================================================
+	var s77 := CareerState.new()
+	s77.start_role(CareerState.Role.SLAVE, Fighter.GladiatorClass.THRAEX, 1077)
+	_main.career = s77
+	menu.show_ludus(s77)
+	await _wait(2)
+	var s77_vis: Dictionary = ludus.get_hub_scene().get_visible_hotspot_rects()
+	_check(not s77_vis.has("hospital") and not s77_vis.has("armoury") and not s77_vis.has("milestone") and not s77_vis.has("recruiting"),
+		"Job 77: Slave hub has no Infirmary, Armoury, World or Market hotspot (%s)" % str(s77_vis.keys()))
+	_check(s77_vis.has("cella") and s77_vis.has("palus") and s77_vis.has("edictum") and s77_vis.has("gate"),
+		"Job 77: Slave keeps Cella, Palus, Edictum and the arena gate")
+	var s77_sub := ludus.get_hub_scene().get_scene_subtitle()
+	_check(not s77_sub.contains("Valetudinarium") and not s77_sub.contains("Armamentarium"),
+		"Job 77: Slave hub caption does not advertise Infirmary or Armoury (%s)" % s77_sub)
+
+	ludus.get_hub_hotspot("hospital").pressed.emit()
+	await _wait(1)
+	_check(not ludus.is_hub_panel_visible("hospital") and not ludus.is_hub_panel_visible(),
+		"Job 77: pressing the hidden Infirmary hotspot as a Slave does not open the Infirmary")
+	ludus.open_hub_panel("hospital")
+	await _wait(1)
+	_check(not ludus.is_hub_panel_visible("hospital"),
+		"Job 77: open_hub_panel('hospital') is blocked for a Slave")
+	var _n77 := ludus.get_hub_scene().get_scene_subtitle().to_lower()
+	_check(_n77.contains("lanista") or _n77.contains("trainer"),
+		"Job 77: blocked Infirmary shows the lanista-controlled note")
+
+	ludus.get_hub_hotspot("armoury").pressed.emit()
+	await _wait(1)
+	_check(not ludus.is_gear_visible(), "Job 77: pressing the hidden Armoury hotspot as a Slave does not open Equipment")
+	ludus.open_gear(s77)
+	await _wait(1)
+	_check(not ludus.is_gear_visible(), "Job 77: open_gear() is blocked for a Slave")
+
+	ludus.open_hub_panel("cella")
+	await _wait(2)
+	_check(ludus.is_hub_panel_visible("cella"), "Job 77: Slave can still open Cella status")
+	var s77_cella_btns: Array[Button] = []
+	_collect_buttons(ludus.get_cella_section(), s77_cella_btns)
+	var leak := false
+	for b in s77_cella_btns:
+		var bt := b.text.to_lower()
+		if b.is_visible_in_tree() and (bt.contains("armamentarium") or bt.contains("infirmary") or bt.contains("equipment") or bt.contains("repair") or bt.contains("upgrade gear")):
+			leak = true
+	_check(not leak, "Job 77: Slave Cella shows no Armamentarium / Infirmary / equipment buttons")
+	ludus._cella_gear_btn.pressed.emit()
+	await _wait(1)
+	_check(not ludus.is_gear_visible(), "Job 77: Cella Armamentarium shortcut cannot open Equipment for a Slave")
+	ludus.close_hub_panel()
+	ludus.open_hub_panel("cella")
+	ludus._cella_rest_btn.pressed.emit()
+	await _wait(1)
+	_check(not ludus.is_hub_panel_visible("hospital"), "Job 77: Cella Infirmary shortcut cannot open the Infirmary for a Slave")
+	ludus.close_hub_panel()
+
+	ludus.open_hub_panel("edictum")
+	await _wait(1)
+	_check(ludus.is_hub_panel_visible("edictum"), "Job 77: Slave can still read the Wall Edictum")
+	_check(ludus._edict_ledger_btn != null and not ludus._edict_ledger_btn.visible,
+		"Job 77: Slave Edictum hides Ledger & Sponsio bets")
+	ludus.open_ledger(s77)
+	await _wait(1)
+	_check(not ludus.is_ledger_visible(), "Job 77: open_ledger() is blocked for a Slave")
+	ludus.close_hub_panel()
+
+	ludus.open_world(s77)
+	await _wait(1)
+	_check(ludus.is_world_visible() and ludus._wld_era_open and not ludus._wld_cols.visible,
+		"Job 77: Slave World access is limited to the read-only Chronicle")
+	ludus.set_world_chronicle_tab(false)
+	await _wait(1)
+	_check(ludus._wld_era_open and not ludus._wld_cols.visible and not ludus._wld_era_button.visible,
+		"Job 77: Slave cannot switch the Chronicle back to the World directory / market")
+	ludus.close_world()
+
+	# Free Gladiator keeps Infirmary, Armoury and housing.
+	var f77 := CareerState.new()
+	f77.start_role(CareerState.Role.FREE_GLADIATOR, Fighter.GladiatorClass.MURMILLO, 1078)
+	_main.career = f77
+	menu.show_ludus(f77)
+	await _wait(2)
+	var f77_vis: Dictionary = ludus.get_hub_scene().get_visible_hotspot_rects()
+	_check(f77_vis.has("hospital") and f77_vis.has("armoury") and f77_vis.has("cella"),
+		"Job 77: Free Gladiator still sees Infirmary, Armoury and housing (%s)" % str(f77_vis.keys()))
+	ludus.open_hub_panel("hospital")
+	await _wait(1)
+	_check(ludus.is_hub_panel_visible("hospital"), "Job 77: Free Gladiator can still open the Infirmary")
+	ludus.close_hub_panel()
+	ludus.open_gear(f77)
+	await _wait(1)
+	_check(ludus.is_gear_visible(), "Job 77: Free Gladiator can still open the Armoury")
+	ludus.close_gear()
+	ludus.open_hub_panel("cella")
+	await _wait(1)
+	_check(ludus._cella_gear_btn.visible and ludus._cella_rest_btn.visible and ludus._free_housing_row.visible,
+		"Job 77: Free Gladiator Cella keeps Armamentarium, Infirmary and housing controls")
+	ludus.close_hub_panel()
+	ludus.open_ledger(f77)
+	await _wait(1)
+	_check(ludus.is_ledger_visible() and ludus._edict_ledger_btn.visible, "Job 77: Free Gladiator can still open the Ledger")
+	ludus.close_ledger()
+
+	var l77 := CareerState.new()
+	l77.start_role(CareerState.Role.LANISTA, Fighter.GladiatorClass.MURMILLO, 1079)
+	_main.career = l77
+	menu.show_ludus(l77)
+	await _wait(2)
+	ludus.open_gear(l77)
+	await _wait(1)
+	_check(ludus.is_gear_visible(), "Job 77: Lanista can still open the Armoury")
+	ludus.close_gear()
+	ludus.open_hub_panel("hospital")
+	await _wait(1)
+	_check(ludus.is_hub_panel_visible("hospital"), "Job 77: Lanista can still open the Infirmary")
+	ludus.close_hub_panel()
 
 	print("SPRINT10_RESULT passes=%d failures=%d" % [_passes, _failures])
 	quit(0 if _failures == 0 else 1)
