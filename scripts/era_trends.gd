@@ -7,6 +7,7 @@ extends RefCounted
 ## "_la" text uses Roman terminology; "_en" is plain English, matching Terminology.
 
 const RN = preload("res://scripts/roman_names.gd")
+const FE = preload("res://scripts/full_era.gd")
 const MAX_RECENT := 3       ## ASSUMED
 const MAX_LOG := 80         ## ASSUMED
 const VERSION := 1
@@ -152,6 +153,23 @@ static func stamp(year: int, quarter: int) -> int:
 	return year * 4 + clampi(quarter, 1, 4) - 1
 
 
+## Historical calendar: 1 BC is followed directly by AD 1; there is no year 0.
+static func format_year(year: int, latin: bool = false) -> String:
+	if year < 0:
+		return ("%d a.C.n." if latin else "%d BC") % absi(year)
+	var y := maxi(1, year)
+	return ("%d p.C.n." if latin else "AD %d") % y
+
+
+static func next_quarter(year: int, quarter: int) -> Array[int]:
+	if quarter < 4:
+		return [year, quarter + 1]
+	var y := year + 1
+	if y == 0:
+		y = 1
+	return [y, 1]
+
+
 static func _index() -> void:
 	if not _by_year.is_empty():
 		return
@@ -195,7 +213,7 @@ static func event_text(e: Dictionary, field: String) -> String:
 
 static func emperor_at(year: int, quarter: int) -> String:
 	var now := stamp(year, quarter)
-	var name := "Roman Republic"
+	var name := "Roman Senate (Republic)"
 	for e in EMPERORS:
 		if stamp(int(e[0]), int(e[1])) <= now:
 			name = str(e[2])
@@ -296,11 +314,16 @@ static func ensure(world: Dictionary, year: int, quarter: int = 1, initial: bool
 		world["chronicle_log"] = []
 	var state: Dictionary = world["era_state"]
 	var now := stamp(year, quarter)
+	if fresh and FE.enabled(world):
+		state["full_era"] = true
 	if fresh:
 		state["year"] = year
 		state["quarter"] = quarter
 		var fired: Array = []
-		for e in EVENTS:
+		var initial_events: Array = EVENTS
+		if FE.enabled(world):
+			initial_events = FE.EVENTS + EVENTS
+		for e in initial_events:
 			var t := stamp(int(e[1]), int(e[2]))
 			if t < now or (t == now and not initial):
 				fired.append(str(e[0]))
@@ -400,7 +423,13 @@ static func _fire_scheduled(world: Dictionary, year: int, quarter: int) -> void:
 	var state: Dictionary = world["era_state"]
 	var fired: Array = state["fired"]
 	var now := stamp(year, quarter)
-	for e in _by_year.get(year, []):
+	var scheduled: Array = _by_year.get(year, [])
+	if bool(state.get("full_era", false)) and year < 80:
+		scheduled = scheduled.duplicate()
+		for pe in FE.EVENTS:
+			if int(pe[1]) == year:
+				scheduled.append(pe)
+	for e in scheduled:
 		var id := str(e[0])
 		if int(e[2]) <= quarter and not fired.has(id):
 			fired.append(id)
@@ -444,6 +473,8 @@ static func _update_state(s: Dictionary, year: int, quarter: int, advance: bool)
 	s["sine_missione_chance"] = snappedf(blood * 0.30, 0.0001)  ## ASSUMED share of no-mercy bouts.
 
 	var w := _war_at(now)
+	if bool(s.get("full_era", false)) and year < 80:
+		w = FE.war_at(year, quarter)
 	var war := float(w[0])
 	var war_name := str(w[1])
 	if now <= int(s.get("skirmish_until", -100000)) and float(s.get("skirmish_strength", 0.0)) > war:
@@ -517,6 +548,39 @@ static func _update_state(s: Dictionary, year: int, quarter: int, advance: bool)
 		demand -= minf(0.10, 0.03 + float(year - 235) * 0.0007)  ## ASSUMED
 	civic -= [0.0, 0.05, 0.10, 0.25][ban]  ## ASSUMED
 	demand -= [0.0, 0.08, 0.15, 0.35][ban]  ## ASSUMED
+	if bool(s.get("full_era", false)):
+		if year < 80:
+			# ASSUMED early-era magnitudes; milestones from Meijer Ch. 1.
+			demand = FE.curve(FE.ACTIVITY, year, quarter) * (1.0 + 0.04 * war)
+			civic = 1.0
+			if year >= -122 and year < -22:
+				civic += 0.04  ## ASSUMED political competition after Gracchus
+			if year == -65 or year == -46:
+				demand += 0.10
+				civic += 0.08
+			if year >= -42:
+				civic += 0.03  ## ASSUMED public funding
+			if now >= stamp(14, 3) and year < 37:
+				civic -= 0.08  ## Tiberius tightened the games budget (Meijer Ch. 1)
+				demand -= 0.06
+			if year >= 37 and year < 41:
+				demand += 0.04
+			if year == 44:
+				demand += 0.06
+			s["female_gladiators_allowed"] = year >= 54  # Meijer: Nero introduced women.
+			s["security_cost"] = 0
+			if FE.is_revolt(year, quarter) or (year >= -70 and year <= -60):
+				s["security_cost"] = 2 if FE.is_revolt(year, quarter) else 1  ## ASSUMED denarii per fighter
+			s["imperial_monopoly"] = year >= -22
+			if now >= stamp(64, 3) and now < stamp(66, 1):
+				s["arena_disruption"] = {
+					"amphitheatre_id": "colosseum",
+					"diverted_to": "capua",
+					"quarters_remaining": stamp(66, 1) - now,
+					"cause": "fire",
+				}
+		else:
+			s["security_cost"] = 0
 	s["civic_mult"] = civic
 	s["demand_mult"] = demand
 
@@ -632,7 +696,7 @@ static func bout_fees(s: Dictionary, v: Dictionary, base_app: int, base_win: int
 		var mult := 1.0 + inflation * (1.25 if star else 0.75)  ## ASSUMED star premium
 		app = int(round(float(base_app) * mult))
 	var structure := str(v.get("structure", "stone"))
-	if int(v.get("upgraded_year", 0)) > 0:
+	if int(v.get("upgraded_year", 0)) != 0:
 		win += 2 if structure == "monumental" else 1  ## ASSUMED regional purse increase
 	if bool(s.get("price_cap_active", false)):
 		app = mini(app, price_cap(base_app))
@@ -704,11 +768,16 @@ static func update_construction(world: Dictionary, year: int, quarter: int) -> v
 	var amphs: Dictionary = world.get("amphitheatres", {})
 	var ban := int(s.get("late_empire_ban_stage", 0))
 	var upgraded := false
+	if bool(s.get("full_era", false)) and year < 80:
+		_update_early_construction(world, year, quarter)
+		return
 	for aid in amphs:
 		var v: Dictionary = amphs[aid]
-		var structure := str(v.get("structure", "stone"))
+		if bool(s.get("full_era", false)) and not FE.is_active(v):
+			continue
 		if str(aid) == "pompeii" and year >= 79:
 			continue
+		var structure := str(v.get("structure", "stone"))
 		var wealth := 0
 		var richest: Dictionary = {}
 		for p in v.get("politicians", []):
@@ -765,6 +834,38 @@ static func update_construction(world: Dictionary, year: int, quarter: int) -> v
 		upgraded = true
 
 
+## Pre-AD 80 construction: no stone amphitheatre before Pompeii (80 BC).
+static func _update_early_construction(world: Dictionary, year: int, quarter: int) -> void:
+	if year < -80:
+		return
+	var amphs: Dictionary = world.get("amphitheatres", {})
+	var upgraded := false
+	for aid in amphs:
+		var v: Dictionary = amphs[aid]
+		if not FE.is_active(v) or str(aid) == "colosseum" or str(v.get("structure", "")) != "timber":
+			continue
+		var sy := FE.stone_year(str(aid))
+		if sy >= 80 or year < sy:
+			continue
+		if upgraded:
+			continue
+		var richest: Dictionary = {}
+		for p in v.get("politicians", []):
+			if richest.is_empty() or int(p.get("treasury", 0)) > int(richest.get("treasury", 0)):
+				richest = p
+		if richest.is_empty() or int(richest.get("treasury", 0)) < CONSTRUCTION_COST + 100:
+			continue
+		richest["treasury"] = int(richest["treasury"]) - CONSTRUCTION_COST
+		FE.set_structure(v, "stone", year)
+		var city := str(v.get("city", aid))
+		emit(world, "era_build_%s_stone" % str(aid), year, quarter, "construction",
+			"%s Dedicates a Stone Amphitheatre" % city,
+			"%s replaces its timber arena with a permanent stone amphitheatre." % city,
+			"Seating grows to %d; winner purses rise by 1 denarius." % int(v["capacity_num"]) if int(v["capacity_num"]) > 0 else "Winner purses rise by 1 denarius.",
+			str(aid), false)
+		upgraded = true
+
+
 static func finish(world: Dictionary) -> void:
 	var s: Dictionary = world["era_state"]
 	var pending: Array = s.get("pending", [])
@@ -798,8 +899,8 @@ static func dispatch_key(world: Dictionary) -> String:
 	return ",".join(ids)
 
 
-static func date_label(year: int, quarter: int) -> String:
-	return ("%d BC · Q%d" % [absi(year), quarter]) if year < 0 else ("AD %d · Q%d" % [year, quarter])
+static func date_label(year: int, quarter: int, latin: bool = false) -> String:
+	return "%s · Q%d" % [format_year(year, latin), quarter]
 
 
 static func status_line(world: Dictionary, year: int, quarter: int, force_latin: bool = false) -> String:
@@ -822,10 +923,14 @@ static func status_line(world: Dictionary, year: int, quarter: int, force_latin:
 	if float(s.get("plague_severity", 0.0)) > 0.0:
 		mods.append("Plague (%s)" % str(s.get("plague_region", "")))
 	if not (s.get("arena_disruption", {}) as Dictionary).is_empty():
-		mods.append("Colosseum Closed")
+		mods.append("Rome Arena Closed" if year < 80 else "Colosseum Closed")
 	if int(s.get("late_empire_ban_stage", 0)) > 0:
 		mods.append("Arena Restrictions %d/3" % int(s["late_empire_ban_stage"]))
 	var blood := float(s.get("crowd_bloodlust_mod", 0.0))
 	mods.append("Crowd Bloodlust %d%%" % int(round((0.21 + blood) * 100.0)))
-	var text := "Emperor %s · %s · %s" % [str(s.get("current_emperor", "")), date_label(year, quarter), " · ".join(mods)]
+	var ruler := str(s.get("current_emperor", ""))
+	var ruler_label := ruler if ruler == FE.REPUBLIC else "Emperor %s" % ruler
+	if bool(s.get("full_era", false)) and FE.is_revolt(year, quarter):
+		mods.append("Spartacus Revolt")
+	var text := "%s · %s · %s" % [ruler_label, date_label(year, quarter, force_latin), " · ".join(mods)]
 	return text if force_latin or Terminology.use_latin() else english(text)

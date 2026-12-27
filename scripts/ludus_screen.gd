@@ -2897,10 +2897,20 @@ func _refresh_world() -> void:
 		return
 	c.ensure_world_state()
 	var era_lbl := RomanUniverse.era_label_for_year(c.year)
+	if bool(c.world_state.get("full_era", false)) and c.year < -133:
+		era_lbl = "Middle Republic"
 	var age := c.active_fighter_age()
 	var am := c.active_aging_modifiers()
+	if _wld_title.has_meta("terms_custom") and not bool(c.world_state.get("full_era", false)):
+		_wld_title.remove_meta("terms_custom")
 	_wld_title.text = "ROMAN WORLD — %s · %s · Fighter Age %d (%s)" % [
 		era_lbl, c.current_date_label(), age, str(am["stage"])]
+	if bool(c.world_state.get("full_era", false)):
+		var date_en := "%s · %s" % [RomanUniverse.format_year(c.year, false), c.quarter_name()]
+		var date_la := "%s · %s" % [RomanUniverse.format_year(c.year, true), c.quarter_name()]
+		Terminology.set_bilingual(_wld_title,
+			"ROMAN WORLD — %s · %s · Fighter Age %d (%s)" % [era_lbl, date_la, age, str(am["stage"])],
+			"ROMAN WORLD — %s · %s · Fighter Age %d (%s)" % [era_lbl, date_en, age, str(am["stage"])])
 
 	var munera := c.active_regional_munera()
 	if munera.is_empty():
@@ -3088,10 +3098,11 @@ func _refresh_era_dispatch(c: CareerState) -> void:
 	_era_dispatch_index = clampi(_era_dispatch_index, 0, events.size() - 1)
 	var e: Dictionary = events[_era_dispatch_index]
 	var date := RomanUniverse.ET.date_label(int(e.get("year", c.year)), int(e.get("quarter", c.quarter)))
+	var date_la := RomanUniverse.ET.date_label(int(e.get("year", c.year)), int(e.get("quarter", c.quarter)), true)
 	var counter := " (%d/%d)" % [_era_dispatch_index + 1, events.size()] if events.size() > 1 else ""
 	Terminology.set_bilingual(_era_dispatch_title,
-		"ACTA DIURNA · %s · %s%s" % [date, str(e.get("title_la", "")), counter],
-		"IMPERIAL HERALD · %s · %s%s" % [date, str(e.get("title_en", "")), counter])
+		"ACTA DIURNA · %s · %s%s" % [date_la, str(e.get("title_la", "")), counter],
+		"%s · %s · %s%s" % ["PUBLIC HERALD" if int(e.get("year", c.year)) < -27 else "IMPERIAL HERALD", date, str(e.get("title_en", "")), counter])
 	Terminology.set_bilingual(_era_dispatch_body, str(e.get("body_la", "")), str(e.get("body_en", "")))
 	Terminology.set_bilingual(_era_dispatch_effect,
 		"Effect: " + str(e.get("effect_la", "")), "Effect: " + str(e.get("effect_en", "")))
@@ -3125,7 +3136,9 @@ func _refresh_era_world() -> void:
 	if c == null or _wld_era_label == null:
 		return
 	var la := RomanUniverse.ET.status_line(c.world_state, c.year, c.quarter, true)
-	Terminology.set_bilingual(_wld_era_label, la, RomanUniverse.ET.english(la))
+	var en_status := RomanUniverse.ET.english(la)
+	en_status = en_status.replace(RomanUniverse.format_year(c.year, true), RomanUniverse.format_year(c.year, false))
+	Terminology.set_bilingual(_wld_era_label, la, en_status)
 	_wld_cols.visible = not _wld_era_open
 	_wld_era_scroll.visible = _wld_era_open
 	if _wld_era_open:
@@ -3138,13 +3151,24 @@ func _refresh_era_world() -> void:
 		_wld_era_list.remove_child(ch)
 		ch.queue_free()
 	var heading := _make_left_label("", 16, Color(0.95, 0.78, 0.40))
-	Terminology.set_bilingual(heading, "CHRONICLE — ACTA DIURNA", "CHRONICLE — DAILY NEWS")
+	if bool(c.world_state.get("full_era", false)):
+		Terminology.set_bilingual(heading,
+			"CHRONICLE — ACTA DIURNA · %s" % RomanUniverse.format_year(c.year, true),
+			"CHRONICLE — DAILY NEWS · %s" % RomanUniverse.format_year(c.year, false))
+	else:
+		Terminology.set_bilingual(heading, "CHRONICLE — ACTA DIURNA", "CHRONICLE — DAILY NEWS")
 	_wld_era_list.add_child(heading)
 	var note := _make_left_label("", 12, Color(0.84, 0.78, 0.66))
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	Terminology.set_bilingual(note,
-		"These 45 amphitheatres are the major hubs; smaller towns hire travelling troupes from their ludi.",
-		"These 45 amphitheatres are the major hubs; smaller towns hire travelling troupes from their gladiator schools.")
+	if bool(c.world_state.get("full_era", false)):
+		var active_count := int(RomanUniverse.world_population_totals(c.world_state)["venues"])
+		Terminology.set_bilingual(note,
+			"%d of 45 major hubs are active in %s; smaller towns hire travelling troupes from their ludi." % [active_count, RomanUniverse.format_year(c.year, true)],
+			"%d of 45 major hubs are active in %s; smaller towns hire travelling troupes from their gladiator schools." % [active_count, RomanUniverse.format_year(c.year, false)])
+	else:
+		Terminology.set_bilingual(note,
+			"These 45 amphitheatres are the major hubs; smaller towns hire travelling troupes from their ludi.",
+			"These 45 amphitheatres are the major hubs; smaller towns hire travelling troupes from their gladiator schools.")
 	_wld_era_list.add_child(note)
 	var log: Array = c.world_state.get("chronicle_log", [])
 	if log.is_empty():
@@ -3162,7 +3186,10 @@ func _refresh_era_world() -> void:
 		var prefix := "[%s] %s · " % [
 			RomanUniverse.ET.date_label(int(e.get("year", 80)), int(e.get("quarter", 1))),
 			str(cats_la.get(str(e.get("category", "")), str(e.get("category", "")).capitalize()))]
-		var t_la := prefix + str(e.get("title_la", "")) + "\n" + str(e.get("body_la", "")) + "\n" + "Effect: " + str(e.get("effect_la", ""))
+		var prefix_la := "[%s] %s · " % [
+			RomanUniverse.ET.date_label(int(e.get("year", 80)), int(e.get("quarter", 1)), true),
+			str(cats_la.get(str(e.get("category", "")), str(e.get("category", "")).capitalize()))]
+		var t_la := prefix_la + str(e.get("title_la", "")) + "\n" + str(e.get("body_la", "")) + "\n" + "Effect: " + str(e.get("effect_la", ""))
 		var t_en := prefix + str(e.get("title_en", "")) + "\n" + str(e.get("body_en", "")) + "\n" + "Effect: " + str(e.get("effect_en", ""))
 		Terminology.set_bilingual(lbl, t_la, t_en)
 		card.add_child(lbl)
@@ -3214,6 +3241,20 @@ func _refresh_world_amphitheatre() -> void:
 		str(v.get("name", aid)), str(v.get("region", "")),
 		_wld_amph_index + 1, order.size(), int(v.get("capacity_num", 0))]
 	var lines: Array[String] = []
+	if bool(_world_career.world_state.get("full_era", false)):
+		var wy := _world_career.year
+		var status := str(v.get("era_status", "active"))
+		var detail := ""
+		match status:
+			"unbuilt":
+				detail = "Not yet active; gladiator games arrive in %s" % RomanUniverse.format_year(int(v.get("opened_year", 80)), Terminology.use_latin())
+			"destroyed":
+				detail = "Destroyed by Mount Vesuvius in %s" % RomanUniverse.format_year(79, Terminology.use_latin())
+			"closed":
+				detail = "Closed to gladiator games since %s" % RomanUniverse.format_year(int(v.get("closed_year", wy)), Terminology.use_latin())
+			_:
+				detail = "Active since %s" % RomanUniverse.format_year(int(v.get("opened_year", wy)), Terminology.use_latin())
+		lines.append("%s · %s" % [RomanUniverse.format_year(wy, Terminology.use_latin()), detail])
 	if v.has("structure"):
 		var structure_line := "Structure: %s · Munera held: %d" % [str(v["structure"]).capitalize(), int(v.get("munera_count", 0))]
 		var disruption: Dictionary = (_world_career.world_state.get("era_state", {}) as Dictionary).get("arena_disruption", {})

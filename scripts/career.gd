@@ -323,10 +323,8 @@ func stage_total_bouts() -> int:
 	return TOTAL_BOUTS
 
 
-static func format_year(y: int) -> String:
-	if y < 0:
-		return "%d BC" % absi(y)
-	return "AD %d" % maxi(1, y)
+static func format_year(y: int, latin: bool = false) -> String:
+	return RomanUniverse.format_year(y, latin)
 
 
 func quarter_name() -> String:

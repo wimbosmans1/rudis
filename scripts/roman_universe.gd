@@ -2,6 +2,7 @@ class_name RomanUniverse
 extends RefCounted
 const RN = preload("res://scripts/roman_names.gd")
 const ET = preload("res://scripts/era_trends.gd")
+const FE = preload("res://scripts/full_era.gd")
 ## Sprint 7 (Jobs 36 & 34): Living Roman Universe — regional munera calendars,
 ## show organizers across all 45 amphitheatres, quarterly AI ecosystem
 ## (gladiator pool, rival ludi, World Chronicle), landmark historical figures
@@ -621,7 +622,48 @@ static func _make_ai_fighter(id_num: int, used_names: Array, rng: RandomNumberGe
 	}
 
 
+static func format_year(year: int, latin: bool = false) -> String:
+	return ET.format_year(year, latin)
+
+
+## Job 57: convenience entry point. Career Mode still starts in AD 80 by default.
+static func create_world(seed_value: int, start_year: int = DEFAULT_START_YEAR) -> Dictionary:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_value
+	var year := 1 if start_year == 0 else start_year
+	var world := create_initial_world(year, 1, rng)
+	if year < DEFAULT_START_YEAR:
+		world["calendar_year"] = year
+		world["calendar_quarter"] = 1
+		world["simulation_rng_state"] = str(rng.state)
+		world["simulation_rng_seed"] = str(seed_value)
+	return world
+
+
+## Advances a full-era world by one quarter using its own stored calendar and RNG.
+## The first call simulates the starting quarter itself.
+static func advance_world(world: Dictionary, seen_events: Array = []) -> Dictionary:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(world.get("simulation_rng_seed", "8080"))
+	if world.has("simulation_rng_state"):
+		rng.state = int(world["simulation_rng_state"])
+	var year := int(world.get("calendar_year", world.get("era_state", {}).get("year", DEFAULT_START_YEAR)))
+	var quarter := int(world.get("calendar_quarter", world.get("era_state", {}).get("quarter", 1)))
+	if bool(world.get("calendar_started", false)) or not FE.enabled(world):
+		var nxt := ET.next_quarter(year, quarter)
+		year = nxt[0]
+		quarter = nxt[1]
+	world["calendar_started"] = true
+	world["calendar_year"] = year
+	world["calendar_quarter"] = quarter
+	var result := tick_world(world, year, quarter, seen_events, rng)
+	world["simulation_rng_state"] = str(rng.state)
+	return result
+
+
 static func create_initial_world(year: int, quarter: int, rng: RandomNumberGenerator) -> Dictionary:
+	if year == 0:
+		year = 1
 	var ludi: Array = RN.rival_schools(year)
 	var pool: Array = []
 	var used: Array = []
@@ -651,6 +693,8 @@ static func create_initial_world(year: int, quarter: int, rng: RandomNumberGener
 		"last_quarter_economy": {},
 	}
 	ensure_amphitheatres_populated(world, year, rng)
+	if year < DEFAULT_START_YEAR:
+		FE.initialize(world, year, quarter, rng)
 	ET.ensure(world, year, quarter, true)
 	return world
 
@@ -664,6 +708,8 @@ static func tick_world(
 	seen_events: Array,
 	rng: RandomNumberGenerator
 ) -> Dictionary:
+	if year == 0:
+		year = 1
 	if world_state.is_empty() or not world_state.has("ai_gladiators"):
 		var fresh := create_initial_world(year, quarter, rng)
 		for k in fresh:
@@ -960,9 +1006,7 @@ static func supplier_for_munus(m: Dictionary, ludi: Array, index: int = 0) -> Di
 
 
 static func _fmt_year(y: int) -> String:
-	if y < 0:
-		return "%d BC" % absi(y)
-	return "AD %d" % maxi(1, y)
+	return format_year(y)
 
 # ---------------------------------------------------------------------------
 # Jobs 48 & 49: Talent, Facility Progression & 45-Amphitheatre Living World
@@ -1338,7 +1382,8 @@ static func _make_new_startup_ludus(
 	rng: RandomNumberGenerator,
 	inherit_target: int = 0,
 	inherited_count: int = 0,
-	era_free: float = 0.0
+	era_free: float = 0.0,
+	early_free: float = -1.0
 ) -> Dictionary:
 	## Brand-new lanista entering the business from scratch in a Rented Yard + Outside Medicus.
 	var lname := RN.lanista_unique("wlan_new:%s:%d:%d" % [arena_id, next_actor_id, year], taken_lans)
@@ -1361,6 +1406,8 @@ static func _make_new_startup_ludus(
 		var startup_free := _free_share(arena_id)
 		if not is_zero_approx(era_free):
 			startup_free = clampf(startup_free + era_free, 0.03, 0.85)
+		if early_free >= 0.0:
+			startup_free = early_free
 		var is_free := rng.randf() < startup_free
 		fighters.append(_make_world_fighter(
 			cur_id, arena_id, lid, sname, lname, size_tier, taken_fighters, rng, true, is_free
@@ -1609,6 +1656,10 @@ static func _tick_living_amphitheatres(
 ) -> Dictionary:
 	migrate_world_stat_scale(world_state)
 	var era: Dictionary = ET.begin(world_state, year, quarter)
+	var full_era := FE.enabled(world_state)
+	var full_stats := {}
+	if full_era:
+		full_stats = FE.progress(world_state, year, quarter, rng)
 	var era_blood := float(era["crowd_bloodlust_mod"])
 	var era_sine := float(era["sine_missione_chance"])
 	var era_free := float(era["free_share_mod"])
@@ -1671,6 +1722,8 @@ static func _tick_living_amphitheatres(
 		if not amphs.has(arena_id):
 			continue
 		var venue: Dictionary = amphs[arena_id]
+		if full_era and not FE.is_active(venue):
+			continue
 		var size_tier := int(venue.get("size_tier", 0))
 		var region := str(venue.get("region", "Italy"))
 		var city := str(venue.get("city", "Roma"))
@@ -1779,7 +1832,7 @@ static func _tick_living_amphitheatres(
 					elif str(f.get("status", "slave")) == "free" and rng.randf() < FREE_CONTRACT_END_CHANCE:
 						f["alive"] = false
 						fighter_retirements += 1
-					elif str(f.get("status", "slave")) == "slave" and int(f.get("wins", 0)) >= MANUMISSION_MIN_WINS and rng.randf() < MANUMISSION_CHANCE:
+					elif str(f.get("status", "slave")) == "slave" and int(f.get("wins", 0)) >= MANUMISSION_MIN_WINS and rng.randf() < (MANUMISSION_CHANCE * (FE.curve(FE.FREE, year, quarter) / 0.27 if full_era and year < 80 else 1.0)):
 						# Freed with the rudis, then signs an auctoramentum to keep fighting (Meijer Ch. 2).
 						f["status"] = "free"
 						f["freedman"] = true
@@ -1813,12 +1866,23 @@ static func _tick_living_amphitheatres(
 				inherit_target = int(vacant.pop_front())
 				if vacant.is_empty():
 					venue.erase("vacant_school_targets")
+			var full_slot := -1
+			var early_free := -1.0
+			if full_era:
+				full_slot = FE.next_slot(venue)
+				var slot_targets: Array = venue.get("era_targets", [])
+				if inherit_target <= 0 and full_slot < slot_targets.size():
+					inherit_target = int(slot_targets[full_slot])
+				if year < 80:
+					early_free = FE.free_target(year, quarter, _free_share(str(arena_id)), float(era.get("war_captive_surge", 0.0)))
 			var startup := _make_new_startup_ludus(
 				next_actor_id, arena_id, city, region, size_tier, year,
-				taken_lans, taken_schools, taken_fighters, rng, inherit_target, inherited.size(), era_free
+				taken_lans, taken_schools, taken_fighters, rng, inherit_target, inherited.size(), era_free, early_free
 			)
 			next_actor_id = int(startup["next_actor_id"])
 			var nl: Dictionary = startup["ludus"]
+			if full_era:
+				nl["era_slot"] = full_slot
 			venue_ludi.append(nl)
 			lanista_entrants += 1
 			new_lanista_startups += 1
@@ -1857,6 +1921,19 @@ static func _tick_living_amphitheatres(
 			venue.erase("_waiting_fighters")
 			venue.erase("_folded_targets")
 
+		# Full-era growth adds sponsors as venues open and political competition grows.
+		if full_era and year <= 80:
+			var wanted_pols := int(venue.get("target_pol_count", politicians.size()))
+			while politicians.size() < wanted_pols:
+				var added_p := _make_world_politician(
+					next_actor_id, arena_id, size_tier, role_pool, politicians.size(), year, taken_pols, rng, true
+				)
+				next_actor_id += 1
+				if year < -122:
+					added_p["role"] = "Funeral Sponsor"
+				politicians.append(added_p)
+				politician_entrants += 1
+
 		# 2. Politician quarterly civic/estate income, non-arena civic outlays & munera sponsorship.
 		var sponsor: Dictionary = {}
 		var best_treasury := -1
@@ -1894,6 +1971,19 @@ static func _tick_living_amphitheatres(
 		var host_show := (not sponsor.is_empty()) and int(sponsor.get("treasury", 0)) >= min_show_cost and (is_festival or rng.randf() < show_chance)
 		if str(arena_id) == "colosseum" and year >= 404:
 			host_show = false  # Meijer: gladiator games disappear from the Colosseum from AD 404.
+		if full_era and year < 80:
+			# ASSUMED: early private funeral munera were occasional, not held every festival.
+			if year < -42:
+				var early_chance := clampf(0.55 + 0.45 * FE.curve(FE.ACTIVITY, year, quarter), 0.0, 1.0)
+				if host_show and rng.randf() > early_chance:
+					host_show = false
+			if FE.is_revolt(year, quarter) and FE.SOUTHERN_ITALY.has(str(arena_id)):
+				if host_show and rng.randf() < 0.65:  ## ASSUMED disruption of southern munera
+					host_show = false
+			if str(arena_id) == "pompeii" and year >= 59 and year <= 69 and (year > 59 or quarter >= 2):
+				host_show = false  # Meijer / existing timeline: ten-year ban after the AD 59 riot.
+			if str(arena_id) == "colosseum" and year == -264 and quarter == 1 and not sponsor.is_empty():
+				host_show = true
 
 		if host_show:
 			var eligible: Array = []
@@ -1917,6 +2007,8 @@ static func _tick_living_amphitheatres(
 				if rng.randf() < expected_pairs - float(max_bouts):
 					max_bouts += 1
 				var num_bouts := mini(max_bouts, int(eligible.size() / 2))
+				if full_era and str(arena_id) == "colosseum" and year == -264 and quarter == 1:
+					num_bouts = mini(3, int(eligible.size() / 2))  # Meijer: three pairs for Brutus Pera.
 				var app_fee := 18 if size_tier == 0 else (19 if size_tier == 1 else 22)   ## ASSUMED appearance fee per fighter
 				var win_purse := 10 if size_tier == 0 else (14 if size_tier == 1 else 18) ## ASSUMED winner purse
 				var death_comp := 16 if size_tier == 0 else (18 if size_tier == 1 else 20) ## ASSUMED editor compensation for a killed fighter (Gaius 3.146 principle)
@@ -2054,6 +2146,26 @@ static func _tick_living_amphitheatres(
 			var food_upkeep := living.size() * 4  ## ASSUMED 4d per fighter/quarter.
 			var fac_maint := FACILITY_LUDUS_MAINT[l_tier] + FACILITY_INFIRMARY_MAINT[inf_tier]
 			var total_upkeep := food_upkeep + fac_maint
+			if full_era and year < 80:
+				# ASSUMED: early troupes were smaller household or travelling groups with lower overhead.
+				var activity := FE.curve(FE.ACTIVITY, year, quarter)
+				total_upkeep = int(round(float(total_upkeep) * lerpf(0.45, 1.0, clampf((activity - 0.30) / 0.70, 0.0, 1.0))))
+				total_upkeep += int(era.get("security_cost", 0)) * living.size()
+			if full_era and year < 80:
+				# ASSUMED: aristocratic patrons retain troupes between occasional funeral munera.
+				var retain_need := total_upkeep + 30 + maxi(0, int(l.get("target_size", 10)) - living.size()) * RECRUIT_SLAVE_COST
+				var shortfall := retain_need - int(l.get("treasury", 0))
+				if shortfall > 0:
+					for patron in politicians:
+						var available := maxi(0, int(patron.get("treasury", 0)) - 100)
+						var grant := mini(shortfall, available)
+						if grant > 0:
+							patron["treasury"] = int(patron["treasury"]) - grant
+							l["treasury"] = int(l.get("treasury", 0)) + grant
+							d_pol_to_lanista += grant
+							shortfall -= grant
+						if shortfall <= 0:
+							break
 			var paid_upkeep := mini(int(l.get("treasury", 0)), total_upkeep)
 			l["treasury"] = int(l.get("treasury", 0)) - paid_upkeep
 			d_upkeep_medicus += paid_upkeep
@@ -2118,17 +2230,26 @@ static func _tick_living_amphitheatres(
 			var desired := mini(max_cap, base_target)
 			if era_ban > 0:
 				desired = maxi(2, int(round(float(desired) * float([1.0, 0.85, 0.72, 0.45][era_ban]))))  ## ASSUMED late-Empire contraction
+			if full_era and era_ban > 0:
+				# ASSUMED stronger contraction in the full-period simulation.
+				desired = maxi(2, int(round(float(mini(max_cap, base_target)) * float([1.0, 0.75, 0.60, 0.45][era_ban]))))
 			var hires_this_q := 0
 			var max_hires_per_q := maxi(3, int(ceil(float(desired) * 0.50)))  ## ASSUMED quarterly hiring limit.
 			var free_share := _free_share(str(arena_id))
 			if not is_zero_approx(era_free):
 				free_share = clampf(free_share + era_free, 0.03, 0.85)
+			if full_era and year < 80:
+				free_share = FE.free_target(year, quarter, _free_share(str(arena_id)), float(era.get("war_captive_surge", 0.0)))
 			var free_now := 0
 			for lf in living:
 				if str(lf.get("status", "slave")) == "free":
 					free_now += 1
+			if full_era and FE.is_revolt(year, quarter) and FE.SOUTHERN_ITALY.has(str(arena_id)):
+				max_hires_per_q = mini(max_hires_per_q, 1)  ## ASSUMED: revolt slows replacement hiring
 			while living.size() < desired and hires_this_q < max_hires_per_q:
 				var free_p := clampf(free_share - RECRUIT_FREE_OFFSET + (free_share * float(living.size() + 1) - float(free_now)) * RECRUIT_STATUS_FEEDBACK, 0.0, 1.0)
+				if full_era and year < 80:
+					free_p = clampf(free_share * 0.75 + (free_share * float(living.size() + 1) - float(free_now)) * RECRUIT_STATUS_FEEDBACK, 0.0, 1.0)  ## ASSUMED
 				var want_free := rng.randf() < free_p
 				var nf := _make_world_fighter(
 					next_actor_id, arena_id, str(l["id"]), str(l["name"]), str(l["lanista"]),
@@ -2304,6 +2425,11 @@ static func _tick_living_amphitheatres(
 static func world_population_totals(world_state: Dictionary) -> Dictionary:
 	var amphs: Dictionary = world_state.get("amphitheatres", {})
 	var venues := amphs.size()
+	if bool(world_state.get("full_era", false)):
+		venues = 0
+		for aid in amphs:
+			if FE.is_active(amphs[aid]):
+				venues += 1
 	var pols := 0
 	var ludi := 0
 	var fighters := 0
