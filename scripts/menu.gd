@@ -7,6 +7,7 @@ extends CanvasLayer
 
 signal start_pressed
 signal restart_pressed
+signal free_play_title_pressed
 signal career_pressed
 signal ludus_action_pressed(action_id: String)
 signal career_enter_arena_pressed
@@ -55,6 +56,8 @@ var _result_label: Label
 var _start_button: Button
 var _career_button: Button
 var _restart_button: Button
+var _free_play_title_button: Button
+var _result_detail_label: Label
 var _player_kind := Fighter.GladiatorClass.MURMILLO
 var _opponent_kind := Fighter.GladiatorClass.THRAEX
 var _type_buttons: Array[Button] = []
@@ -522,11 +525,39 @@ func get_entry_scene() -> SceneHotspotView:
 
 
 func set_result_text_override(text: String) -> void:
-	_result_label.text = text
+	_set_result_text(text)
+
+
+## Job 55: keep the heading and the exit-gate line inside the screen, so the
+## result buttons stay visible and tappable after every Free Play outcome.
+func _set_result_text(text: String) -> void:
+	var split_at := text.find("\n")
+	var head := text if split_at < 0 else text.substr(0, split_at)
+	var detail := "" if split_at < 0 else text.substr(split_at + 1)
+	_result_label.text = head
+	_fit_result_label(_result_label, head, 96 if detail.is_empty() else 80)
+	_result_detail_label.text = detail
+	_result_detail_label.visible = not detail.is_empty()
+	_fit_result_label(_result_detail_label, detail, 30)
+	Terminology.apply_tree(_result_screen)
+
+
+func _fit_result_label(label: Label, source: String, largest: int) -> void:
+	var font := label.get_theme_font("font")
+	var english := Terminology.to_english(source)
+	var font_size := largest
+	while font_size > 16:
+		var width := maxf(font.get_string_size(source, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x,
+			font.get_string_size(english, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x)
+		if width <= 1160.0:
+			break
+		font_size -= 1
+	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_constant_override("outline_size", int(font_size / 8.0))
 
 
 func show_result(won: bool) -> void:
-	_result_label.text = "Victory" if won else "Defeat"
+	_set_result_text("Victory" if won else "Defeat")
 	_result_label.add_theme_color_override("font_color",
 		Color(1.0, 0.85, 0.35) if won else Color(0.85, 0.85, 0.9))
 	_hide_pages()
@@ -640,6 +671,8 @@ func _refresh_career_button_text() -> void:
 
 
 func get_result_text() -> String:
+	if _result_detail_label != null and _result_detail_label.visible:
+		return _result_label.text + "\n" + _result_detail_label.text
 	return _result_label.text
 
 
@@ -1256,11 +1289,27 @@ func _build_result_screen() -> Control:
 	var column := _make_column(screen)
 	_result_label = _make_label("Victory", 110, Color.WHITE)
 	column.add_child(_result_label)
+	_result_detail_label = _make_label("", 30, Color(0.96, 0.92, 0.84))
+	_result_detail_label.visible = false
+	column.add_child(_result_detail_label)
 	column.add_child(_make_type_row("You", "player"))
 	column.add_child(_make_type_row("Opponent", "opponent"))
+	var actions := HBoxContainer.new()
+	actions.alignment = BoxContainer.ALIGNMENT_CENTER
+	actions.add_theme_constant_override("separation", 32)
+	column.add_child(actions)
 	_restart_button = _make_button("Restart")
+	_restart_button.custom_minimum_size = Vector2(340, 96)
 	_restart_button.pressed.connect(func() -> void: restart_pressed.emit())
-	column.add_child(_restart_button)
+	actions.add_child(_restart_button)
+	_free_play_title_button = _make_button("Return to Title")
+	_free_play_title_button.name = "FreePlayReturnToTitle"
+	_free_play_title_button.custom_minimum_size = Vector2(340, 96)
+	Terminology.set_bilingual(_free_play_title_button, "Redi ad Initium", "Return to Title")
+	_free_play_title_button.pressed.connect(func() -> void: free_play_title_pressed.emit())
+	actions.add_child(_free_play_title_button)
+	_restart_button.focus_neighbor_right = _restart_button.get_path_to(_free_play_title_button)
+	_free_play_title_button.focus_neighbor_left = _free_play_title_button.get_path_to(_restart_button)
 	return screen
 
 

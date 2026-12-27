@@ -78,6 +78,7 @@ func _ready() -> void:
 
 	menu.start_pressed.connect(_on_start_button)
 	menu.restart_pressed.connect(_on_start_button)
+	menu.free_play_title_pressed.connect(_on_free_play_back_to_title)
 	menu.career_pressed.connect(_on_career_button)
 	menu.ludus_action_pressed.connect(_on_ludus_action)
 	menu.career_enter_arena_pressed.connect(_on_career_enter_arena)
@@ -473,6 +474,29 @@ func _on_career_promote() -> void:
 	menu.set_has_saved_career(CareerState.has_saved_career())
 	_preview_career_fighters()
 	menu.show_ludus(career)
+
+
+## Job 55: leave any finished Free Play bout and return to the Entry Scene.
+func _on_free_play_back_to_title() -> void:
+	if in_career_mode or not menu.is_result_visible():
+		return
+	sfx.unlock()
+	if verdict_scene != null:
+		verdict_scene.stop()
+		verdict_scene.loser = null
+		verdict_scene.victor = null
+		verdict_scene.verdict = ""
+		verdict_scene.verdict_revealed = false
+		verdict_scene.skipped = false
+		verdict_scene.time = 0.0
+		verdict_scene.sub_caption = ""
+		verdict_scene.draw_names = ""
+		verdict_scene.queue_redraw()
+	_end_bout_presentation()
+	bout_time = 0.0
+	last_verdict = ""
+	_set_controls_enabled(false)
+	_on_career_back_to_title()
 
 
 func _on_career_back_to_title() -> void:
