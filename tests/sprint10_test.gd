@@ -279,5 +279,200 @@ func _run() -> void:
 	_check(amph_scr.get_active_tab() == AmphitheatresScreen.Tab.ATLAS and amph_scr.get_selected_amphitheatre_id() == "verona",
 		"Job 50: 1-tap Inspect Venue jumps straight to Verona in Atlas")
 
+	# =========================================================================
+	# JOB 63 — Approved Armoury v3 art and fitted hotspots
+	# =========================================================================
+	var armoury_path := "res://assets/art/scenes/armoury_room.png"
+	var armoury_exists := ResourceLoader.exists(armoury_path)
+	_check(armoury_exists, "Job 63: approved Armoury v3 artwork exists")
+	var armoury_texture: Texture2D = load(armoury_path) as Texture2D if armoury_exists else null
+	_check(armoury_texture != null and armoury_texture.get_width() == 480 and armoury_texture.get_height() == 270,
+		"Job 63: Armoury artwork loads at native 480x270")
+
+	var ca := CareerState.new()
+	ca.start_role(CareerState.Role.FREE_GLADIATOR, Fighter.GladiatorClass.MURMILLO, 1063)
+	ca.denarii = 300
+	ca.gear_condition = 60.0
+	_main.career = ca
+	menu.show_ludus(ca)
+	await _wait(2)
+
+	var expected_hotspots := {
+	"helmets": [Rect2(239, 48, 90, 103), Rect2(0, 33, 76, 95), Rect2(381, 25, 99, 51)],
+	"armour": [Rect2(371, 82, 109, 29), Rect2(371, 111, 59, 34), Rect2(365, 159, 68, 39), Rect2(338, 198, 95, 59), Rect2(4, 184, 80, 65), Rect2(84, 212, 7, 37)],
+	"shields": [Rect2(3, 132, 81, 52), Rect2(84, 145, 33, 67), Rect2(433, 164, 47, 96)],
+	"weapons": [Rect2(329, 25, 52, 57), Rect2(329, 82, 42, 77), Rect2(77, 39, 18, 93), Rect2(204, 80, 35, 68), Rect2(430, 111, 50, 48)],
+	"maintenance_bench": [Rect2(209, 151, 120, 87), Rect2(329, 169, 36, 29), Rect2(329, 198, 9, 28)],
+	"exit": [Rect2(117, 68, 68, 125), Rect2(99, 68, 18, 77)],
+	}
+	var expected_slots := {"helmets": "helmet", "armour": "armour", "shields": "shield", "weapons": "weapon"}
+	var av: Control = ludus.get_gear_view()
+	var abg: TextureRect = ludus.get_armoury_background()
+	_check(abg != null and abg.texture != null and abg.texture.resource_path == armoury_path,
+		"Job 63: Armoury backdrop uses the approved artwork")
+	_check(abg != null and abg.texture_filter == CanvasItem.TEXTURE_FILTER_NEAREST,
+		"Job 63: Armoury backdrop uses nearest-neighbor filtering")
+
+	var previous_aspect := root.content_scale_aspect
+	root.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
+	for asz in [Vector2(1280, 720), Vector2(1566, 720), Vector2(1024, 768)]:
+		root.size = Vector2i(int(asz.x), int(asz.y))
+		ludus.size = asz
+		ludus.open_gear(ca)
+		await _wait(3)
+		var tag := "%dx%d" % [int(asz.x), int(asz.y)]
+		var bounds := Rect2(Vector2.ZERO, asz).grow(0.5)
+		_check(ludus.is_gear_visible() and not ludus.is_armoury_panel_visible() and av.clip_contents,
+			"Job 63 (%s): Armoury opens on the clipped artwork scene" % tag)
+
+		var img: Rect2 = ludus.get_armoury_image_rect()
+		var fit := minf(av.size.x / 480.0, av.size.y / 270.0)
+		var expected_img := Rect2((av.size - Vector2(480, 270) * fit) * 0.5, Vector2(480, 270) * fit)
+		_check(img.position.distance_to(expected_img.position) < 0.5 and img.size.distance_to(expected_img.size) < 0.5,
+			"Job 63 (%s): displayed backdrop preserves the full 16:9 image (%s)" % [tag, str(img)])
+
+		for hid in expected_hotspots.keys():
+			var buttons: Array = ludus.get_armoury_hotspots(str(hid))
+			var rects: Array = expected_hotspots[hid]
+			var valid := buttons.size() == rects.size()
+			if valid:
+				for i in range(rects.size()):
+					var hb := buttons[i] as Button
+					var nr: Rect2 = rects[i]
+					var want := Rect2(img.position + nr.position * fit, nr.size * fit)
+					if hb == null or not hb.is_visible_in_tree() or hb.pressed.get_connections().is_empty():
+						valid = false
+						break
+					if hb.position.distance_to(want.position) > 0.6 or hb.size.distance_to(want.size) > 0.6:
+						valid = false
+						print("  mismatch ", hid, " ", i, " got ", Rect2(hb.position, hb.size), " want ", want)
+					if not Rect2(Vector2.ZERO, Vector2(480, 270)).encloses(nr):
+						valid = false
+			_check(valid, "Job 63 (%s): %s hotspot regions match the artwork and are wired" % [tag, str(hid)])
+
+		var scene_close := ludus.get_gear_close_button()
+		_check(scene_close.is_visible_in_tree() and scene_close.size.x >= 96 and scene_close.size.y >= 96
+			and bounds.encloses(Rect2(scene_close.global_position - ludus.global_position, scene_close.size)),
+			"Job 63 (%s): scene Back button is a reachable 96px touch target" % tag)
+
+		var money_before := ca.denarii
+		var condition_before := ca.gear_condition
+		for hid in expected_hotspots.keys():
+			var buttons: Array = ludus.get_armoury_hotspots(str(hid))
+			var action_ok := not buttons.is_empty()
+			for i in range(buttons.size()):
+				if not ludus.is_gear_visible():
+					ludus.open_gear(ca)
+				ludus.show_armoury_scene()
+				await _wait(1)
+				var hb := buttons[i] as Button
+				# Use real pointer events to ensure no overlay blocks the hotspot.
+				await _click_at(hb.get_global_transform_with_canvas() * (hb.size * 0.5))
+				if hid == "exit":
+					if ludus.is_gear_visible():
+						action_ok = false
+				else:
+					if not ludus.is_gear_visible() or not ludus.is_armoury_panel_visible():
+						action_ok = false
+					if expected_slots.has(hid):
+						var slot := str(expected_slots[hid])
+						if ludus.current_gear_slot() != slot:
+							action_ok = false
+						for row in ludus.gear_rows():
+							if not row.is_queued_for_deletion() and str(GearItems.parse_id(str(row.get_meta("item_id")))["slot"]) != slot:
+								action_ok = false
+					elif hid == "maintenance_bench":
+						var repair: Button = ludus._action_buttons["repair"]
+						var upgrade: Button = ludus._action_buttons["upgrade"]
+						if not repair.is_visible_in_tree() or not upgrade.is_visible_in_tree():
+							action_ok = false
+						if ludus._armoury_focus != "maintenance_bench":
+							action_ok = false
+				if not action_ok:
+					print("  hotspot action failed: ", hid, " region ", i)
+					break
+			_check(action_ok, "Job 63 (%s): clicking every %s region triggers its Armoury action" % [tag, str(hid)])
+		_check(ca.denarii == money_before and is_equal_approx(ca.gear_condition, condition_before),
+			"Job 63 (%s): opening maintenance does not spend money or repair automatically" % tag)
+
+		ludus.open_gear(ca)
+		ludus.activate_armoury_hotspot("weapons")
+		await _wait(3)
+		var controls: Array[Button] = [ludus.get_gear_close_button(), ludus._armoury_back_scene,
+			ludus._action_buttons["repair"], ludus._action_buttons["upgrade"]]
+		for slot in GearItems.SLOTS:
+			controls.append(ludus.get_gear_slot_button(slot))
+		var panel_ok := true
+		for b in controls:
+			var br := Rect2(b.global_position - ludus.global_position, b.size)
+			if not b.is_visible_in_tree() or b.size.x < 96 or b.size.y < 96 or not bounds.encloses(br):
+				panel_ok = false
+				print("  bad panel control: ", b.text, " ", br, " visible=", b.is_visible_in_tree())
+		for row in ludus.gear_rows():
+			if row.is_queued_for_deletion():
+				continue
+			var rb: Button = row.get_meta("action_button")
+			if rb.size.x < 96 or rb.size.y < 96:
+				panel_ok = false
+				print("  bad row control: ", rb.text, " ", rb.size)
+		_check(panel_ok, "Job 64 (%s): Armoury panel controls are >= 96px and stay inside the viewport" % tag)
+		var amin := ludus.get_combined_minimum_size()
+		_check(amin.x <= asz.x and amin.y <= asz.y and av.size.distance_to(asz) < 1.0
+			and ludus.get_gear_scroll().size.y >= 96.0 and ludus.get_gear_touch_scroll() != null,
+			"Job 68 (%s): Armoury panel does not resize the screen and keeps a usable scroll list (view %s, list %s)" % [
+				tag, str(av.size), str(ludus.get_gear_scroll().size)])
+		ludus._armoury_back_scene.pressed.emit()
+		await _wait(1)
+		_check(ludus.is_gear_visible() and not ludus.is_armoury_panel_visible(),
+			"Job 63 (%s): Back to Armoury returns to the scene" % tag)
+		ludus.close_gear()
+
+	# Retiarius remains bare-headed; language toggle updates scene captions.
+	root.content_scale_aspect = previous_aspect
+	root.size = Vector2i(1280, 720)
+	ludus.size = Vector2(1280, 720)
+	await _wait(2)
+	var cr := CareerState.new()
+	cr.start_role(CareerState.Role.FREE_GLADIATOR, Fighter.GladiatorClass.RETIARIUS, 1064)
+	_main.career = cr
+	menu.show_ludus(cr)
+	ludus.open_gear(cr)
+	ludus.activate_armoury_hotspot("helmets")
+	_check(ludus.current_gear_slot() != "helmet" and ludus.get_gear_slot_button("helmet").disabled,
+		"Job 63: helmet hotspot respects the bare-headed Retiarius rule")
+	ludus.show_armoury_scene()
+	var was_latin := Terminology.use_latin()
+	Terminology.set_use_latin(true)
+	ludus._on_terms_changed(true)
+	var latin_ok: bool = (ludus._armoury_labels["helmets"] as Label).text.begins_with("Galeae")
+	Terminology.set_use_latin(false)
+	ludus._on_terms_changed(false)
+	var english_ok: bool = (ludus._armoury_labels["helmets"] as Label).text.begins_with("Helmets")
+	Terminology.set_use_latin(was_latin)
+	ludus._on_terms_changed(was_latin)
+	_check(latin_ok and english_ok, "Job 63: Armoury captions support English and Latin")
+	ludus.close_gear()
+
 	print("SPRINT10_RESULT passes=%d failures=%d" % [_passes, _failures])
 	quit(0 if _failures == 0 else 1)
+
+func _click_at(pos: Vector2) -> void:
+	var motion := InputEventMouseMotion.new()
+	motion.position = pos
+	motion.global_position = pos
+	root.push_input(motion, true)
+	var down := InputEventMouseButton.new()
+	down.button_index = MOUSE_BUTTON_LEFT
+	down.position = pos
+	down.global_position = pos
+	down.pressed = true
+	down.button_mask = MOUSE_BUTTON_MASK_LEFT
+	root.push_input(down, true)
+	await process_frame
+	var up := InputEventMouseButton.new()
+	up.button_index = MOUSE_BUTTON_LEFT
+	up.position = pos
+	up.global_position = pos
+	up.pressed = false
+	root.push_input(up, true)
+	await process_frame

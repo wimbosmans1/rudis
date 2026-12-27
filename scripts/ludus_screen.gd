@@ -734,6 +734,8 @@ func get_terms_button() -> Button:
 
 func _on_terms_changed(_latin: bool) -> void:
 	Terminology.apply_tree(self)
+	if is_gear_visible():
+		_refresh_armoury_scene()
 	_fit_status_bar()
 	if _hub_scene != null:
 		_hub_scene.queue_redraw()
@@ -2225,6 +2227,30 @@ var _gear_career: CareerState
 var _gear_rows: Array[Control] = []
 
 
+## Job 63: Armoury v3 hotspots, fitted to the approved 480x270 artwork.
+const ARMOURY_ART_SIZE := Vector2(480, 270)
+const ARMOURY_HOTSPOTS := {
+	"helmets": {"en": "Helmets", "la": "Galeae", "slots": ["helmet"], "rects": [Rect2(239, 48, 90, 103), Rect2(0, 33, 76, 95), Rect2(381, 25, 99, 51)]},
+	"armour": {"en": "Armour", "la": "Lorica", "slots": ["armour", "limbs"], "rects": [Rect2(371, 82, 109, 29), Rect2(371, 111, 59, 34), Rect2(365, 159, 68, 39), Rect2(338, 198, 95, 59), Rect2(4, 184, 80, 65), Rect2(84, 212, 7, 37)]},
+	"shields": {"en": "Shields", "la": "Scuta", "slots": ["shield"], "rects": [Rect2(3, 132, 81, 52), Rect2(84, 145, 33, 67), Rect2(433, 164, 47, 96)]},
+	"weapons": {"en": "Weapons", "la": "Arma", "slots": ["weapon"], "rects": [Rect2(329, 25, 52, 57), Rect2(329, 82, 42, 77), Rect2(77, 39, 18, 93), Rect2(204, 80, 35, 68), Rect2(430, 111, 50, 48)]},
+	"maintenance_bench": {"en": "Maintenance", "la": "Refectio", "slots": [], "rects": [Rect2(209, 151, 120, 87), Rect2(329, 169, 36, 29), Rect2(329, 198, 9, 28)]},
+	"exit": {"en": "Exit", "la": "Exitus", "slots": [], "rects": [Rect2(117, 68, 68, 125), Rect2(99, 68, 18, 77)]},
+}
+const ARMOURY_CHARACTER_STAND := Rect2(120, 214, 105, 36)
+var _armoury_scene: Control
+var _armoury_hud: Control
+var _armoury_dim: ColorRect
+var _armoury_panel: MarginContainer
+var _armoury_hotspots: Dictionary = {}
+var _armoury_labels: Dictionary = {}
+var _armoury_scene_title: Label
+var _armoury_scene_close_slot: Control
+var _armoury_panel_close_slot: Control
+var _armoury_all_button: Button
+var _armoury_back_scene: Button
+var _armoury_focus := ""
+
 func get_gear_button() -> Button:
 	return _gear_button
 
@@ -2265,20 +2291,37 @@ func open_gear(career: CareerState) -> void:
 	if not GearItems.slot_available(career.player_kind, _gear_slot):
 		_gear_slot = "armour"
 	_gear_view.visible = true
+	_armoury_focus = ""
 	_refresh_gear()
-
+	show_armoury_scene()
+	_layout_armoury_hotspots()
 
 	Terminology.apply_tree(self)  # Job 45
 
 func close_gear() -> void:
 	if _gear_view != null:
+		var focused := get_viewport().gui_get_focus_owner() if is_inside_tree() else null
+		if focused != null and _gear_view.is_ancestor_of(focused):
+			focused.release_focus()
 		_gear_view.visible = false
 
 
 func select_gear_slot(slot: String) -> void:
+	_armoury_focus = ""
 	if _gear_career != null and GearItems.slot_available(_gear_career.player_kind, slot):
 		_gear_slot = slot
+		match slot:
+			"helmet":
+				_armoury_focus = "helmets"
+			"armour", "limbs":
+				_armoury_focus = "armour"
+			"shield":
+				_armoury_focus = "shields"
+			"weapon":
+				_armoury_focus = "weapons"
 	_refresh_gear()
+	if _gear_scroll != null:
+		_gear_scroll.scroll_vertical = 0
 
 
 func _pct(mult: float) -> String:
@@ -2380,6 +2423,7 @@ func _refresh_gear() -> void:
 		float(fx["mass_kg"]), float(fx["mass_delta_kg"]), _pct(float(fx["speed_mult"])),
 		_pct(float(fx["accel_mult"])), _pct(float(fx["regen_mult"])), _pct(float(fx["weapon_mult"])),
 		_pct(float(fx["block_mult"])), int(round(career.gear_condition))]
+	_refresh_armoury_scene()
 
 
 func _make_gear_row(career: CareerState, id: String) -> Control:
@@ -2397,21 +2441,23 @@ func _make_gear_row(career: CareerState, id: String) -> Control:
 	var owned := career.owns_item(id)
 	var name_lbl := _make_left_label(GearItems.item_name(kind, id) + ("   [WORN]" if worn else ("   [owned]" if owned else "")), 18,
 		Color(1.0, 0.88, 0.42) if worn else Color.WHITE)
+	name_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vb.add_child(name_lbl)
 	var eff := _make_left_label(gear_item_effect_text(career, id), 14, Color(0.86, 0.90, 0.94))
+	eff.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vb.add_child(eff)
 	var btn: Button
 	if worn:
-		btn = _make_styled_button("Worn", Vector2(150, 56), 17)
+		btn = _make_styled_button("Worn", Vector2(150, 96), 17)
 		btn.disabled = true
 	elif owned:
-		btn = _make_styled_button("Equip", Vector2(150, 56), 18, Color(0.16, 0.24, 0.14, 0.94))
+		btn = _make_styled_button("Equip", Vector2(150, 96), 18, Color(0.16, 0.24, 0.14, 0.94))
 		btn.pressed.connect(func() -> void:
 			gear_equip_requested.emit(id)
 			_on_gear_equip(id))
 	else:
 		var tier := GearItems.tier_of(id)
-		btn = _make_styled_button("Buy %dd" % GearItems.price(id), Vector2(150, 56), 18)
+		btn = _make_styled_button("Buy %dd" % GearItems.price(id), Vector2(150, 96), 18)
 		btn.disabled = not career.can_buy_item(id)
 		if tier > career.max_gear_tier_for_role():
 			btn.text = "Locked\n(Slave)"
@@ -2427,36 +2473,143 @@ func _make_gear_row(career: CareerState, id: String) -> Control:
 
 func _build_gear_view() -> Control:
 	var root := Control.new()
+	root.name = "ArmouryView"
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.clip_contents = true
 	root.mouse_filter = Control.MOUSE_FILTER_STOP
-	# Job 63 drop-in hook: loads approved armoury_room.png once available, falling back to tinted courtyard scene.
+
+	var base := ColorRect.new()
+	base.color = Color(0.04, 0.025, 0.015, 1.0)
+	base.set_anchors_preset(Control.PRESET_FULL_RECT)
+	base.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(base)
+
 	_gear_bg_rect = TextureRect.new()
+	_gear_bg_rect.name = "ArmouryBackground"
 	_gear_bg_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_gear_bg_rect.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_gear_bg_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_gear_bg_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	# Show the whole approved composition, including objects at its edges.
+	_gear_bg_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_gear_bg_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var armoury_tex := UiArt.tex("res://assets/art/scenes/armoury_room.png")
 	if armoury_tex == null:
 		armoury_tex = UiArt.tex("res://assets/art/scenes/ludus_courtyard.png")
 		_gear_bg_rect.modulate = Color(0.36, 0.28, 0.22, 1.0)
 	else:
-		_gear_bg_rect.modulate = Color(0.76, 0.72, 0.66, 1.0)
+		_gear_bg_rect.modulate = Color.WHITE
 	_gear_bg_rect.texture = armoury_tex
 	root.add_child(_gear_bg_rect)
-	var dim := ColorRect.new()
-	dim.color = Color(0.04, 0.025, 0.015, 0.72)
-	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	root.add_child(dim)
+
+	_armoury_scene = Control.new()
+	_armoury_scene.name = "ArmouryHotspots"
+	_armoury_scene.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_armoury_scene.clip_contents = true
+	_armoury_scene.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_armoury_scene)
+
+	for id in ARMOURY_HOTSPOTS.keys():
+		var hid := str(id)
+		var spec: Dictionary = ARMOURY_HOTSPOTS[hid]
+		var buttons: Array[Button] = []
+		for i in range((spec["rects"] as Array).size()):
+			var hb := Button.new()
+			hb.name = "Armoury_%s_%d" % [hid, i]
+			hb.flat = true
+			hb.clip_text = true
+			hb.focus_mode = Control.FOCUS_ALL if i == 0 else Control.FOCUS_NONE
+			hb.mouse_filter = Control.MOUSE_FILTER_STOP
+			hb.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+			hb.set_meta("armoury_hotspot", hid)
+			hb.set_meta("native_rect", spec["rects"][i])
+			for state in ["normal", "hover", "pressed", "focus", "disabled", "hover_pressed"]:
+				var box := StyleBoxFlat.new()
+				box.bg_color = Color(0, 0, 0, 0)
+				box.set_content_margin_all(0)
+				if state in ["hover", "pressed", "hover_pressed", "focus"]:
+					box.bg_color = Color(1.0, 0.85, 0.45, 0.12)
+					box.border_color = Color(1.0, 0.86, 0.48, 0.85)
+					box.set_border_width_all(2)
+				hb.add_theme_stylebox_override(state, box)
+			hb.pressed.connect(activate_armoury_hotspot.bind(hid))
+			_armoury_scene.add_child(hb)
+			buttons.append(hb)
+		_armoury_hotspots[hid] = buttons
+
+	# Captions are separate from hit areas so text never changes the fitted regions.
+	for id in ARMOURY_HOTSPOTS.keys():
+		var hid := str(id)
+		var caption := _make_label("", 17, SceneHotspotView.PLAQUE_TEXT)
+		caption.name = "ArmouryCaption_%s" % hid
+		caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		caption.clip_text = true
+		caption.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		var plaque := StyleBoxFlat.new()
+		plaque.bg_color = SceneHotspotView.PLAQUE_BG
+		plaque.border_color = SceneHotspotView.PLAQUE_BORDER
+		plaque.set_border_width_all(1)
+		plaque.set_corner_radius_all(3)
+		plaque.content_margin_left = 6
+		plaque.content_margin_right = 6
+		plaque.content_margin_top = 2
+		plaque.content_margin_bottom = 2
+		caption.add_theme_stylebox_override("normal", plaque)
+		_armoury_scene.add_child(caption)
+		_armoury_labels[hid] = caption
+
+	# Scene controls sit in the open ceiling and floor areas of the artwork.
+	_armoury_hud = Control.new()
+	_armoury_hud.name = "ArmourySceneControls"
+	_armoury_hud.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_armoury_hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_armoury_hud.clip_contents = true
+	root.add_child(_armoury_hud)
+
+	_armoury_all_button = _make_styled_button("All Equipment", Vector2(190, 96), 18)
+	_armoury_all_button.name = "ArmouryAllEquipment"
+	Terminology.set_bilingual(_armoury_all_button, "Omnia Arma", "All Equipment")
+	_armoury_all_button.pressed.connect(func() -> void:
+		_armoury_focus = ""
+		_refresh_gear()
+		_show_armoury_panel())
+	_armoury_hud.add_child(_armoury_all_button)
+
+	_armoury_scene_close_slot = Control.new()
+	_armoury_scene_close_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_armoury_scene_close_slot.custom_minimum_size = Vector2(210, 96)
+	_armoury_hud.add_child(_armoury_scene_close_slot)
+
+	_armoury_scene_title = _make_label("", 17, Color(1.0, 0.93, 0.72))
+	_armoury_scene_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_armoury_scene_title.clip_text = true
+	_armoury_scene_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	var title_box := StyleBoxFlat.new()
+	title_box.bg_color = Color(0.05, 0.03, 0.02, 0.88)
+	title_box.set_corner_radius_all(3)
+	title_box.content_margin_left = 8
+	title_box.content_margin_right = 8
+	_armoury_scene_title.add_theme_stylebox_override("normal", title_box)
+	_armoury_hud.add_child(_armoury_scene_title)
+
+	_armoury_dim = ColorRect.new()
+	_armoury_dim.color = Color(0.04, 0.025, 0.015, 0.88)
+	_armoury_dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_armoury_dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	root.add_child(_armoury_dim)
+
 	var margin := MarginContainer.new()
+	margin.name = "ArmouryEquipmentPanel"
 	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	margin.clip_contents = true
 	margin.add_theme_constant_override("margin_left", 24)
 	margin.add_theme_constant_override("margin_right", 24)
-	margin.add_theme_constant_override("margin_top", 14)
-	margin.add_theme_constant_override("margin_bottom", 14)
+	margin.add_theme_constant_override("margin_top", 10)
+	margin.add_theme_constant_override("margin_bottom", 10)
 	root.add_child(margin)
+	_armoury_panel = margin
 	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 8)
+	col.add_theme_constant_override("separation", 6)
 	margin.add_child(col)
 
 	var top := HBoxContainer.new()
@@ -2465,26 +2618,38 @@ func _build_gear_view() -> Control:
 	_gear_title = _make_label("EQUIPMENT", 22, Color(0.96, 0.82, 0.42))
 	_gear_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_gear_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_gear_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_gear_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	top.add_child(_gear_title)
 	_gear_money = _make_label("", 20, Color(0.96, 0.90, 0.70))
 	top.add_child(_gear_money)
-	_gear_close = _make_styled_button("Back to Ludus", Vector2(190, 48), 18)
+
+	_armoury_back_scene = _make_styled_button("Back to Armoury", Vector2(210, 96), 18)
+	_armoury_back_scene.name = "BackToArmouryScene"
+	Terminology.set_bilingual(_armoury_back_scene, "Redi ad Armamentarium", "Back to Armoury")
+	_armoury_back_scene.pressed.connect(show_armoury_scene)
+	top.add_child(_armoury_back_scene)
+
+	_armoury_panel_close_slot = Control.new()
+	_armoury_panel_close_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_armoury_panel_close_slot.custom_minimum_size = Vector2(210, 96)
+	top.add_child(_armoury_panel_close_slot)
+
+	_gear_close = _make_styled_button("Back to Ludus", Vector2(210, 96), 18)
 	_gear_close.pressed.connect(func() -> void: close_gear())
-	top.add_child(_gear_close)
 
-	var body := HBoxContainer.new()
-	body.add_theme_constant_override("separation", 12)
-	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	col.add_child(body)
-
-	var slots := VBoxContainer.new()
-	slots.add_theme_constant_override("separation", 6)
-	slots.custom_minimum_size = Vector2(300, 0)
-	body.add_child(slots)
+	# Job 64: all five gear slots remain in this single Armoury panel.
+	var slots := HBoxContainer.new()
+	slots.add_theme_constant_override("separation", 8)
+	col.add_child(slots)
 	for slot in GearItems.SLOTS:
-		var b := _make_styled_button(slot, Vector2(300, 64), 16)
-		b.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		b.pressed.connect(func() -> void: select_gear_slot(slot))
+		var b := _make_styled_button(slot, Vector2(150, 96), 16)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		b.clip_text = true
+		b.pressed.connect(func() -> void:
+			select_gear_slot(slot)
+			_show_armoury_panel())
 		_gear_slot_buttons[slot] = b
 		slots.add_child(b)
 
@@ -2492,7 +2657,8 @@ func _build_gear_view() -> Control:
 	_gear_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_gear_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_gear_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	body.add_child(_gear_scroll)
+	_gear_scroll.clip_contents = true
+	col.add_child(_gear_scroll)
 	_gear_list = VBoxContainer.new()
 	_gear_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_gear_list.add_theme_constant_override("separation", 6)
@@ -2504,7 +2670,7 @@ func _build_gear_view() -> Control:
 	gear_maint.add_theme_constant_override("separation", 10)
 	col.add_child(gear_maint)
 	for id in ["repair", "upgrade"]:
-		var btn := _make_styled_button(id, Vector2(220, 56), 16,
+		var btn := _make_styled_button(id, Vector2(220, 96), 16,
 			Color(0.20, 0.14, 0.09, 0.96), Color(0.84, 0.66, 0.30, 1.0))
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var act_id := str(id)
@@ -2517,8 +2683,249 @@ func _build_gear_view() -> Control:
 	_gear_totals = _make_left_label("", 15, Color(0.95, 0.88, 0.68))
 	_gear_totals.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(_gear_totals)
+
+	_move_armoury_close(_armoury_scene_close_slot)
+	_armoury_dim.visible = false
+	_armoury_panel.visible = false
+	root.resized.connect(_layout_armoury_hotspots)
+	_gear_bg_rect.resized.connect(_layout_armoury_hotspots)
 	root.visible = false
 	return root
+
+
+func get_armoury_background() -> TextureRect:
+	return _gear_bg_rect
+
+
+func get_armoury_hotspots(id: String) -> Array:
+	return _armoury_hotspots.get(id, [])
+
+
+func is_armoury_panel_visible() -> bool:
+	return _armoury_panel != null and _armoury_panel.visible
+
+
+## Actual displayed image rectangle, in the Armoury view's local coordinates.
+func get_armoury_image_rect() -> Rect2:
+	if _gear_bg_rect == null:
+		return Rect2()
+	var canvas := _gear_bg_rect.size
+	if canvas.x <= 0.0 or canvas.y <= 0.0:
+		canvas = Vector2(1280, 720)
+	var ts := ARMOURY_ART_SIZE
+	if _gear_bg_rect.texture != null:
+		ts = _gear_bg_rect.texture.get_size()
+	var factor := minf(canvas.x / ts.x, canvas.y / ts.y)
+	if _gear_bg_rect.stretch_mode == TextureRect.STRETCH_KEEP_ASPECT_COVERED:
+		factor = maxf(canvas.x / ts.x, canvas.y / ts.y)
+	var drawn := ts * factor
+	return Rect2(_gear_bg_rect.position + (canvas - drawn) * 0.5, drawn)
+
+
+func _armoury_map_rect(native: Rect2) -> Rect2:
+	var img := get_armoury_image_rect()
+	return Rect2(img.position + native.position / ARMOURY_ART_SIZE * img.size,
+		native.size / ARMOURY_ART_SIZE * img.size)
+
+
+func _layout_armoury_hotspots() -> void:
+	if _armoury_scene == null or _gear_bg_rect == null:
+		return
+	var img := get_armoury_image_rect()
+	for id in _armoury_hotspots.keys():
+		for hb in _armoury_hotspots[id]:
+			var b := hb as Button
+			var r := _armoury_map_rect(b.get_meta("native_rect") as Rect2)
+			b.position = r.position
+			b.size = r.size
+
+	# Caption centres chosen after the artwork, in native image pixels.
+	var centres := {
+		"helmets": Vector2(284, 99),
+		"armour": Vector2(385, 227),
+		"shields": Vector2(43, 158),
+		"weapons": Vector2(355, 54),
+		"maintenance_bench": Vector2(269, 207),
+		"exit": Vector2(151, 104),
+	}
+	var scale_f := img.size.x / 1280.0
+	for id in _armoury_labels.keys():
+		var caption: Label = _armoury_labels[id]
+		var c: Vector2 = centres[id]
+		var width := 190.0
+		match str(id):
+			"weapons":
+				width = 196.0
+			"armour":
+				width = 244.0
+			"shields":
+				width = 204.0
+			"exit":
+				width = 120.0
+		var font_size := maxi(10, int(round(17.0 * scale_f)))
+		caption.add_theme_font_size_override("font_size", font_size)
+		var cs := Vector2(width, 54.0) * scale_f
+		var centre := img.position + c / ARMOURY_ART_SIZE * img.size
+		var pos := centre - cs * 0.5
+		pos.x = clampf(pos.x, img.position.x, maxf(img.position.x, img.end.x - cs.x))
+		pos.y = clampf(pos.y, img.position.y, maxf(img.position.y, img.end.y - cs.y))
+		caption.position = pos
+		caption.size = cs
+
+	if _armoury_hud != null:
+		var view := _armoury_hud.size
+		if view.x <= 0.0 or view.y <= 0.0:
+			view = _gear_bg_rect.size
+		if view.x <= 0.0 or view.y <= 0.0:
+			view = Vector2(1280, 720)
+		# Upper middle: mostly open ceiling between the doorway and central helmets.
+		var total_w := 190.0 + 10.0 + 210.0
+		var left := img.position.x + img.size.x * (223.0 / 480.0) - total_w * 0.5
+		left = clampf(left, 8.0, maxf(8.0, view.x - total_w - 8.0))
+		var top_y := clampf(img.position.y + 4.0, 4.0, maxf(4.0, view.y - 100.0))
+		_armoury_all_button.position = Vector2(left, top_y)
+		_armoury_all_button.size = Vector2(190, 96)
+		_armoury_scene_close_slot.position = Vector2(left + 200.0, top_y)
+		_armoury_scene_close_slot.size = Vector2(210, 96)
+		# Lower middle: open foreground floor.
+		var title_r := _armoury_map_rect(Rect2(94, 253, 240, 16))
+		_armoury_scene_title.position = title_r.position
+		_armoury_scene_title.size = title_r.size
+
+
+func _move_armoury_close(slot: Control) -> void:
+	if _gear_close == null or slot == null:
+		return
+	if _gear_close.get_parent() != slot:
+		if _gear_close.get_parent() != null:
+			_gear_close.get_parent().remove_child(_gear_close)
+		slot.add_child(_gear_close)
+	_gear_close.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+
+func show_armoury_scene() -> void:
+	if _armoury_panel == null:
+		return
+	var focused := get_viewport().gui_get_focus_owner() if is_inside_tree() else null
+	if focused != null and _armoury_panel.is_ancestor_of(focused):
+		focused.release_focus()
+	_armoury_panel.visible = false
+	_armoury_dim.visible = false
+	_armoury_scene.visible = true
+	_armoury_hud.visible = true
+	_move_armoury_close(_armoury_scene_close_slot)
+	_layout_armoury_hotspots()
+
+
+func _show_armoury_panel() -> void:
+	if _armoury_panel == null:
+		return
+	var focused := get_viewport().gui_get_focus_owner() if is_inside_tree() else null
+	if focused != null and _gear_view != null and _gear_view.is_ancestor_of(focused):
+		focused.release_focus()
+	_armoury_scene.visible = false
+	_armoury_hud.visible = false
+	_armoury_dim.visible = true
+	_armoury_panel.visible = true
+	_move_armoury_close(_armoury_panel_close_slot)
+	_layout_armoury_hotspots()
+
+
+func activate_armoury_hotspot(id: String) -> void:
+	if not ARMOURY_HOTSPOTS.has(id):
+		return
+	if id == "exit":
+		close_gear()
+		return
+	if _gear_career == null:
+		return
+	var spec: Dictionary = ARMOURY_HOTSPOTS[id]
+	var slots: Array = spec["slots"]
+	for slot in slots:
+		if GearItems.slot_available(_gear_career.player_kind, str(slot)):
+			_gear_slot = str(slot)
+			break
+	_armoury_focus = id
+	_refresh_gear()
+	_gear_scroll.scroll_vertical = 0
+	_show_armoury_panel()
+	# Maintenance only focuses the existing repair/upgrade controls; it never
+	# spends money or an action until the player presses one of those controls.
+	var target: Button = null
+	if id == "maintenance_bench":
+		for action in ["repair", "upgrade"]:
+			var b: Button = _action_buttons.get(action)
+			if b != null and not b.disabled:
+				target = b
+				break
+	elif not slots.is_empty() and GearItems.slot_available(_gear_career.player_kind, str(slots[0])):
+		target = _gear_slot_buttons.get(_gear_slot)
+	if target == null:
+		target = _armoury_back_scene
+	if target.is_inside_tree():
+		target.grab_focus()
+	Terminology.apply_tree(_gear_view)
+
+
+func _refresh_armoury_scene() -> void:
+	var career := _gear_career
+	if career == null or _armoury_scene == null:
+		return
+	var kind := career.player_kind
+	var latin := Terminology.use_latin()
+	for id in ARMOURY_HOTSPOTS.keys():
+		var hid := str(id)
+		var spec: Dictionary = ARMOURY_HOTSPOTS[hid]
+		var en := str(spec["en"])
+		var la := str(spec["la"])
+		var value := ""
+		match hid:
+			"helmets":
+				value = GearItems.item_name(kind, career.equipped_item("helmet")) if GearItems.slot_available(kind, "helmet") else "N/A"
+			"armour":
+				value = GearItems.item_name(kind, career.equipped_item("armour"))
+			"shields":
+				value = GearItems.item_name(kind, career.equipped_item("shield"))
+				if kind == Fighter.GladiatorClass.RETIARIUS:
+					en = "Nets"
+					la = "Retia"
+			"weapons":
+				value = GearItems.item_name(kind, career.equipped_item("weapon"))
+			"maintenance_bench":
+				value = "%d%%" % int(round(career.gear_condition))
+			"exit":
+				value = ""
+		var en_text := en if value == "" else "%s\n%s" % [en, Terminology.to_english(value)]
+		var la_text := la if value == "" else "%s\n%s" % [la, value]
+		var caption: Label = _armoury_labels[hid]
+		Terminology.set_bilingual(caption, la_text, en_text)
+		var selected := _armoury_focus == hid
+		var plaque := caption.get_theme_stylebox("normal") as StyleBoxFlat
+		if plaque != null:
+			plaque.border_color = Color(1.0, 0.92, 0.45) if selected else SceneHotspotView.PLAQUE_BORDER
+			plaque.set_border_width_all(3 if selected else 1)
+		for hb in _armoury_hotspots[hid]:
+			(hb as Button).tooltip_text = la_text if latin else en_text
+
+	var title_en := "Armoury · %s · %d Coins" % [career.active_fighter_display_name(), career.denarii]
+	var title_la := "Armamentarium · %s · %d Denarii" % [career.active_fighter_display_name(), career.denarii]
+	Terminology.set_bilingual(_armoury_scene_title, title_la, title_en)
+
+	if _armoury_focus == "maintenance_bench":
+		Terminology.set_bilingual(_gear_title, "REFECTIO · %s" % career.active_fighter_display_name(),
+			"MAINTENANCE · %s" % career.active_fighter_display_name())
+	elif _armoury_focus == "helmets" and not GearItems.slot_available(kind, "helmet"):
+		Terminology.set_bilingual(_gear_title, "RETIARIUS · Sine galea",
+			"RETIARIUS · Fights without a helmet")
+	else:
+		var heading := "EQUIPMENT · %s" % career.active_fighter_display_name()
+		Terminology.set_bilingual(_gear_title, heading, Terminology.to_english(heading))
+
+	for action in ["repair", "upgrade"]:
+		if _action_buttons.has(action):
+			var mb: Button = _action_buttons[action]
+			mb.modulate = Color(1.0, 0.88, 0.42) if _armoury_focus == "maintenance_bench" else Color.WHITE
+	_layout_armoury_hotspots()
 
 
 ## Buy / equip one piece and autosave straight into the active career slot.
