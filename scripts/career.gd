@@ -426,6 +426,16 @@ func effective_stat_deltas() -> Dictionary:
 	}
 
 
+## 100-mean player stats (100 = population average; no arbitrary cap at 100). ASSUMED.
+func effective_stats_100() -> Dictionary:
+	var eff := effective_stat_deltas()
+	return {
+		"strength": maxi(35, int(round(100.0 + float(eff["strength"]) * 100.0))),
+		"endurance": maxi(35, int(round(100.0 + float(eff["endurance"]) * 100.0))),
+		"skill": maxi(35, int(round(100.0 + float(eff["skill"]) * 100.0))),
+	}
+
+
 func add_xp(amount: int) -> Dictionary:
 	var gain := maxi(0, amount)
 	var old_level := level
@@ -1309,13 +1319,13 @@ func train(stat: String) -> Dictionary:
 	match stat:
 		"strength":
 			strength_bonus = minf(cap, strength_bonus + step)
-			last_log = "Trained with double-weight wooden weapons, heavy cratis shield & halteres weights. Strength is now %+d%%." % int(round(strength_bonus * 100.0))
+			last_log = "Trained with double-weight wooden weapons, heavy cratis shield & halteres weights. Strength is now %d." % int(effective_stats_100()["strength"])
 		"endurance":
 			endurance_bonus = minf(cap, endurance_bonus + step)
-			last_log = "Completed courtyard running laps, calisthenics & hordearii conditioning. Endurance is now %+d%%." % int(round(endurance_bonus * 100.0))
+			last_log = "Completed courtyard running laps, calisthenics & hordearii conditioning. Endurance is now %d." % int(effective_stats_100()["endurance"])
 		"skill":
 			skill_bonus = minf(cap, skill_bonus + step)
-			last_log = "Sparred with wooden rudis & palus post drills. Skill is now %+d%%." % int(round(skill_bonus * 100.0))
+			last_log = "Sparred with wooden rudis & palus post drills. Skill is now %d." % int(effective_stats_100()["skill"])
 	var xp_res := add_xp(XP_STAT_TRAIN)
 	if bool(xp_res["leveled_up"]):
 		last_log += " Reached Lv %d (%s)!" % [level, ludus_rank_name()]

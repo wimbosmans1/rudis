@@ -758,11 +758,11 @@ func _refresh_status_bar(career: CareerState) -> void:
 	else:
 		_bar_hp_label.add_theme_color_override("font_color", Color(0.95, 0.40, 0.36))
 
-	var eff := career.effective_stat_deltas()
-	_bar_stats_label.text = "STR %+d%% · END %+d%% · SKL %+d%%" % [
-		int(round(float(eff["strength"]) * 100.0)),
-		int(round(float(eff["endurance"]) * 100.0)),
-		int(round(float(eff["skill"]) * 100.0)),
+	var st100 := career.effective_stats_100()
+	_bar_stats_label.text = "STR %d · END %d · SKL %d" % [
+		int(st100["strength"]),
+		int(st100["endurance"]),
+		int(st100["skill"]),
 	]
 	_bar_money_label.text = "%d Denarii" % career.denarii
 	_bar_rank_label.text = "%s · Lv %d · %s · Age %d" % [career.ludus_rank_name(), career.level, career.role_name(), career.active_fighter_age()]
@@ -986,17 +986,19 @@ func refresh(career: CareerState) -> void:
 	btn_palus.disabled = not career.can_palus_train()
 
 	if _training_profile_label != null:
-		var eff_t := career.effective_stat_deltas()
+		var st_t := career.effective_stats_100()
+		var tal_v := career.active_fighter_talent()
 		_training_profile_label.text = (
-			"Age %d · Talent: %s (%.2fx) · STR %+d%% · END %+d%% · SKL %+d%%\n" +
+			"Age %d · Talent: %d (%s, %.2fx) · STR %d · END %d · SKL %d\n" +
 			"Facilities: %s · Tools: %s (%.2fx growth)"
 		) % [
 			career.active_fighter_age(),
+			RomanUniverse.talent_score(tal_v),
 			career.active_fighter_talent_label(),
-			career.active_fighter_talent(),
-			int(round(float(eff_t["strength"]) * 100.0)),
-			int(round(float(eff_t["endurance"]) * 100.0)),
-			int(round(float(eff_t["skill"]) * 100.0)),
+			tal_v,
+			int(st_t["strength"]),
+			int(st_t["endurance"]),
+			int(st_t["skill"]),
 			RomanUniverse.ludus_tier_name(career.ludus_tier),
 			RomanUniverse.tools_tier_name(career.training_tools_tier),
 			career.training_facility_multiplier(),
@@ -2982,28 +2984,45 @@ func _refresh_world_amphitheatre() -> void:
 		str(v.get("name", aid)), str(v.get("region", "")),
 		_wld_amph_index + 1, order.size(), int(v.get("capacity_num", 0))]
 	var lines: Array[String] = []
-	lines.append("POLITICIANS:")
+	lines.append("POLITICIANS (%d):" % (v.get("politicians", []) as Array).size())
 	for p in v.get("politicians", []):
-		lines.append("  • %s (%s, Age %d) · %dd · Pop %d · Games %d · %s" % [
+		lines.append("  • %s (%s, Age %d, Acumen %d) · %dd · Pop %d · Games %d · %s" % [
 			str(p.get("name", "")), str(p.get("role", "")), int(p.get("age", 40)),
+			int(p.get("acumen", RomanUniverse.talent_score(float(p.get("talent", 1.0))))),
 			int(p.get("treasury", 0)), int(p.get("popularity", 50)),
 			int(p.get("games_hosted", 0)), str(p.get("faction", "neutral")).capitalize()])
-	lines.append("LANISTAE & SCHOOLS:")
+	lines.append("LANISTAE & SCHOOLS (%d):" % (v.get("ludi", []) as Array).size())
 	for l in v.get("ludi", []):
 		var badges := RomanUniverse.facility_summary_badges(l)
-		lines.append("  • %s — %s (Age %d) · %dd · [%s]" % [
-			str(l.get("name", "")), str(l.get("lanista", "")), int(l.get("lanista_age", 38)),
-			int(l.get("treasury", 0)), badges])
+		var living_f: Array = []
+		var slave_c := 0
+		var free_c := 0
 		for f in l.get("fighters", []):
-			if not bool(f.get("alive", true)):
-				continue
+			if bool(f.get("alive", true)):
+				living_f.append(f)
+				if str(f.get("status", "slave")) == "free":
+					free_c += 1
+				else:
+					slave_c += 1
+		living_f.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.get("fame", 0)) > int(b.get("fame", 0)))
+		var show_n := mini(8, living_f.size())
+		lines.append("  • %s — %s (Age %d, Acumen %d) · %dd · %d fighters (%d slaves, %d free) · [%s]" % [
+			str(l.get("name", "")), str(l.get("lanista", "")), int(l.get("lanista_age", 38)),
+			int(l.get("acumen", RomanUniverse.talent_score(float(l.get("talent", 1.0))))),
+			int(l.get("treasury", 0)), living_f.size(), slave_c, free_c, badges])
+		for fi in show_n:
+			var f: Dictionary = living_f[fi]
 			var st := "Free" if str(f.get("status", "slave")) == "free" else "Slave"
-			lines.append("     - %s (%s %s, Age %d) · SKL %d STR %d END %d · %s · %dW-%dL · %dd" % [
+			lines.append("     - %s (%s %s, Age %d) · SKL %d STR %d END %d BRV %d · Tal %d (%s) · %dW-%dL · %dd" % [
 				str(f.get("name", "")), st, Fighter.class_name_of(int(f.get("kind", 0))),
 				int(f.get("age", 20)),
-				int(round(float(f.get("skill", 40.0)))),
-				int(round(float(f.get("strength", 40.0)))),
-				int(round(float(f.get("endurance", 40.0)))),
+				int(round(float(f.get("skill", 100.0)))),
+				int(round(float(f.get("strength", 100.0)))),
+				int(round(float(f.get("endurance", 100.0)))),
+				int(round(float(f.get("bravery", 100.0)))),
+				int(f.get("talent_score", RomanUniverse.talent_score(float(f.get("talent", 1.0))))),
 				str(f.get("talent_label", "Solid")),
 				int(f.get("wins", 0)), int(f.get("losses", 0)), int(f.get("peculium", 0))])
+		if living_f.size() > show_n:
+			lines.append("     … +%d more fighters in this familia (showing top %d by fame)" % [living_f.size() - show_n, show_n])
 	_wld_amph_detail.text = "\n".join(lines)

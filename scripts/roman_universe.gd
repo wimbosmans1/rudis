@@ -28,18 +28,26 @@ const MARKET_TIER_COST := {
 	4: 95,
 }
 
-## Jobs 48 & 49 (ASSUMED): AD 80 lock, facility progression, individual talent & living-world economy.
+## Jobs 48 & 49 (ASSUMED): AD 80 lock, 100-mean bell-curve stats, facility progression,
+## individual talent & realistic Fik Meijer living-world economy.
 const DEFAULT_ERA_ID := "colosseum_80ad"
 const DEFAULT_START_YEAR := 80
+const STAT_MEAN := 100.0            ## ASSUMED population mean average for all core stats (IQ-style).
+const STAT_STDDEV := 15.0           ## ASSUMED bell-curve standard deviation for core stats.
+const STAT_MIN := 35.0              ## ASSUMED soft floor for core stats.
+const STAT_MAX := 220.0             ## ASSUMED soft ceiling (no hard cap at 100; elite veterans reach 130-165+).
+const STAT_SCALE_VERSION := 100     ## Save migration marker for 100-mean stat scale.
 const TALENT_MIN := 0.65            ## ASSUMED minimum individual training growth multiplier.
 const TALENT_MAX := 1.45            ## ASSUMED maximum individual training growth multiplier.
 
 const FACILITY_LUDUS_NAMES: Array[String] = ["Rented Yard", "Basic Ludus", "Full Ludus", "Imperial Ludus"]
 const FACILITY_LUDUS_COSTS: Array[int] = [0, 120, 260, 500]        ## ASSUMED upgrade costs (denarii).
-const FACILITY_LUDUS_ROSTER_CAP: Array[int] = [3, 5, 7, 9]         ## ASSUMED max fighters per ludus tier.
+const FACILITY_LUDUS_ROSTER_CAP: Array[int] = [14, 24, 42, 72]     ## ASSUMED realistic max fighters per ludus tier (Meijer Ch. 1-2).
+const FACILITY_LUDUS_MAINT: Array[int] = [8, 22, 52, 105]          ## ASSUMED quarterly rent/facility upkeep per tier.
 const FACILITY_INFIRMARY_NAMES: Array[String] = ["Outside Medicus", "Basic Valetudinarium", "Staffed Valetudinarium"]
 const FACILITY_INFIRMARY_COSTS: Array[int] = [0, 90, 200]          ## ASSUMED upgrade costs (denarii).
 const FACILITY_INFIRMARY_HEAL_COST: Array[int] = [10, 5, 2]        ## ASSUMED AI medicus cost per treatment.
+const FACILITY_INFIRMARY_MAINT: Array[int] = [0, 12, 28]           ## ASSUMED quarterly valetudinarium staff upkeep.
 const FACILITY_ARMOURY_NAMES: Array[String] = ["Basic Rack", "Smithy & Rack", "Master Armoury"]
 const FACILITY_ARMOURY_COSTS: Array[int] = [0, 80, 180]            ## ASSUMED upgrade costs (denarii).
 const FACILITY_TOOLS_NAMES: Array[String] = ["Basic Palus", "Double-Weight & Halteres", "Full Conditioning Yard"]
@@ -549,11 +557,11 @@ static func _make_ai_fighter(id_num: int, used_names: Array, rng: RandomNumberGe
 		ludus_name = str(fallback["name"])
 		ludus_owner = str(fallback["lanista"])
 	var talent := roll_talent(rng)
-	var base_stat := 38.0 + float(tier) * 9.0
-	var skill_v := snappedf(clampf(base_stat + rng.randf_range(-5.0, 7.0), 18.0, 95.0), 0.1)
-	var str_v := snappedf(clampf(base_stat + rng.randf_range(-5.0, 7.0), 18.0, 95.0), 0.1)
-	var end_v := snappedf(clampf(base_stat + rng.randf_range(-5.0, 7.0), 18.0, 95.0), 0.1)
-	var brav_v := snappedf(clampf(45.0 + float(tier) * 6.0 + rng.randf_range(-8.0, 10.0), 20.0, 95.0), 0.1)
+	var base_stat := 86.0 + float(tier) * 9.5  ## ASSUMED 100-mean scale across market tiers 0..3.
+	var skill_v := snappedf(clampf(roll_normal(rng, base_stat, 9.0), STAT_MIN, STAT_MAX), 0.1)
+	var str_v := snappedf(clampf(roll_normal(rng, base_stat, 9.0), STAT_MIN, STAT_MAX), 0.1)
+	var end_v := snappedf(clampf(roll_normal(rng, base_stat, 9.0), STAT_MIN, STAT_MAX), 0.1)
+	var brav_v := snappedf(clampf(roll_normal(rng, 92.0 + float(tier) * 6.0, 10.0), STAT_MIN, STAT_MAX), 0.1)
 	return {
 		"id": id_num,
 		"name": chosen_name,
@@ -573,6 +581,7 @@ static func _make_ai_fighter(id_num: int, used_names: Array, rng: RandomNumberGe
 		"max_hp": 100.0,
 		"injuries": 0,
 		"talent": talent,
+		"talent_score": talent_score(talent),
 		"talent_label": talent_label(talent),
 		"peculium": w * 4 + tier * 6,
 		"market_value": market_cost_for_tier(tier),
@@ -608,6 +617,7 @@ static func create_initial_world(year: int, quarter: int, rng: RandomNumberGener
 		"rival_ludi": ludi,
 		"chronicle": chronicle,
 		"next_id": next_id,
+		"stat_scale": STAT_SCALE_VERSION,
 		"world_quarters_for_age": 0,
 		"last_quarter_economy": {},
 	}
@@ -926,10 +936,20 @@ static func _fmt_year(y: int) -> String:
 # Jobs 48 & 49: Talent, Facility Progression & 45-Amphitheatre Living World
 # ---------------------------------------------------------------------------
 
-## ASSUMED bell-curved individual training talent in [0.65, 1.45].
+## ASSUMED bell-curve normal sampler (sum of 6 uniforms -> exact mean & stddev, fast).
+static func roll_normal(rng: RandomNumberGenerator, mean: float = STAT_MEAN, sd: float = STAT_STDDEV) -> float:
+	var s := rng.randf() + rng.randf() + rng.randf() + rng.randf() + rng.randf() + rng.randf() - 3.0
+	return mean + s * 1.41421356 * sd
+
+
+## ASSUMED bell-curved individual training talent in [0.65, 1.45], centered at 1.00 (score 100).
 static func roll_talent(rng: RandomNumberGenerator) -> float:
-	var t := TALENT_MIN + (rng.randf() + rng.randf()) * ((TALENT_MAX - TALENT_MIN) * 0.5)
+	var t := roll_normal(rng, 1.0, 0.15)
 	return float("%.2f" % clampf(t, TALENT_MIN, TALENT_MAX))
+
+
+static func talent_score(t: float) -> int:
+	return int(round(t * 100.0))
 
 
 static func deterministic_talent(seed_key: String) -> float:
@@ -954,11 +974,55 @@ static func talent_label(t: float) -> String:
 static func growth_age_factor(age: int) -> float:
 	if age <= 24:
 		return 1.15
-	if age <= 32:
-		return 1.00
-	if age <= 38:
-		return 0.70
-	return 0.40
+	if age <= 31:
+		return 0.95
+	if age <= 36:
+		return 0.60
+	return 0.30
+
+
+## ASSUMED Roman adult annual natural mortality probability by age & role.
+static func _natural_mortality_chance(age: int, role_kind: String) -> float:
+	if role_kind == "fighter":
+		if age < 35:
+			return 0.008
+		if age < 45:
+			return 0.022
+		if age < 55:
+			return 0.055
+		return 0.15
+	elif role_kind == "lanista":
+		if age < 45:
+			return 0.008
+		if age < 55:
+			return 0.024
+		if age < 65:
+			return 0.065
+		if age < 73:
+			return 0.17
+		return 0.38
+	else:
+		# Politician / magistrate / senator
+		if age < 45:
+			return 0.006
+		if age < 55:
+			return 0.020
+		if age < 65:
+			return 0.058
+		if age < 73:
+			return 0.16
+		return 0.35
+
+
+## ASSUMED annual veteran gladiator retirement probability (rudis / leaving arena).
+static func _fighter_retire_chance(age: int) -> float:
+	if age < 34:
+		return 0.0
+	if age < 38:
+		return 0.12
+	if age < 42:
+		return 0.30
+	return 0.58
 
 
 static func ludus_tier_name(tier: int) -> String:
@@ -989,6 +1053,8 @@ static func _ensure_rival_ludus_fields(r: Dictionary, idx: int, rng: RandomNumbe
 		r["lanista_age"] = 34 + posmod(idx * 5 + RN.stable_hash(str(r.get("lanista", ""))), 18)
 	if not r.has("talent"):
 		r["talent"] = roll_talent(rng) if rng != null else deterministic_talent("rival:" + str(r.get("name", idx)))
+	if not r.has("acumen"):
+		r["acumen"] = talent_score(float(r.get("talent", 1.0)))
 	if not r.has("ludus_tier"):
 		var lt := 1 if idx < 2 else 0
 		r["ludus_tier"] = lt
@@ -1026,23 +1092,61 @@ static func _venue_city_name(data: Dictionary) -> String:
 
 
 static func _compute_market_value(f: Dictionary) -> int:
-	var avg_stat := (float(f.get("skill", 40.0)) + float(f.get("strength", 40.0)) + float(f.get("endurance", 40.0))) / 3.0
-	var val := int(round(avg_stat * 0.75 + float(int(f.get("fame", 0))) * 0.35 + float(f.get("talent", 1.0)) * 18.0))
+	## ASSUMED market value (denarii) on 100-mean stat scale.
+	var avg_stat := (float(f.get("skill", STAT_MEAN)) + float(f.get("strength", STAT_MEAN)) + float(f.get("endurance", STAT_MEAN))) / 3.0
+	var val := int(round(avg_stat * 0.45 + float(int(f.get("fame", 0))) * 0.25 + float(f.get("talent", 1.0)) * 12.0))
 	return clampi(val, 22, 260)
 
 
 static func _compute_fighter_tier(f: Dictionary) -> int:
-	var avg_stat := (float(f.get("skill", 40.0)) + float(f.get("strength", 40.0)) + float(f.get("endurance", 40.0))) / 3.0
-	var score := avg_stat + float(int(f.get("wins", 0))) * 2.5
-	if score >= 82.0:
+	## ASSUMED tier bands on 100-mean stat scale.
+	var avg_stat := (float(f.get("skill", STAT_MEAN)) + float(f.get("strength", STAT_MEAN)) + float(f.get("endurance", STAT_MEAN))) / 3.0
+	var score := avg_stat + float(int(f.get("wins", 0))) * 2.0
+	if score >= 128.0:
 		return 4
-	if score >= 68.0:
+	if score >= 112.0:
 		return 3
-	if score >= 54.0:
+	if score >= 98.0:
 		return 2
-	if score >= 42.0:
+	if score >= 85.0:
 		return 1
 	return 0
+
+
+## Migrates legacy 0-100 scale saves cleanly to the 100-mean scale (old 50 -> 100).
+static func migrate_world_stat_scale(world_state: Dictionary) -> void:
+	if int(world_state.get("stat_scale", 0)) >= STAT_SCALE_VERSION:
+		return
+	var migrate_fighter := func(f: Dictionary) -> void:
+		var sk := float(f.get("skill", 50.0))
+		if sk < 72.0:
+			f["skill"] = snappedf(clampf(sk * 2.0, STAT_MIN, STAT_MAX), 0.1)
+			f["strength"] = snappedf(clampf(float(f.get("strength", 50.0)) * 2.0, STAT_MIN, STAT_MAX), 0.1)
+			f["endurance"] = snappedf(clampf(float(f.get("endurance", 50.0)) * 2.0, STAT_MIN, STAT_MAX), 0.1)
+			f["bravery"] = snappedf(clampf(float(f.get("bravery", 50.0)) * 2.0, STAT_MIN, STAT_MAX), 0.1)
+		if not f.has("talent_score"):
+			f["talent_score"] = talent_score(float(f.get("talent", 1.0)))
+		f["tier"] = _compute_fighter_tier(f)
+		f["market_value"] = _compute_market_value(f)
+
+	for af in world_state.get("ai_gladiators", []):
+		if af is Dictionary:
+			migrate_fighter.call(af)
+	var amphs = world_state.get("amphitheatres", {})
+	if amphs is Dictionary:
+		for aid in (amphs as Dictionary).keys():
+			var v: Dictionary = amphs[aid]
+			for p in v.get("politicians", []):
+				if p is Dictionary and not p.has("acumen"):
+					p["acumen"] = talent_score(float(p.get("talent", 1.0)))
+			for l in v.get("ludi", []):
+				if l is Dictionary:
+					if not l.has("acumen"):
+						l["acumen"] = talent_score(float(l.get("talent", 1.0)))
+					for f in l.get("fighters", []):
+						if f is Dictionary:
+							migrate_fighter.call(f)
+	world_state["stat_scale"] = STAT_SCALE_VERSION
 
 
 static func _make_world_fighter(
@@ -1052,23 +1156,42 @@ static func _make_world_fighter(
 	ludus_name: String,
 	lanista_name: String,
 	size_tier: int,
-	used_fighters: Array,
+	taken_fighters: Dictionary,
 	rng: RandomNumberGenerator,
-	young_recruit: bool = false
+	young_recruit: bool = false,
+	force_free: bool = false
 ) -> Dictionary:
-	var fname := RN.gladiator("wf:%s:%d" % [arena_id, fighter_id], used_fighters)
-	used_fighters.append(fname)
+	var fname := RN.gladiator_unique("wf:%s:%d" % [arena_id, fighter_id], taken_fighters)
 	var kind: int = int(Fighter.CLASS_ORDER[rng.randi_range(0, Fighter.CLASS_ORDER.size() - 1)])
-	var age := rng.randi_range(18, 22) if young_recruit else rng.randi_range(18, 32)
-	var is_free := (not young_recruit) and (rng.randf() < (0.22 + float(size_tier) * 0.06))
+	var is_free := force_free
+	if not young_recruit and not force_free:
+		# Meijer Ch. 2: ~18-22% free auctorati in active 1st-c. AD rosters; ~78-82% slaves.
+		is_free = rng.randf() < (0.18 + float(size_tier) * 0.02)
+	var age := 20
+	if young_recruit:
+		age = rng.randi_range(19, 28) if is_free else rng.randi_range(16, 22)
+	else:
+		age = rng.randi_range(17, 36)
 	var talent := roll_talent(rng)
-	var base := (30.0 if young_recruit else 36.0) + float(size_tier) * 5.0 + float(maxi(0, age - 20)) * 0.8
-	var skill_v := snappedf(clampf(base + rng.randf_range(-6.0, 8.0), 18.0, 88.0), 0.1)
-	var str_v := snappedf(clampf(base + rng.randf_range(-6.0, 8.0), 18.0, 88.0), 0.1)
-	var end_v := snappedf(clampf(base + rng.randf_range(-6.0, 8.0), 18.0, 88.0), 0.1)
-	var brav_v := snappedf(clampf(42.0 + float(size_tier) * 5.0 + rng.randf_range(-10.0, 14.0), 20.0, 92.0), 0.1)
-	var w := 0 if young_recruit else rng.randi_range(0, 2 + size_tier * 2)
-	var l := 0 if young_recruit else rng.randi_range(0, 2)
+	# ASSUMED 100-mean IQ-style bell curve:
+	# - Raw young slaves enter around ~88 (sd 11)
+	# - Newly signed free auctorati enter around ~96 (sd 12)
+	# - Active initial Q0 fighters span ~70-135+ with Empire-wide mean ~100.0
+	var base_mean := STAT_MEAN
+	var sd := STAT_STDDEV
+	if young_recruit:
+		base_mean = 96.0 if is_free else 88.0
+		sd = 12.0 if is_free else 11.0
+	else:
+		base_mean = 94.5 + float(size_tier) * 2.5 + clampf(float(age - 22) * 0.65, -4.0, 9.5)
+		sd = 14.0
+	var skill_v := snappedf(clampf(roll_normal(rng, base_mean, sd), STAT_MIN, STAT_MAX), 0.1)
+	var str_v := snappedf(clampf(roll_normal(rng, base_mean, sd), STAT_MIN, STAT_MAX), 0.1)
+	var end_v := snappedf(clampf(roll_normal(rng, base_mean, sd), STAT_MIN, STAT_MAX), 0.1)
+	var brav_mean := (102.0 if is_free else 92.0) if young_recruit else (96.0 + float(size_tier) * 2.0 + (4.0 if is_free else 0.0))
+	var brav_v := snappedf(clampf(roll_normal(rng, brav_mean, 14.0), STAT_MIN, STAT_MAX), 0.1)
+	var w := 0 if young_recruit else rng.randi_range(0, 2 + size_tier * 2 + maxi(0, int((age - 22) / 3)))
+	var l := 0 if young_recruit else rng.randi_range(0, 2 + maxi(0, int((age - 24) / 4)))
 	var fame := w * 10 + (15 if is_free else 0)
 	var f := {
 		"id": fighter_id,
@@ -1087,8 +1210,9 @@ static func _make_world_fighter(
 		"losses": l,
 		"injuries": 0,
 		"talent": talent,
+		"talent_score": talent_score(talent),
 		"talent_label": talent_label(talent),
-		"peculium": rng.randi_range(4, 14) if young_recruit else rng.randi_range(8, 25 + size_tier * 18),
+		"peculium": rng.randi_range(4, 14) if young_recruit else rng.randi_range(10, 26 + size_tier * 16),
 		"alive": true,
 		"ludus_id": ludus_id,
 		"ludus": ludus_name,
@@ -1100,9 +1224,106 @@ static func _make_world_fighter(
 	return f
 
 
-## Ensures all 45 historical amphitheatres are populated with named politicians,
-## lanistae, schools (with tiered facilities), and slaves/free gladiators.
-## Safe to call on legacy saves to backfill the living world.
+static func _make_world_politician(
+	actor_id: int,
+	arena_id: String,
+	size_tier: int,
+	role_pool: Array[String],
+	role_idx: int,
+	year: int,
+	taken_pols: Dictionary,
+	rng: RandomNumberGenerator,
+	young_entrant: bool = false
+) -> Dictionary:
+	var pname := RN.politician_unique("pol:%s:%d:%d" % [arena_id, actor_id, year], taken_pols)
+	var ptalent := roll_talent(rng)
+	var age := rng.randi_range(27, 38) if young_entrant else rng.randi_range(28, 64)
+	# ASSUMED patrimony & quarterly estate/civic income scaled to venue tier.
+	var base_treasury := (260 if size_tier == 0 else (520 if size_tier == 1 else 960)) + rng.randi_range(-60, 200)
+	var base_income := (115 if size_tier == 0 else (225 if size_tier == 1 else 410)) + rng.randi_range(-20, 65)
+	if arena_id == "colosseum":
+		base_treasury += 320
+		base_income += 140
+	return {
+		"id": actor_id,
+		"name": pname,
+		"age": age,
+		"role": role_pool[role_idx % role_pool.size()],
+		"arena_id": arena_id,
+		"treasury": maxi(120, base_treasury),
+		"income_per_quarter": maxi(60, base_income),
+		"popularity": rng.randi_range(38, 76),
+		"faction": POLITICIAN_FACTIONS[rng.randi_range(0, POLITICIAN_FACTIONS.size() - 1)],
+		"games_hosted": 0 if young_entrant else rng.randi_range(0, 2 + size_tier * 2),
+		"talent": ptalent,
+		"acumen": talent_score(ptalent),
+		"talent_label": talent_label(ptalent),
+	}
+
+
+static func _make_new_startup_ludus(
+	next_actor_id: int,
+	arena_id: String,
+	city: String,
+	region: String,
+	size_tier: int,
+	year: int,
+	taken_lans: Dictionary,
+	taken_schools: Dictionary,
+	taken_fighters: Dictionary,
+	rng: RandomNumberGenerator
+) -> Dictionary:
+	## Brand-new lanista entering the business from scratch in a Rented Yard + Outside Medicus.
+	var lname := RN.lanista_unique("wlan_new:%s:%d:%d" % [arena_id, next_actor_id, year], taken_lans)
+	var sname := RN.school_for_city_unique(lname, city, taken_schools)
+	var ltalent := roll_talent(rng)
+	var lid := "%s_ludus_%d" % [arena_id, next_actor_id]
+	var target_sz := 10 if size_tier == 0 else (16 if size_tier == 1 else 22)
+	var start_count := 6 if size_tier == 0 else (9 if size_tier == 1 else 11)
+	var fighters: Array = []
+	var cur_id := next_actor_id + 1
+	for fi in start_count:
+		var is_free := rng.randf() < 0.20
+		fighters.append(_make_world_fighter(
+			cur_id, arena_id, lid, sname, lname, size_tier, taken_fighters, rng, true, is_free
+		))
+		cur_id += 1
+	var start_treasury := (110 if size_tier == 0 else (180 if size_tier == 1 else 260)) + rng.randi_range(-20, 60)
+	return {
+		"ludus": {
+			"id": lid,
+			"name": sname,
+			"lanista": lname,
+			"lanista_age": rng.randi_range(26, 38),
+			"arena_id": arena_id,
+			"city": city,
+			"region": region,
+			"treasury": start_treasury,
+			"reputation": 34 + size_tier * 8 + rng.randi_range(-4, 8),
+			"talent": ltalent,
+			"acumen": talent_score(ltalent),
+			"talent_label": talent_label(ltalent),
+			"ludus_tier": 0,
+			"has_ludus": false,
+			"infirmary_tier": 0,
+			"has_infirmary": false,
+			"armoury_tier": 0,
+			"training_tools_tier": 0,
+			"is_imperial": false,
+			"target_size": target_sz,
+			"insolvent_quarters": 0,
+			"shows_supplied": 0,
+			"fighters": fighters,
+		},
+		"next_actor_id": cur_id,
+		"fighters_added": start_count,
+	}
+
+
+## Populates all 45 historical amphitheatres to realistic Fik Meijer AD 80 scale:
+## ~106 gladiator schools (over 100 empire-wide, including Rome's 4 imperial schools),
+## ~1,450 named slaves & free gladiators (~80% slaves / ~20% auctorati), and
+## ~100 named politicians. Safe to call on legacy saves to backfill/migrate.
 static func ensure_amphitheatres_populated(
 	world_state: Dictionary,
 	year: int,
@@ -1112,6 +1333,7 @@ static func ensure_amphitheatres_populated(
 	if existing is Dictionary and (existing as Dictionary).size() >= HistoricalData.AMPHITHEATRE_ORDER.size():
 		if not world_state.has("world_quarters_for_age"):
 			world_state["world_quarters_for_age"] = 0
+		migrate_world_stat_scale(world_state)
 		return
 
 	var local_rng := rng
@@ -1120,16 +1342,17 @@ static func ensure_amphitheatres_populated(
 		local_rng.seed = 80080 + absi(year)
 
 	var amphs: Dictionary = {}
-	var used_politicians: Array = []
-	var used_lanistae: Array = []
-	var used_schools: Array = []
-	var used_fighters: Array = []
+	var taken_pols := {}
+	var taken_lans := {}
+	var taken_schools := {}
+	var taken_fighters := {}
 	var reserved = world_state.get("reserved_names", [])
 	if reserved is Array:
-		used_fighters.append_array(reserved)
+		for rname in reserved:
+			taken_fighters[str(rname).to_lower()] = true
 	for af in world_state.get("ai_gladiators", []):
 		if af is Dictionary:
-			used_fighters.append(str(af.get("name", "")))
+			taken_fighters[str(af.get("name", "")).to_lower()] = true
 
 	var next_actor_id := int(world_state.get("next_world_actor_id", 1000))
 	var venue_idx := 0
@@ -1140,89 +1363,122 @@ static func ensure_amphitheatres_populated(
 		var cap := int(data.get("capacity_num", 10000))
 		var size_tier := _venue_size_tier(cap)
 
-		# 1. Politicians (editores / magistrates / senators)
-		var pol_count := 1 if size_tier == 0 else (2 if size_tier == 1 else (3 if arena_id in ["colosseum", "capua", "puteoli", "verona"] else 2))
+		# 1. Politicians (editores / magistrates / senators) — realistic AD 80 counts.
+		var pol_count := 1
+		if arena_id == "colosseum":
+			pol_count = 10
+		elif arena_id == "capua":
+			pol_count = 6
+		elif size_tier == 2:
+			pol_count = 5
+		elif arena_id == "pompeii":
+			pol_count = 4
+		elif size_tier == 1:
+			pol_count = 3
+		else:
+			pol_count = 2 if (venue_idx % 5 != 0 and venue_idx % 5 != 3) else 1  # ~1.6 avg across 37 small venues
+
 		var role_pool: Array[String] = POLITICIAN_ROLES_SMALL if size_tier == 0 else (POLITICIAN_ROLES_MEDIUM if size_tier == 1 else POLITICIAN_ROLES_MAJOR)
 		var politicians: Array = []
 		for pi in pol_count:
-			var pname := RN.politician("pol:%s:%d:%d" % [arena_id, pi, year], used_politicians)
-			used_politicians.append(pname)
-			var ptalent := snappedf(clampf(0.75 + local_rng.randf() * 0.60, 0.75, 1.35), 0.01)
-			var base_treasury := (180 if size_tier == 0 else (340 if size_tier == 1 else 620)) + local_rng.randi_range(-30, 140)
-			var base_income := (55 if size_tier == 0 else (95 if size_tier == 1 else 165)) + local_rng.randi_range(-10, 35)
-			politicians.append({
-				"id": next_actor_id,
-				"name": pname,
-				"age": local_rng.randi_range(28, 56),
-				"role": role_pool[(venue_idx + pi) % role_pool.size()],
-				"arena_id": arena_id,
-				"treasury": base_treasury,
-				"income_per_quarter": base_income,
-				"popularity": local_rng.randi_range(38, 76),
-				"faction": POLITICIAN_FACTIONS[local_rng.randi_range(0, POLITICIAN_FACTIONS.size() - 1)],
-				"games_hosted": local_rng.randi_range(0, 2 + size_tier * 2),
-				"talent": ptalent,
-				"talent_label": talent_label(ptalent),
-			})
+			politicians.append(_make_world_politician(
+				next_actor_id, arena_id, size_tier, role_pool, venue_idx + pi, year, taken_pols, local_rng, false
+			))
 			next_actor_id += 1
 
-		# 2. Lanistae & Schools (not every lanista starts with a full ludus or infirmary!)
-		var ludi_count := 1 if size_tier == 0 else (2 if size_tier == 2 or (size_tier == 1 and venue_idx % 2 == 0) else 1)
+		# 2. Lanistae & Gladiator Schools — ~106 ludi empire-wide (Meijer Ch. 2: >100 schools).
+		var ludi_count := 2
+		if arena_id == "colosseum":
+			ludi_count = 6  # 4 imperial schools + 2 private Roman lanistae
+		elif arena_id == "capua":
+			ludi_count = 4  # Flagship Ludus Lentuli + 3 Campanian schools
+		elif size_tier == 2:
+			ludi_count = 3
+		elif size_tier == 1:
+			ludi_count = 3
+		else:
+			ludi_count = 3 if venue_idx % 9 == 0 else 2  # ~78 small provincial schools
+
 		var venue_ludi: Array = []
 		for li in ludi_count:
-			var lname := RN.lanista("wlan:%s:%d:%d" % [arena_id, li, year], used_lanistae)
-			used_lanistae.append(lname)
+			var lname := RN.lanista_unique("wlan:%s:%d:%d" % [arena_id, li, year], taken_lans)
 			var sname := ""
-			if arena_id == "colosseum" and li == 0 and year >= 80 and not RN.contains_name(used_schools, "Ludus Magnus"):
-				sname = "Ludus Magnus"
-			elif arena_id == "colosseum" and li == 1 and year >= 80 and not RN.contains_name(used_schools, "Ludus Matutinus"):
-				sname = "Ludus Matutinus"
-			else:
-				sname = RN.school_for_city(lname, city, used_schools)
-			used_schools.append(sname)
+			var is_imperial := false
+			if arena_id == "colosseum" and li < 4 and year >= 80:
+				var imp_names := ["Ludus Magnus", "Ludus Dacicus", "Ludus Matutinus", "Ludus Gallicus"]
+				var wanted: String = imp_names[li]
+				if not taken_schools.has(wanted.to_lower()):
+					sname = wanted
+					taken_schools[wanted.to_lower()] = true
+					is_imperial = true
+			if sname.is_empty() and arena_id == "capua" and li == 0 and not taken_schools.has("ludus lentuli — capua"):
+				sname = "Ludus Lentuli — Capua"
+				taken_schools[sname.to_lower()] = true
+			if sname.is_empty():
+				sname = RN.school_for_city_unique(lname, city, taken_schools)
 
-			# Small venues and second schools start without a full ludus or infirmary (tier 0).
+			# Starting facilities: Imperial schools & Capua flagship have full complexes;
+			# ~70%+ of provincial & smaller urban lanistae start in a Rented Yard + Outside Medicus.
 			var l_tier := 0
 			var inf_tier := 0
 			var arm_tier := 0
 			var tools_tier := 0
+			var f_count := 9
 			if arena_id == "colosseum" and li == 0:
-				l_tier = 3
-				inf_tier = 2
-				arm_tier = 2
-				tools_tier = 2
+				l_tier = 3; inf_tier = 2; arm_tier = 2; tools_tier = 2
+				f_count = 64  # Ludus Magnus flagship
+			elif arena_id == "colosseum" and li < 4:
+				l_tier = 3; inf_tier = 2; arm_tier = 1 + (1 if li == 1 else 0); tools_tier = 1
+				f_count = 38 + local_rng.randi_range(-2, 4)  # Dacicus, Matutinus, Gallicus
+			elif arena_id == "colosseum":
+				l_tier = 1 if li == 4 else 0
+				inf_tier = 1 if li == 4 else 0
+				f_count = 18 if li == 4 else 14
+			elif arena_id == "capua" and li == 0:
+				l_tier = 3; inf_tier = 2; arm_tier = 2; tools_tier = 2
+				f_count = 54  # Flagship Capua school (honoring Meijer Ch. 1)
 			elif size_tier == 2 and li == 0:
-				l_tier = 1 if local_rng.randf() < 0.55 else 2
-				inf_tier = 1 if local_rng.randf() < 0.65 else 0
-				arm_tier = 1 if l_tier >= 2 else 0
-				tools_tier = 1 if l_tier >= 1 else 0
-			elif size_tier == 1 and li == 0:
-				l_tier = 1 if local_rng.randf() < 0.45 else 0
+				l_tier = 2; inf_tier = 1; arm_tier = 1; tools_tier = 1
+				f_count = 34 + local_rng.randi_range(-2, 4)
+			elif size_tier == 2:
+				l_tier = 1 if (li == 1 and local_rng.randf() < 0.55) else 0
+				inf_tier = 1 if (l_tier >= 1 and local_rng.randf() < 0.45) else 0
+				f_count = (22 if l_tier >= 1 else 14) + local_rng.randi_range(-2, 2)
+			elif size_tier == 1:
+				l_tier = 1 if li == 0 else 0
+				inf_tier = 1 if (li == 0 and local_rng.randf() < 0.50) else 0
+				f_count = (22 if li == 0 else 14) + local_rng.randi_range(-2, 2)
+			else:
+				# Small provincial venues: almost all start in Rented Yard + Outside Medicus
+				l_tier = 1 if (li == 0 and local_rng.randf() < 0.14) else 0
 				inf_tier = 1 if (l_tier >= 1 and local_rng.randf() < 0.40) else 0
-				tools_tier = 1 if l_tier >= 1 and local_rng.randf() < 0.40 else 0
-			# All size_tier == 0 and all li > 0 start at l_tier == 0 (Rented Yard) & inf_tier == 0 (Outside Medicus)!
+				f_count = local_rng.randi_range(8, 11) + (3 if l_tier >= 1 else 0)
 
-			var ludus_id := "%s_l%d" % [arena_id, li]
-			var ltalent := snappedf(clampf(0.70 + local_rng.randf() * 0.70, 0.70, 1.40), 0.01)
-			var start_treasury := (95 if l_tier == 0 else (165 if l_tier == 1 else 280)) + local_rng.randi_range(0, 65)
-			var target_fighters := 3 if size_tier == 0 else (4 if size_tier == 1 else (5 if li == 0 else 4))
+			var cap_max := FACILITY_LUDUS_ROSTER_CAP[l_tier]
+			f_count = clampi(f_count, 6, cap_max)
+			var lid := "%s_ludus_%d" % [arena_id, li]
 			var fighters: Array = []
-			for fi in target_fighters:
-				var wf := _make_world_fighter(next_actor_id, arena_id, ludus_id, sname, lname, size_tier, used_fighters, local_rng, false)
-				fighters.append(wf)
+			for _fi in f_count:
+				var wf := _make_world_fighter(
+					next_actor_id, arena_id, lid, sname, lname, size_tier, taken_fighters, local_rng, false, false
+				)
 				next_actor_id += 1
+				fighters.append(wf)
 
+			var ltalent := roll_talent(local_rng)
+			var start_treasury := (110 + f_count * 6 + l_tier * 90) + local_rng.randi_range(-25, 70)
 			venue_ludi.append({
-				"id": ludus_id,
+				"id": lid,
 				"name": sname,
 				"lanista": lname,
-				"lanista_age": local_rng.randi_range(30, 54),
+				"lanista_age": local_rng.randi_range(28, 64),
 				"arena_id": arena_id,
 				"city": city,
 				"region": region,
-				"treasury": start_treasury,
+				"treasury": maxi(75, start_treasury),
 				"reputation": 35 + size_tier * 14 + l_tier * 8 + local_rng.randi_range(-6, 10),
 				"talent": ltalent,
+				"acumen": talent_score(ltalent),
 				"talent_label": talent_label(ltalent),
 				"ludus_tier": l_tier,
 				"has_ludus": l_tier >= 1,
@@ -1230,6 +1486,9 @@ static func ensure_amphitheatres_populated(
 				"has_infirmary": inf_tier >= 1,
 				"armoury_tier": arm_tier,
 				"training_tools_tier": tools_tier,
+				"is_imperial": is_imperial,
+				"target_size": f_count,
+				"insolvent_quarters": 0,
 				"shows_supplied": local_rng.randi_range(0, 2 + size_tier * 2),
 				"fighters": fighters,
 			})
@@ -1241,6 +1500,8 @@ static func ensure_amphitheatres_populated(
 			"city": city,
 			"capacity_num": cap,
 			"size_tier": size_tier,
+			"target_ludi_count": ludi_count,
+			"target_pol_count": pol_count,
 			"politicians": politicians,
 			"ludi": venue_ludi,
 		}
@@ -1248,14 +1509,18 @@ static func ensure_amphitheatres_populated(
 
 	world_state["amphitheatres"] = amphs
 	world_state["next_world_actor_id"] = next_actor_id
+	world_state["stat_scale"] = STAT_SCALE_VERSION
 	if not world_state.has("world_quarters_for_age"):
 		world_state["world_quarters_for_age"] = 0
 
 
-## Quarterly simulation of all 45 amphitheatres: politician budgets & munera
-## sponsorship, real denarii transfers, AI bouts with missio/iugula verdicts,
-## talent-scaled training, upkeep, infirmary healing, facility progression,
-## aging, and named slave replenishment.
+## Quarterly simulation of all 45 amphitheatres:
+## - Multi-level aging, natural old-age mortality, retirement, and new entrants
+##   across fighters (slaves & free auctorati), lanistae/schools, and politicians.
+## - Politician budgets, civic outlays/taxes & munera sponsorship.
+## - Real denarii transfers, AI bouts with missio/iugula verdicts, 100-mean
+##   talent-scaled training, upkeep, medicus/valetudinarium healing, and
+##   tiered facility progression.
 static func _tick_living_amphitheatres(
 	world_state: Dictionary,
 	year: int,
@@ -1264,6 +1529,7 @@ static func _tick_living_amphitheatres(
 	chronicle: Array,
 	rng: RandomNumberGenerator
 ) -> Dictionary:
+	migrate_world_stat_scale(world_state)
 	var amphs: Dictionary = world_state.get("amphitheatres", {})
 	var next_actor_id := int(world_state.get("next_world_actor_id", 2000))
 	var q_age := int(world_state.get("world_quarters_for_age", 0)) + 1
@@ -1273,26 +1539,39 @@ static func _tick_living_amphitheatres(
 		age_tick = true
 	world_state["world_quarters_for_age"] = q_age
 
-	var used_fighters: Array = []
-	var used_lanistae: Array = []
-	var used_politicians: Array = []
+	# Build O(1) lowercase name dictionaries once per quarter.
+	var taken_fighters := {}
+	var taken_lans := {}
+	var taken_schools := {}
+	var taken_pols := {}
 	for aid in amphs.keys():
 		var v: Dictionary = amphs[aid]
 		for p in v.get("politicians", []):
 			if p is Dictionary:
-				used_politicians.append(str(p.get("name", "")))
+				taken_pols[str(p.get("name", "")).to_lower()] = true
 		for l in v.get("ludi", []):
 			if l is Dictionary:
-				used_lanistae.append(str(l.get("lanista", "")))
+				taken_lans[str(l.get("lanista", "")).to_lower()] = true
+				taken_schools[str(l.get("name", "")).to_lower()] = true
 				for f in l.get("fighters", []):
 					if f is Dictionary and bool(f.get("alive", true)):
-						used_fighters.append(str(f.get("name", "")))
+						taken_fighters[str(f.get("name", "")).to_lower()] = true
 
 	var munera_held := 0
 	var bouts_fought := 0
-	var deaths := 0
+	var arena_deaths := 0
+	var fighter_natural_deaths := 0
+	var fighter_retirements := 0
+	var lanista_natural_deaths := 0
+	var lanista_folds := 0
+	var politician_natural_deaths := 0
+	var politician_retirements := 0
+	var slave_entrants := 0
+	var free_entrants := 0
+	var lanista_entrants := 0
+	var new_lanista_startups := 0
+	var politician_entrants := 0
 	var facility_upgrades := 0
-	var recruits_bought := 0
 	var d_pol_to_lanista := 0
 	var d_to_fighters := 0
 	var d_upkeep_medicus := 0
@@ -1306,68 +1585,158 @@ static func _tick_living_amphitheatres(
 		var venue: Dictionary = amphs[arena_id]
 		var size_tier := int(venue.get("size_tier", 0))
 		var region := str(venue.get("region", "Italy"))
+		var city := str(venue.get("city", "Roma"))
 		var politicians: Array = venue.get("politicians", [])
 		var venue_ludi: Array = venue.get("ludi", [])
+		var role_pool: Array[String] = POLITICIAN_ROLES_SMALL if size_tier == 0 else (POLITICIAN_ROLES_MEDIUM if size_tier == 1 else POLITICIAN_ROLES_MAJOR)
 
-		# 1. Age & succession every 4 quarters.
+		# 1. Multi-level aging, natural old-age mortality & succession every 4 quarters.
 		if age_tick:
-			for p in politicians:
-				p["age"] = int(p.get("age", 38)) + 1
-				if int(p["age"]) > 68:
-					# Successor inherits estate and civic seat.
-					var new_p := RN.politician("pol_succ:%s:%d" % [arena_id, next_actor_id], used_politicians)
-					used_politicians.append(new_p)
+			# 1a. Politicians age, die of old age or retire -> fresh younger politicians enter.
+			for pi in politicians.size():
+				var p: Dictionary = politicians[pi]
+				var p_age := int(p.get("age", 40)) + 1
+				p["age"] = p_age
+				var died := rng.randf() < _natural_mortality_chance(p_age, "politician")
+				var retired := (not died) and p_age >= 66 and rng.randf() < 0.16
+				if died or retired:
+					if died:
+						politician_natural_deaths += 1
+					else:
+						politician_retirements += 1
+					var fresh_p := _make_world_politician(
+						next_actor_id, arena_id, size_tier, role_pool, pi, year, taken_pols, rng, true
+					)
 					next_actor_id += 1
-					p["name"] = new_p
-					p["age"] = rng.randi_range(30, 42)
-					p["games_hosted"] = 0
-					p["popularity"] = clampi(int(p.get("popularity", 50)) - 10, 30, 70)
+					politicians[pi] = fresh_p
+					politician_entrants += 1
+
+			# 1b. Lanistae age & die of old age -> either an heir takes over OR school folds & a brand-new lanista starts in a Rented Yard!
+			var surviving_ludi: Array = []
+			var dispersed_fighters: Array = []
 			for l in venue_ludi:
-				l["lanista_age"] = int(l.get("lanista_age", 38)) + 1
-				if int(l["lanista_age"]) > 68:
-					var new_l := RN.lanista("lan_succ:%s:%d" % [arena_id, next_actor_id], used_lanistae)
-					used_lanistae.append(new_l)
-					next_actor_id += 1
-					l["lanista"] = new_l
-					l["lanista_age"] = rng.randi_range(30, 42)
+				var l_age := int(l.get("lanista_age", 40)) + 1
+				l["lanista_age"] = l_age
+				var is_imp := bool(l.get("is_imperial", false))
+				var died_l := rng.randf() < _natural_mortality_chance(l_age, "lanista")
+				if died_l:
+					lanista_natural_deaths += 1
+					var keep_school := is_imp or (int(l.get("ludus_tier", 0)) >= 1 and int(l.get("treasury", 0)) >= 60 and rng.randf() < 0.65)
+					if keep_school:
+						# Heir / veteran doctor inherits school after 30% estate tax sink (ASSUMED).
+						var heir := RN.lanista_unique("lan_heir:%s:%d" % [arena_id, next_actor_id], taken_lans)
+						next_actor_id += 1
+						var ht := roll_talent(rng)
+						l["lanista"] = heir
+						l["lanista_age"] = rng.randi_range(28, 42)
+						l["talent"] = ht
+						l["acumen"] = talent_score(ht)
+						l["talent_label"] = talent_label(ht)
+						l["treasury"] = int(round(float(int(l.get("treasury", 0))) * 0.70))
+						for f in l.get("fighters", []):
+							f["lanista"] = heir
+						lanista_entrants += 1
+						surviving_ludi.append(l)
+					else:
+						# School folds: disperse living fighters to other ludi at this venue.
+						lanista_folds += 1
+						for f in l.get("fighters", []):
+							if bool(f.get("alive", true)):
+								dispersed_fighters.append(f)
+				else:
+					surviving_ludi.append(l)
+
+			# Disperse folded school's fighters into surviving local schools with room.
+			for df in dispersed_fighters:
+				var placed := false
+				for sl in surviving_ludi:
+					var sl_cap := FACILITY_LUDUS_ROSTER_CAP[clampi(int(sl.get("ludus_tier", 0)), 0, 3)]
+					var sl_fs: Array = sl.get("fighters", [])
+					if sl_fs.size() < sl_cap:
+						df["ludus_id"] = str(sl["id"])
+						df["ludus"] = str(sl["name"])
+						df["lanista"] = str(sl["lanista"])
+						sl_fs.append(df)
+						placed = true
+						break
+				if not placed:
+					# Sold out of district / retired.
+					fighter_retirements += 1
+
+			# 1c. Fighters age, die of natural causes/illness, or retire with the rudis.
+			for l in surviving_ludi:
 				for f in l.get("fighters", []):
 					if not bool(f.get("alive", true)):
 						continue
-					f["age"] = int(f.get("age", 22)) + 1
-					if int(f["age"]) >= AI_RETIRE_AGE and rng.randf() < 0.35:
+					var f_age := int(f.get("age", 22)) + 1
+					f["age"] = f_age
+					if rng.randf() < _natural_mortality_chance(f_age, "fighter"):
 						f["alive"] = false
-						f["retired"] = true
+						fighter_natural_deaths += 1
+					elif rng.randf() < _fighter_retire_chance(f_age):
+						f["alive"] = false
+						fighter_retirements += 1
 
-		# 2. Politician quarterly civic/estate income & munera sponsorship.
+			venue_ludi = surviving_ludi
+			venue["ludi"] = venue_ludi
+
+		# 1d. Ensure venue maintains its historical school count via brand-new lanista startups!
+		var target_ludi := int(venue.get("target_ludi_count", maxi(2, venue_ludi.size())))
+		while venue_ludi.size() < target_ludi:
+			var startup := _make_new_startup_ludus(
+				next_actor_id, arena_id, city, region, size_tier, year,
+				taken_lans, taken_schools, taken_fighters, rng
+			)
+			next_actor_id = int(startup["next_actor_id"])
+			var nl: Dictionary = startup["ludus"]
+			venue_ludi.append(nl)
+			lanista_entrants += 1
+			new_lanista_startups += 1
+			for sf in nl.get("fighters", []):
+				if str(sf.get("status", "slave")) == "free":
+					free_entrants += 1
+				else:
+					slave_entrants += 1
+			if notable_events.size() < 2:
+				notable_events.append("%s opened %s in a Rented Yard (%s)." % [str(nl["lanista"]), str(nl["name"]), str(venue["name"])])
+
+		# 2. Politician quarterly civic/estate income, non-arena civic outlays & munera sponsorship.
 		var sponsor: Dictionary = {}
 		var best_treasury := -1
+		var wealth_cap := 550 if size_tier == 0 else (1050 if size_tier == 1 else 1950)  ## ASSUMED civic outlay threshold
 		for p in politicians:
-			var inc := int(round(float(int(p.get("income_per_quarter", 60))) * (0.80 + 0.30 * float(p.get("talent", 1.0)))))
-			p["treasury"] = int(p.get("treasury", 0)) + maxi(15, inc)
+			var gross := int(round(float(int(p.get("income_per_quarter", 110))) * (0.80 + 0.30 * float(p.get("talent", 1.0)))))
+			# 26% of civic/estate income goes to non-arena civic duties (grain, roads, household; ASSUMED).
+			var net_inc := maxi(25, int(round(float(gross) * 0.74)))
+			var new_t := int(p.get("treasury", 0)) + net_inc
+			# Excess wealth above threshold pays civic munificence / taxes (ASSUMED equilibrium sink).
+			if new_t > wealth_cap:
+				new_t -= int(round(float(new_t - wealth_cap) * 0.22))
+			p["treasury"] = maxi(0, new_t)
 			if int(p["treasury"]) > best_treasury:
 				best_treasury = int(p["treasury"])
 				sponsor = p
 
 		var q_map: Dictionary = REGIONAL_QUARTER_FESTIVALS.get(region, {})
 		var is_festival := q_map.has(quarter)
-		var min_show_cost := 90 if size_tier == 0 else (150 if size_tier == 1 else 230)  ## ASSUMED
-		var host_show := (not sponsor.is_empty()) and int(sponsor.get("treasury", 0)) >= min_show_cost and (is_festival or rng.randf() < 0.45)
+		var min_show_cost := 110 if size_tier == 0 else (220 if size_tier == 1 else 380)  ## ASSUMED
+		var host_show := (not sponsor.is_empty()) and int(sponsor.get("treasury", 0)) >= min_show_cost and (is_festival or rng.randf() < 0.62)
 
 		if host_show:
-			# Collect healthy fighters from this venue's ludi.
 			var eligible: Array = []
 			for l in venue_ludi:
 				for f in l.get("fighters", []):
-					if bool(f.get("alive", true)) and float(f.get("hp", 100.0)) >= 50.0:
+					if bool(f.get("alive", true)) and float(f.get("hp", 100.0)) >= 55.0:
 						eligible.append({"fighter": f, "ludus": l})
 			if eligible.size() >= 2:
 				munera_held += 1
-				var max_bouts := 1 if size_tier == 0 else (2 if size_tier == 1 else 3)
+				var max_bouts := 3 if size_tier == 0 else (6 if size_tier == 1 else (14 if arena_id == "colosseum" else 9))
 				var num_bouts := mini(max_bouts, int(eligible.size() / 2))
-				var app_fee := 22 if size_tier == 0 else (34 if size_tier == 1 else 52)   ## ASSUMED appearance fee per fighter
-				var win_purse := 18 if size_tier == 0 else (28 if size_tier == 1 else 42) ## ASSUMED winner purse
+				var app_fee := 20 if size_tier == 0 else (28 if size_tier == 1 else 38)   ## ASSUMED appearance fee per fighter
+				var win_purse := 16 if size_tier == 0 else (24 if size_tier == 1 else 34) ## ASSUMED winner purse
+				var bout_cost := app_fee * 2 + win_purse
 				for _bi in num_bouts:
-					if eligible.size() < 2 or int(sponsor.get("treasury", 0)) < (app_fee * 2 + win_purse):
+					if eligible.size() < 2 or int(sponsor.get("treasury", 0)) < bout_cost:
 						break
 					var ia := rng.randi_range(0, eligible.size() - 1)
 					var entry_a: Dictionary = eligible[ia]
@@ -1382,14 +1751,14 @@ static func _tick_living_amphitheatres(
 					var lb: Dictionary = entry_b["ludus"]
 
 					# Real denarii transfer: politician -> lanistae (appearance fees)
-					sponsor["treasury"] = int(sponsor["treasury"]) - (app_fee * 2 + win_purse)
+					sponsor["treasury"] = int(sponsor["treasury"]) - bout_cost
 					la["treasury"] = int(la.get("treasury", 0)) + app_fee
 					lb["treasury"] = int(lb.get("treasury", 0)) + app_fee
 					d_pol_to_lanista += app_fee * 2
 
-					# Resolve bout from real fighter stats & armoury tier.
-					var pow_a := float(fa.get("skill", 40.0)) * 0.40 + float(fa.get("strength", 40.0)) * 0.30 						+ float(fa.get("endurance", 40.0)) * 0.20 + float(fa.get("bravery", 45.0)) * 0.10 						+ float(int(la.get("armoury_tier", 0))) * 3.0 + rng.randf_range(-10.0, 10.0)
-					var pow_b := float(fb.get("skill", 40.0)) * 0.40 + float(fb.get("strength", 40.0)) * 0.30 						+ float(fb.get("endurance", 40.0)) * 0.20 + float(fb.get("bravery", 45.0)) * 0.10 						+ float(int(lb.get("armoury_tier", 0))) * 3.0 + rng.randf_range(-10.0, 10.0)
+					# Resolve bout on 100-mean stat scale + armoury tier.
+					var pow_a := float(fa.get("skill", STAT_MEAN)) * 0.40 + float(fa.get("strength", STAT_MEAN)) * 0.30 						+ float(fa.get("endurance", STAT_MEAN)) * 0.20 + float(fa.get("bravery", STAT_MEAN)) * 0.10 						+ float(int(la.get("armoury_tier", 0))) * 4.5 + rng.randf_range(-16.0, 16.0)
+					var pow_b := float(fb.get("skill", STAT_MEAN)) * 0.40 + float(fb.get("strength", STAT_MEAN)) * 0.30 						+ float(fb.get("endurance", STAT_MEAN)) * 0.20 + float(fb.get("bravery", STAT_MEAN)) * 0.10 						+ float(int(lb.get("armoury_tier", 0))) * 4.5 + rng.randf_range(-16.0, 16.0)
 
 					var win_f: Dictionary = fa if pow_a >= pow_b else fb
 					var win_l: Dictionary = la if pow_a >= pow_b else lb
@@ -1398,9 +1767,10 @@ static func _tick_living_amphitheatres(
 
 					win_f["wins"] = int(win_f.get("wins", 0)) + 1
 					win_f["fame"] = int(win_f.get("fame", 0)) + 12 + size_tier * 4
+					win_f["bravery"] = snappedf(clampf(float(win_f.get("bravery", STAT_MEAN)) + 1.4, STAT_MIN, STAT_MAX), 0.1)
 					win_f["hp"] = clampf(float(win_f.get("hp", 100.0)) - rng.randf_range(6.0, 18.0), 30.0, 100.0)
 					win_l["shows_supplied"] = int(win_l.get("shows_supplied", 0)) + 1
-					win_l["reputation"] = clampi(int(win_l.get("reputation", 50)) + 2, 10, 100)
+					win_l["reputation"] = clampi(int(win_l.get("reputation", 50)) + 1, 10, 100)
 
 					# Purse split: free gladiator keeps 100%, slave keeps 20% peculium (Meijer), 80% to lanista.
 					if str(win_f.get("status", "slave")) == "free":
@@ -1414,84 +1784,116 @@ static func _tick_living_amphitheatres(
 						d_to_fighters += slave_share
 						d_pol_to_lanista += lan_share
 
-					# Loser outcome & real missio / iugula verdict roll (FactionsRituals).
 					los_f["losses"] = int(los_f.get("losses", 0)) + 1
+					los_f["fame"] = int(los_f.get("fame", 0)) + 3
+					los_f["hp"] = clampf(float(los_f.get("hp", 100.0)) - rng.randf_range(26.0, 48.0), 12.0, 80.0)
+					los_f["injuries"] = int(los_f.get("injuries", 0)) + 1
 					los_l["shows_supplied"] = int(los_l.get("shows_supplied", 0)) + 1
+
+					# Authentic Roman verdict (missio vs iugula); 100-mean bravery maps 100 -> 0.50.
 					var verdict := FactionsRituals.roll_opponent_verdict(
-						clampf(float(los_f.get("bravery", 45.0)) / 100.0, 0.0, 1.0),
-						0.0,
+						clampf(float(los_f.get("bravery", STAT_MEAN)) / 200.0, 0.0, 1.0),
+						int(los_f.get("fame", 0)),
 						rng.randf()
 					)
 					if verdict == "iugula":
 						los_f["alive"] = false
-						los_f["hp"] = 0.0
-						deaths += 1
-						# Historical rental indemnity: sponsor compensates lanista for a slain fighter (ASSUMED).
-						var indemnity := mini(int(sponsor.get("treasury", 0)), 30 + size_tier * 12)
-						if indemnity > 0:
-							sponsor["treasury"] = int(sponsor["treasury"]) - indemnity
-							los_l["treasury"] = int(los_l.get("treasury", 0)) + indemnity
-							d_pol_to_lanista += indemnity
-					else:
-						los_f["hp"] = clampf(float(los_f.get("hp", 100.0)) - rng.randf_range(22.0, 46.0), 15.0, 85.0)
-						los_f["injuries"] = mini(3, int(los_f.get("injuries", 0)) + 1)
+						arena_deaths += 1
+						if notable_events.size() < 2 and size_tier == 2:
+							notable_events.append("%s defeated %s (iugula) at %s's munus in %s." % [
+								str(win_f["name"]), str(los_f["name"]), str(sponsor["name"]), str(venue["name"])])
 					bouts_fought += 1
 
 				sponsor["games_hosted"] = int(sponsor.get("games_hosted", 0)) + 1
-				sponsor["popularity"] = clampi(int(sponsor.get("popularity", 50)) + 4 + size_tier, 10, 100)
+				sponsor["popularity"] = clampi(int(sponsor.get("popularity", 50)) + 3 + size_tier, 10, 100)
 
-		# 3. Training (individual talent + age curve + facility tools), upkeep, infirmary, upgrades & replenishment.
-		var target_fighters := 3 if size_tier == 0 else (4 if size_tier == 1 else 4)
+		# 3. Each ludus: 100-mean training, upkeep, medicus/valetudinarium healing,
+		#    facility upgrades, insolvency check, and slave + free auctorati recruiting.
+		var kept_ludi: Array = []
 		for l in venue_ludi:
 			var l_tier := clampi(int(l.get("ludus_tier", 0)), 0, 3)
 			var inf_tier := clampi(int(l.get("infirmary_tier", 0)), 0, 2)
 			var arm_tier := clampi(int(l.get("armoury_tier", 0)), 0, 2)
 			var tools_tier := clampi(int(l.get("training_tools_tier", 0)), 0, 2)
-			var fac_mult := (1.0 + 0.10 * float(l_tier)) * FACILITY_TOOLS_MULT[tools_tier]  ## ASSUMED
+			var tools_mult := FACILITY_TOOLS_MULT[tools_tier]
+			var lan_bonus := 0.85 + 0.30 * float(l.get("talent", 1.0))
 
 			var living: Array = []
 			for f in l.get("fighters", []):
 				if not bool(f.get("alive", true)):
 					continue
-				# Train surviving fighters across skill, strength, endurance.
-				var t := float(f.get("talent", 1.0))
-				var age_f := growth_age_factor(int(f.get("age", 22)))
-				var d_skl := snappedf(1.25 * t * age_f * fac_mult, 0.1)  ## ASSUMED
-				var d_str := snappedf(1.05 * t * age_f * fac_mult, 0.1)  ## ASSUMED
-				var d_end := snappedf(1.05 * t * age_f * fac_mult, 0.1)  ## ASSUMED
-				if int(f.get("age", 22)) >= 38:
-					d_end = -0.4  ## ASSUMED gentle physical taper for aging veterans.
-				f["skill"] = snappedf(clampf(float(f.get("skill", 40.0)) + d_skl, 10.0, 99.0), 0.1)
-				f["strength"] = snappedf(clampf(float(f.get("strength", 40.0)) + d_str, 10.0, 99.0), 0.1)
-				f["endurance"] = snappedf(clampf(float(f.get("endurance", 40.0)) + d_end, 10.0, 99.0), 0.1)
+				living.append(f)
+
+			# Upkeep (hordearii food, guards, rent, facility maintenance) + healing.
+			var food_upkeep := living.size() * 4  ## ASSUMED 4d per fighter/quarter.
+			var fac_maint := FACILITY_LUDUS_MAINT[l_tier] + FACILITY_INFIRMARY_MAINT[inf_tier]
+			var total_upkeep := food_upkeep + fac_maint
+			var paid_upkeep := mini(int(l.get("treasury", 0)), total_upkeep)
+			l["treasury"] = int(l.get("treasury", 0)) - paid_upkeep
+			d_upkeep_medicus += paid_upkeep
+
+			# Track persistent insolvency for non-imperial schools (natural market exit).
+			if not bool(l.get("is_imperial", false)) and int(l.get("treasury", 0)) == 0 and paid_upkeep < int(total_upkeep / 2):
+				l["insolvent_quarters"] = int(l.get("insolvent_quarters", 0)) + 1
+			else:
+				l["insolvent_quarters"] = 0
+
+			# Train & heal surviving fighters on 100-mean scale (talent-driven physiological ceiling, ASSUMED).
+			var heal_cost := FACILITY_INFIRMARY_HEAL_COST[inf_tier]
+			var heal_amt := 26.0 if inf_tier == 0 else (38.0 if inf_tier == 1 else 52.0)
+			for f in living:
+				var f_age := int(f.get("age", 22))
+				var ftal := float(f.get("talent", 1.0))
+				var age_f := growth_age_factor(f_age)
+
+				# Individual ceiling centered on ~104 for average talent (1.00), ~78 for modest (0.70), ~150+ for prodigy (1.42) in top yard.
+				var ceiling := 96.5 + (ftal - 1.0) * 105.0 + (tools_mult - 1.0) * 22.0 + (lan_bonus - 1.0) * 16.0
+				var sk := float(f.get("skill", STAT_MEAN))
+				var st := float(f.get("strength", STAT_MEAN))
+				var en := float(f.get("endurance", STAT_MEAN))
+				var br := float(f.get("bravery", STAT_MEAN))
+
+				var phys_decay := 0.0 if f_age <= 32 else (float(f_age - 32) * 0.35)
+				var sk_decay := 0.0 if f_age <= 37 else (float(f_age - 37) * 0.18)
+
+				var g_sk := (ceiling + 1.0 - sk) * (0.095 * age_f if sk < ceiling + 1.0 else 0.03)
+				var g_st := (ceiling - st) * (0.095 * age_f if st < ceiling else 0.03)
+				var g_en := (ceiling - en) * (0.095 * age_f if en < ceiling else 0.03)
+
+				f["skill"] = snappedf(clampf(sk + g_sk * rng.randf_range(0.80, 1.20) - sk_decay, STAT_MIN, STAT_MAX), 0.1)
+				f["strength"] = snappedf(clampf(st + g_st * rng.randf_range(0.80, 1.20) - phys_decay, STAT_MIN, STAT_MAX), 0.1)
+				f["endurance"] = snappedf(clampf(en + g_en * rng.randf_range(0.80, 1.20) - phys_decay, STAT_MIN, STAT_MAX), 0.1)
+				# Gentle mean-reversion on bravery when idle.
+				f["bravery"] = snappedf(clampf(br + (STAT_MEAN - br) * 0.025, STAT_MIN, STAT_MAX), 0.1)
 				f["tier"] = _compute_fighter_tier(f)
 				f["market_value"] = _compute_market_value(f)
 
-				# Infirmary / outside medicus healing.
-				if float(f.get("hp", 100.0)) < 95.0 or int(f.get("injuries", 0)) > 0:
-					var med_cost := FACILITY_INFIRMARY_HEAL_COST[inf_tier]
-					var paid := mini(int(l.get("treasury", 0)), med_cost)
-					if paid > 0:
-						l["treasury"] = int(l.get("treasury", 0)) - paid
-						d_upkeep_medicus += paid
-					var heal_amt := 32.0 if inf_tier == 0 else (48.0 if inf_tier == 1 else 65.0)  ## ASSUMED
-					f["hp"] = clampf(float(f.get("hp", 100.0)) + heal_amt, 10.0, 100.0)
-					f["injuries"] = maxi(0, int(f.get("injuries", 0)) - 1)
-				living.append(f)
+				# Free gladiators spend 18% of peculium on urban living each quarter (ASSUMED sink).
+				if str(f.get("status", "slave")) == "free" and int(f.get("peculium", 0)) > 20:
+					f["peculium"] = maxi(10, int(round(float(int(f["peculium"])) * 0.82)))
 
-			# Quarterly food & quarters upkeep (rented yard costs a rent fee too).
-			var upkeep := living.size() * 5 + (8 if l_tier == 0 else l_tier * 4)  ## ASSUMED
-			var upkeep_paid := mini(int(l.get("treasury", 0)), upkeep)
-			l["treasury"] = int(l.get("treasury", 0)) - upkeep_paid
-			d_upkeep_medicus += upkeep_paid
+				# Heal injured fighters via Outside Medicus or Valetudinarium.
+				if float(f.get("hp", 100.0)) < 85.0:
+					if int(l.get("treasury", 0)) >= heal_cost:
+						l["treasury"] = int(l["treasury"]) - heal_cost
+						d_upkeep_medicus += heal_cost
+						f["hp"] = minf(100.0, float(f["hp"]) + heal_amt)
+					else:
+						f["hp"] = minf(100.0, float(f["hp"]) + 14.0)
 
-			# Facility progression: profitable lanistae unlock/upgrade their own ludus, infirmary, tools & armoury!
-			var reserve := 45  ## ASSUMED operating cash reserve before capital upgrade.
+			# Excess lanista wealth pays municipal taxes / patron fees (ASSUMED equilibrium sink).
+			var lan_wealth_cap := 320 + l_tier * 180
+			if int(l.get("treasury", 0)) > lan_wealth_cap:
+				l["treasury"] = int(l["treasury"]) - int(round(float(int(l["treasury"]) - lan_wealth_cap) * 0.20))
+
+			# Facility progression for profitable lanistae.
+			var reserve := 75 + living.size() * 4
 			var upgraded_label := ""
 			if l_tier == 0 and int(l.get("treasury", 0)) >= FACILITY_LUDUS_COSTS[1] + reserve:
 				l["treasury"] = int(l["treasury"]) - FACILITY_LUDUS_COSTS[1]
 				l["ludus_tier"] = 1
 				l["has_ludus"] = true
+				l["target_size"] = mini(FACILITY_LUDUS_ROSTER_CAP[1], int(l.get("target_size", 10)) + 2)
 				d_facility_upgrades += FACILITY_LUDUS_COSTS[1]
 				facility_upgrades += 1
 				upgraded_label = "built a Basic Ludus"
@@ -1516,7 +1918,7 @@ static func _tick_living_amphitheatres(
 				d_facility_upgrades += c_arm
 				facility_upgrades += 1
 				upgraded_label = "expanded to %s" % armoury_tier_name(arm_tier + 1)
-			elif l_tier < 3 and int(l.get("treasury", 0)) >= FACILITY_LUDUS_COSTS[l_tier + 1] + reserve:
+			elif l_tier < 3 and int(l.get("treasury", 0)) >= FACILITY_LUDUS_COSTS[l_tier + 1] + reserve + 120:
 				var c_lud := FACILITY_LUDUS_COSTS[l_tier + 1]
 				l["treasury"] = int(l["treasury"]) - c_lud
 				l["ludus_tier"] = l_tier + 1
@@ -1531,32 +1933,49 @@ static func _tick_living_amphitheatres(
 				l["has_infirmary"] = true
 				d_facility_upgrades += c_inf
 				facility_upgrades += 1
-				upgraded_label = "staffed a full Valetudinarium"
+				upgraded_label = "upgraded to %s" % infirmary_tier_name(inf_tier + 1)
 			if not upgraded_label.is_empty() and notable_events.size() < 2:
 				notable_events.append("%s (%s) %s." % [str(l["lanista"]), str(venue["name"]), upgraded_label])
 
-			# Replenish dead/retired fighters with named young slaves so all 45 venues stay populated.
+			# Recruit new named slaves & free auctorati volunteers into open slots.
 			var max_cap := FACILITY_LUDUS_ROSTER_CAP[clampi(int(l.get("ludus_tier", 0)), 0, 3)]
-			var desired := mini(max_cap, target_fighters)
-			while living.size() < desired:
-				var rec_cost := 30  ## ASSUMED young slave recruit price.
+			var base_target := int(l.get("target_size", 10))
+			var desired := mini(max_cap, base_target)
+			var hires_this_q := 0
+			var max_hires_per_q := maxi(2, int(ceil(float(desired) * 0.20)))
+			while living.size() < desired and hires_this_q < max_hires_per_q:
+				var want_free := rng.randf() < (0.18 + float(size_tier) * 0.02)
+				var rec_cost := 40 if want_free else 30  ## ASSUMED auctoramentum bonus vs slave price.
 				if int(l.get("treasury", 0)) >= rec_cost:
 					l["treasury"] = int(l["treasury"]) - rec_cost
 					d_recruiting += rec_cost
-				elif living.size() >= 2:
+				elif living.size() >= maxi(4, int(desired / 2)):
 					break
 				else:
-					# Local civic patron advances minimal credit so the school stays open.
+					# Civic / imperial patron advances minimal credit so the school stays viable.
 					d_recruiting += rec_cost
 				var nf := _make_world_fighter(
 					next_actor_id, arena_id, str(l["id"]), str(l["name"]), str(l["lanista"]),
-					size_tier, used_fighters, rng, true
+					size_tier, taken_fighters, rng, true, want_free
 				)
 				next_actor_id += 1
 				living.append(nf)
-				recruits_bought += 1
+				hires_this_q += 1
+				if want_free:
+					free_entrants += 1
+				else:
+					slave_entrants += 1
 
 			l["fighters"] = living
+			# Persist or fold insolvent non-imperial schools (only when another school exists at venue).
+			if int(l.get("insolvent_quarters", 0)) >= 4 and not bool(l.get("is_imperial", false)) and venue_ludi.size() > 1:
+				lanista_folds += 1
+				for f in living:
+					fighter_retirements += 1
+			else:
+				kept_ludi.append(l)
+
+		venue["ludi"] = kept_ludi
 
 	for note in notable_events:
 		chronicle.append({
@@ -1568,6 +1987,8 @@ static func _tick_living_amphitheatres(
 	world_state["next_world_actor_id"] = next_actor_id
 	var totals := world_population_totals(world_state)
 	var total_circ := d_pol_to_lanista + d_to_fighters + d_upkeep_medicus + d_facility_upgrades + d_recruiting
+	var total_deaths := arena_deaths + fighter_natural_deaths
+	var total_recruits := slave_entrants + free_entrants
 	return {
 		"year": year,
 		"quarter": quarter,
@@ -1575,9 +1996,21 @@ static func _tick_living_amphitheatres(
 		"venues_total": int(totals["venues"]),
 		"munera_held": munera_held,
 		"bouts_fought": bouts_fought,
-		"deaths": deaths,
+		"deaths": total_deaths,
+		"arena_deaths": arena_deaths,
+		"fighter_natural_deaths": fighter_natural_deaths,
+		"fighter_retirements": fighter_retirements,
+		"lanista_natural_deaths": lanista_natural_deaths,
+		"lanista_folds": lanista_folds,
+		"politician_natural_deaths": politician_natural_deaths,
+		"politician_retirements": politician_retirements,
 		"facility_upgrades": facility_upgrades,
-		"recruits_bought": recruits_bought,
+		"recruits_bought": total_recruits,
+		"slave_entrants": slave_entrants,
+		"free_entrants": free_entrants,
+		"lanista_entrants": lanista_entrants,
+		"new_lanista_startups": new_lanista_startups,
+		"politician_entrants": politician_entrants,
 		"denarii_politician_to_lanista": d_pol_to_lanista,
 		"denarii_to_fighters": d_to_fighters,
 		"denarii_upkeep_and_medicus": d_upkeep_medicus,
@@ -1587,6 +2020,10 @@ static func _tick_living_amphitheatres(
 		"total_politicians": int(totals["politicians"]),
 		"total_ludi": int(totals["ludi"]),
 		"total_fighters": int(totals["fighters"]),
+		"mean_skill": float(totals["mean_skill"]),
+		"mean_strength": float(totals["mean_strength"]),
+		"mean_endurance": float(totals["mean_endurance"]),
+		"mean_bravery": float(totals["mean_bravery"]),
 	}
 
 
@@ -1599,6 +2036,14 @@ static func world_population_totals(world_state: Dictionary) -> Dictionary:
 	var slaves := 0
 	var free_glads := 0
 	var treasury_sum := 0
+	var sum_skl := 0.0
+	var sum_str := 0.0
+	var sum_end := 0.0
+	var sum_brv := 0.0
+	var sum_tal := 0.0
+	var max_skl := 0.0
+	var rented_yard := 0
+	var no_inf := 0
 	for aid in amphs.keys():
 		var v: Dictionary = amphs[aid]
 		var ps: Array = v.get("politicians", [])
@@ -1609,14 +2054,27 @@ static func world_population_totals(world_state: Dictionary) -> Dictionary:
 		ludi += ls.size()
 		for l in ls:
 			treasury_sum += int(l.get("treasury", 0))
+			if int(l.get("ludus_tier", 0)) == 0:
+				rented_yard += 1
+			if int(l.get("infirmary_tier", 0)) == 0:
+				no_inf += 1
 			for f in l.get("fighters", []):
 				if bool(f.get("alive", true)):
 					fighters += 1
 					treasury_sum += int(f.get("peculium", 0))
+					var sk := float(f.get("skill", STAT_MEAN))
+					sum_skl += sk
+					sum_str += float(f.get("strength", STAT_MEAN))
+					sum_end += float(f.get("endurance", STAT_MEAN))
+					sum_brv += float(f.get("bravery", STAT_MEAN))
+					sum_tal += float(f.get("talent", 1.0)) * 100.0
+					if sk > max_skl:
+						max_skl = sk
 					if str(f.get("status", "slave")) == "free":
 						free_glads += 1
 					else:
 						slaves += 1
+	var inv := 1.0 / float(maxi(1, fighters))
 	return {
 		"venues": venues,
 		"politicians": pols,
@@ -1625,4 +2083,12 @@ static func world_population_totals(world_state: Dictionary) -> Dictionary:
 		"slaves": slaves,
 		"free_gladiators": free_glads,
 		"total_denarii_held": treasury_sum,
+		"mean_skill": snappedf(sum_skl * inv, 0.1),
+		"mean_strength": snappedf(sum_str * inv, 0.1),
+		"mean_endurance": snappedf(sum_end * inv, 0.1),
+		"mean_bravery": snappedf(sum_brv * inv, 0.1),
+		"mean_talent_score": snappedf(sum_tal * inv, 0.1),
+		"max_skill": snappedf(max_skl, 0.1),
+		"rented_yard_ludi": rented_yard,
+		"no_infirmary_ludi": no_inf,
 	}

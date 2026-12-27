@@ -28,6 +28,7 @@ func _run() -> void:
 	_test_ad80_period_lock()
 	_test_all_45_amphitheatres_populated()
 	_test_quarterly_simulation_money_flow_talent_and_facilities()
+	_test_40_quarter_steady_state_and_100_mean_benchmark()
 	_test_player_training_tools_and_lanista_facilities()
 	_test_save_load_and_legacy_backfill()
 	await _test_ui_age_training_and_world_directory()
@@ -111,7 +112,7 @@ func _test_all_45_amphitheatres_populated() -> void:
 				total_fighters += 1
 				if RN.is_generic_fighter(f.get("name", "")):
 					unnamed_actors += 1
-				if int(f.get("age", 0)) < 18:
+				if int(f.get("age", 0)) < 16:
 					invalid_ages += 1
 				var ft := float(f.get("talent", 0.0))
 				if ft < 0.65 or ft > 1.45:
@@ -340,13 +341,191 @@ func _test_ui_age_training_and_world_directory() -> void:
 	ludus.select_world_amphitheatre("colosseum")
 	await process_frame
 	var col_txt := ludus.get_world_amphitheatre_text()
-	_check(col_txt.contains("POLITICIANS:") and col_txt.contains("LANISTAE & SCHOOLS:") and col_txt.contains("Ludus Magnus"),
+	_check(col_txt.contains("POLITICIANS") and col_txt.contains("LANISTAE & SCHOOLS") and col_txt.contains("Ludus Magnus") and col_txt.contains("Ludus Dacicus"),
 		"World Directory shows Colosseum politicians, lanistae, and Ludus Magnus")
 	ludus.cycle_world_amphitheatre(1)
 	await process_frame
 	var next_txt := ludus.get_world_amphitheatre_text()
-	_check(next_txt != col_txt and next_txt.contains("POLITICIANS:"),
+	_check(next_txt != col_txt and next_txt.contains("POLITICIANS"),
 		"World Directory cycles cleanly across all 45 amphitheatres")
 	ludus.close_world()
 	_main.queue_free()
 	await process_frame
+
+func _test_40_quarter_steady_state_and_100_mean_benchmark() -> void:
+	var t_init_start := Time.get_ticks_usec()
+	var c := CareerState.new()
+	c.legacy_path = TEST_LEGACY
+	c.start_role(CareerState.Role.LANISTA, Fighter.GladiatorClass.MURMILLO, 8080)
+	var init_ms := float(Time.get_ticks_usec() - t_init_start) / 1000.0
+
+	var q0 := RomanUniverse.world_population_totals(c.world_state)
+	var q0_slave_pct := 100.0 * float(int(q0["slaves"])) / float(maxi(1, int(q0["fighters"])))
+	_check(int(q0["ludi"]) >= 100 and int(q0["ludi"]) <= 125,
+		"Q0 realistic school count ~100-120 (got %d ludi)" % int(q0["ludi"]))
+	_check(int(q0["fighters"]) >= 1200 and int(q0["fighters"]) <= 1700,
+		"Q0 realistic fighter count ~1200-1600 (got %d fighters)" % int(q0["fighters"]))
+	_check(int(q0["politicians"]) >= 85 and int(q0["politicians"]) <= 120,
+		"Q0 realistic politician count ~85-115 (got %d politicians)" % int(q0["politicians"]))
+	_check(q0_slave_pct >= 74.0 and q0_slave_pct <= 86.0,
+		"Q0 slave ratio matches 1st-c. AD Meijer (~78-82%%, got %.1f%%)" % q0_slave_pct)
+	_check(float(q0["mean_skill"]) >= 96.0 and float(q0["mean_skill"]) <= 104.0,
+		"Q0 mean skill centered on 100 (got %.1f)" % float(q0["mean_skill"]))
+	_check(float(q0["mean_strength"]) >= 96.0 and float(q0["mean_strength"]) <= 104.0,
+		"Q0 mean strength centered on 100 (got %.1f)" % float(q0["mean_strength"]))
+	_check(float(q0["mean_endurance"]) >= 96.0 and float(q0["mean_endurance"]) <= 104.0,
+		"Q0 mean endurance centered on 100 (got %.1f)" % float(q0["mean_endurance"]))
+	_check(float(q0["mean_bravery"]) >= 95.0 and float(q0["mean_bravery"]) <= 105.0,
+		"Q0 mean bravery centered on 100 (got %.1f)" % float(q0["mean_bravery"]))
+
+	# Verify Rome has all 4 imperial schools + private lanistae.
+	var rome: Dictionary = c.world_amphitheatre("colosseum")
+	var rome_ludi: Array = rome.get("ludi", [])
+	var rome_names: Array[String] = []
+	for rl in rome_ludi:
+		rome_names.append(str(rl.get("name", "")))
+	_check(rome_names.has("Ludus Magnus") and rome_names.has("Ludus Dacicus") and rome_names.has("Ludus Matutinus") and rome_names.has("Ludus Gallicus"),
+		"Rome has all 4 historical imperial schools (got %s)" % str(rome_names))
+
+	# Print spotlight cities at Q0
+	print("BENCH_INIT_MS: %.2f" % init_ms)
+	for spot_id in ["colosseum", "capua", "puteoli", "verona", "el_djem", "pompeii", "nimes", "arles"]:
+		var sv: Dictionary = c.world_amphitheatre(spot_id)
+		var s_slaves := 0
+		var s_free := 0
+		for sl in sv.get("ludi", []):
+			for sf in sl.get("fighters", []):
+				if bool(sf.get("alive", true)):
+					if str(sf.get("status", "slave")) == "free":
+						s_free += 1
+					else:
+						s_slaves += 1
+		print("SPOT_Q0 %s: pol=%d ludi=%d slaves=%d free=%d total=%d" % [
+			spot_id, (sv.get("politicians", []) as Array).size(), (sv.get("ludi", []) as Array).size(),
+			s_slaves, s_free, s_slaves + s_free])
+
+	print("SNAP Q0: venues=%d pol=%d ludi=%d slaves=%d free=%d fighters=%d slave_pct=%.1f%% held=%dd circ=0d skl=%.1f str=%.1f end=%.1f brv=%.1f max_skl=%.1f" % [
+		int(q0["venues"]), int(q0["politicians"]), int(q0["ludi"]), int(q0["slaves"]), int(q0["free_gladiators"]),
+		int(q0["fighters"]), q0_slave_pct, int(q0["total_denarii_held"]),
+		float(q0["mean_skill"]), float(q0["mean_strength"]), float(q0["mean_endurance"]), float(q0["mean_bravery"]), float(q0["max_skill"])])
+
+	var cum_munera := 0
+	var cum_bouts := 0
+	var cum_arena_deaths := 0
+	var cum_f_nat_deaths := 0
+	var cum_f_retire := 0
+	var cum_l_nat_deaths := 0
+	var cum_l_folds := 0
+	var cum_p_nat_deaths := 0
+	var cum_p_retire := 0
+	var cum_slave_in := 0
+	var cum_free_in := 0
+	var cum_lan_in := 0
+	var cum_lan_startups := 0
+	var cum_pol_in := 0
+	var cum_upgrades := 0
+	var cum_circ := 0
+	var neg_treasuries := 0
+
+	var min_q_ms := 999999.0
+	var max_q_ms := 0.0
+	var total_40_start := Time.get_ticks_usec()
+
+	for q in range(1, 41):
+		var qs := Time.get_ticks_usec()
+		c.advance_quarter()
+		var q_ms := float(Time.get_ticks_usec() - qs) / 1000.0
+		if q_ms < min_q_ms:
+			min_q_ms = q_ms
+		if q_ms > max_q_ms:
+			max_q_ms = q_ms
+
+		var e := c.last_quarter_economy()
+		cum_munera += int(e.get("munera_held", 0))
+		cum_bouts += int(e.get("bouts_fought", 0))
+		cum_arena_deaths += int(e.get("arena_deaths", 0))
+		cum_f_nat_deaths += int(e.get("fighter_natural_deaths", 0))
+		cum_f_retire += int(e.get("fighter_retirements", 0))
+		cum_l_nat_deaths += int(e.get("lanista_natural_deaths", 0))
+		cum_l_folds += int(e.get("lanista_folds", 0))
+		cum_p_nat_deaths += int(e.get("politician_natural_deaths", 0))
+		cum_p_retire += int(e.get("politician_retirements", 0))
+		cum_slave_in += int(e.get("slave_entrants", 0))
+		cum_free_in += int(e.get("free_entrants", 0))
+		cum_lan_in += int(e.get("lanista_entrants", 0))
+		cum_lan_startups += int(e.get("new_lanista_startups", 0))
+		cum_pol_in += int(e.get("politician_entrants", 0))
+		cum_upgrades += int(e.get("facility_upgrades", 0))
+		cum_circ += int(e.get("total_denarii_circulated", 0))
+
+		if q in [10, 20, 30, 40]:
+			var sn := RomanUniverse.world_population_totals(c.world_state)
+			var sp := 100.0 * float(int(sn["slaves"])) / float(maxi(1, int(sn["fighters"])))
+			print("SNAP Q%d: venues=%d pol=%d ludi=%d slaves=%d free=%d fighters=%d slave_pct=%.1f%% held=%dd circ=%dd skl=%.1f str=%.1f end=%.1f brv=%.1f max_skl=%.1f" % [
+				q, int(sn["venues"]), int(sn["politicians"]), int(sn["ludi"]), int(sn["slaves"]), int(sn["free_gladiators"]),
+				int(sn["fighters"]), sp, int(sn["total_denarii_held"]), int(e.get("total_denarii_circulated", 0)),
+				float(sn["mean_skill"]), float(sn["mean_strength"]), float(sn["mean_endurance"]), float(sn["mean_bravery"]), float(sn["max_skill"])])
+
+	var total_40_ms := float(Time.get_ticks_usec() - total_40_start) / 1000.0
+	var avg_q_ms := total_40_ms / 40.0
+	print("BENCH_40Q_TIMING: total=%.2fms avg=%.2fms/q min=%.2fms max=%.2fms" % [total_40_ms, avg_q_ms, min_q_ms, max_q_ms])
+	print("BENCH_40Q_TURNOVER: munera=%d bouts=%d arena_deaths=%d f_nat=%d f_ret=%d l_nat=%d l_fold=%d p_nat=%d p_ret=%d | in: slaves=%d free=%d lan=%d(startups=%d) pol=%d | upgrades=%d circ=%dd" % [
+		cum_munera, cum_bouts, cum_arena_deaths, cum_f_nat_deaths, cum_f_retire,
+		cum_l_nat_deaths, cum_l_folds, cum_p_nat_deaths, cum_p_retire,
+		cum_slave_in, cum_free_in, cum_lan_in, cum_lan_startups, cum_pol_in, cum_upgrades, cum_circ])
+
+	var q40 := RomanUniverse.world_population_totals(c.world_state)
+	var amphs := c.world_amphitheatres()
+	var populated_40 := 0
+	for aid in amphs.keys():
+		var v: Dictionary = amphs[aid]
+		var vf := 0
+		for p in v.get("politicians", []):
+			if int(p.get("treasury", 0)) < 0:
+				neg_treasuries += 1
+		for l in v.get("ludi", []):
+			if int(l.get("treasury", 0)) < 0:
+				neg_treasuries += 1
+			for f in l.get("fighters", []):
+				if bool(f.get("alive", true)):
+					vf += 1
+		if not (v.get("politicians", []) as Array).is_empty() and not (v.get("ludi", []) as Array).is_empty() and vf > 0:
+			populated_40 += 1
+
+	var f_ratio := float(int(q40["fighters"])) / float(maxi(1, int(q0["fighters"])))
+	var l_ratio := float(int(q40["ludi"])) / float(maxi(1, int(q0["ludi"])))
+	var p_ratio := float(int(q40["politicians"])) / float(maxi(1, int(q0["politicians"])))
+	var d_ratio := float(int(q40["total_denarii_held"])) / float(maxi(1, int(q0["total_denarii_held"])))
+
+	_check(populated_40 == 45, "all 45 amphitheatres remain populated at Q40 (%d/45)" % populated_40)
+	_check(neg_treasuries == 0, "zero negative treasuries after 40 quarters (got %d)" % neg_treasuries)
+	_check(f_ratio >= 0.80 and f_ratio <= 1.25, "Q40 fighter population stays steady within +/-20%% of Q0 (ratio %.2fx)" % f_ratio)
+	_check(l_ratio >= 0.85 and l_ratio <= 1.20, "Q40 school count stays steady within +/-15%% of Q0 (ratio %.2fx)" % l_ratio)
+	_check(p_ratio >= 0.85 and p_ratio <= 1.20, "Q40 politician count stays steady within +/-15%% of Q0 (ratio %.2fx)" % p_ratio)
+	_check(d_ratio >= 0.50 and d_ratio <= 2.00, "Q40 total denarii held stays in steady equilibrium band 0.5x-2.0x Q0 (ratio %.2fx)" % d_ratio)
+	_check(cum_arena_deaths > 0 and cum_f_nat_deaths > 0 and cum_l_nat_deaths > 0 and cum_p_nat_deaths > 0,
+		"real mortality at all 3 levels over 40Q (arena=%d, f_nat=%d, l_nat=%d, p_nat=%d)" % [
+			cum_arena_deaths, cum_f_nat_deaths, cum_l_nat_deaths, cum_p_nat_deaths])
+	_check(cum_slave_in > 0 and cum_free_in > 0 and cum_lan_in > 0 and cum_pol_in > 0,
+		"new entrants at all 3 levels over 40Q (slaves=%d, free=%d, lan=%d, pol=%d)" % [
+			cum_slave_in, cum_free_in, cum_lan_in, cum_pol_in])
+	_check(float(q40["mean_skill"]) >= 94.0 and float(q40["mean_skill"]) <= 108.0,
+		"Q40 mean skill stays centered around ~100 (got %.1f)" % float(q40["mean_skill"]))
+	_check(float(q40["mean_strength"]) >= 94.0 and float(q40["mean_strength"]) <= 108.0,
+		"Q40 mean strength stays centered around ~100 (got %.1f)" % float(q40["mean_strength"]))
+	_check(float(q40["mean_endurance"]) >= 94.0 and float(q40["mean_endurance"]) <= 108.0,
+		"Q40 mean endurance stays centered around ~100 (got %.1f)" % float(q40["mean_endurance"]))
+	_check(float(q40["mean_bravery"]) >= 94.0 and float(q40["mean_bravery"]) <= 108.0,
+		"Q40 mean bravery stays centered around ~100 (got %.1f)" % float(q40["mean_bravery"]))
+	_check(float(q40["max_skill"]) >= 125.0,
+		"elite veterans exceed 100 with no arbitrary cap at 100 (max skill %.1f)" % float(q40["max_skill"]))
+
+	# Verify legacy 0-100 stat migration maps old 50 -> 100 cleanly.
+	var legacy_ws := {
+		"ai_gladiators": [{"id": 1, "name": "Spiculus", "skill": 50.0, "strength": 48.0, "endurance": 52.0, "bravery": 50.0, "talent": 1.0, "fame": 20, "wins": 2}],
+		"amphitheatres": {},
+	}
+	RomanUniverse.migrate_world_stat_scale(legacy_ws)
+	var mf: Dictionary = legacy_ws["ai_gladiators"][0]
+	_check(is_equal_approx(float(mf["skill"]), 100.0) and is_equal_approx(float(mf["strength"]), 96.0) and int(legacy_ws["stat_scale"]) == 100,
+		"legacy 0-100 save migrates old 50 -> 100 cleanly (got skill=%.1f str=%.1f)" % [float(mf["skill"]), float(mf["strength"])])

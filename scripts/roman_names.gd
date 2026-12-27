@@ -33,6 +33,8 @@ const GLADIATORS: Array[String] = [
 const EPITHETS: Array[String] = [
 	"Maior", "Minor", "Campanus", "Siculus", "Hispanus", "Britannicus",
 	"Graecus", "Aegyptius", "Mauretanus", "Dalmaticus", "Illyricus", "Asianus",
+	"Thrax", "Syrus", "Gallus", "Dacus", "Afer", "Germanus",
+	"Cappadox", "Bithynus", "Pannonius", "Noricus", "Sardus", "Creticus",
 ]
 
 ## [full name, genitive of cognomen, home city, region]
@@ -449,12 +451,135 @@ static func politician(key: String, used: Array = []) -> String:
 
 ## Unique school name for a lanista in any of the 45 amphitheatre cities.
 static func school_for_city(owner: String, city: String, used_schools: Array = []) -> String:
+	var taken := {}
+	for u in used_schools:
+		taken[str(u).to_lower()] = true
+	return school_for_city_unique(owner, city, taken)
+
+
+## Fast O(1) unique gladiator name using a shared lowercase Dictionary (mutates taken).
+static func gladiator_unique(key: String, taken: Dictionary) -> String:
+	var h := stable_hash(key)
+	var ng := GLADIATORS.size()
+	var ne := EPITHETS.size()
+	var start := posmod(h, ng)
+	# Prefer single-word stage name while base pool has room.
+	if taken.size() < ng:
+		for i in ng:
+			var base: String = GLADIATORS[(start + i) % ng]
+			var lo := base.to_lower()
+			if not taken.has(lo):
+				taken[lo] = true
+				return base
+	# Combine stage name + Roman origin/arena epithet (125 x 24 = 3,000 crisp 2-word names).
+	var total := ng * ne
+	var combo_start := posmod(h, total)
+	var stride := 131  # Coprime with 3000 so every combination is visited cleanly.
+	for step in total:
+		var idx := (combo_start + step * stride) % total
+		var base: String = GLADIATORS[idx % ng]
+		var ep: String = EPITHETS[int(idx / ng) % ne]
+		if base == ep:
+			continue
+		var candidate := base + " " + ep
+		var lo := candidate.to_lower()
+		if not taken.has(lo):
+			taken[lo] = true
+			return candidate
+	# Overflow beyond 3,125 simultaneous fighters: 2 epithets.
+	for step in 2000:
+		var base: String = GLADIATORS[(start + step) % ng]
+		var ep1: String = EPITHETS[(h + step) % ne]
+		var ep2: String = EPITHETS[(h + step * 7 + 3) % ne]
+		var candidate := "%s %s %s" % [base, ep1, ep2]
+		var lo := candidate.to_lower()
+		if not taken.has(lo):
+			taken[lo] = true
+			return candidate
+	var fallback := GLADIATORS[start] + " " + _latin_ordinal(taken.size() + 1)
+	taken[fallback.to_lower()] = true
+	return fallback
+
+
+## Fast O(1) unique lanista name using a shared lowercase Dictionary (mutates taken).
+static func lanista_unique(key: String, taken: Dictionary) -> String:
+	var h := stable_hash(key)
+	var nl := LANISTAE.size()
+	var start := posmod(h, nl)
+	if taken.size() < nl:
+		for i in nl:
+			var n := str(LANISTAE[(start + i) % nl][0])
+			var lo := n.to_lower()
+			if not taken.has(lo):
+				taken[lo] = true
+				return n
+	var praenomina := ["Marcus", "Lucius", "Gaius", "Quintus", "Titus", "Publius", "Decimus", "Sextus", "Aulus", "Gnaeus", "Spurius", "Servius"]
+	var nomina := ["Aemilius", "Claudius", "Fabius", "Julius", "Licinius", "Octavius", "Sergius", "Valerius",
+		"Cornelius", "Aurelius", "Petronius", "Cassius", "Domitius", "Pompeius", "Caecilius", "Vipsanius"]
+	var np := praenomina.size()
+	var nn := nomina.size()
+	var total := np * nn * nl
+	var cstart := posmod(h, total)
+	for step in mini(total, 1200):
+		var idx := (cstart + step * 37) % total
+		var ip := idx % np
+		var ino := int(idx / np) % nn
+		var ic := int(idx / (np * nn)) % nl
+		var parts := str(LANISTAE[ic][0]).split(" ")
+		var n := "%s %s %s" % [praenomina[ip], nomina[ino], parts[2]]
+		var lo := n.to_lower()
+		if not taken.has(lo):
+			taken[lo] = true
+			return n
+	var fb := str(LANISTAE[start][0])
+	taken[fb.to_lower()] = true
+	return fb
+
+
+## Fast O(1) unique politician name using a shared lowercase Dictionary (mutates taken).
+static func politician_unique(key: String, taken: Dictionary) -> String:
+	var h := stable_hash(key)
+	var np := POLITICIAN_PRAENOMINA.size()
+	var nn := POLITICIAN_NOMINA.size()
+	var nc := POLITICIAN_COGNOMINA.size()
+	var total := np * nn * nc
+	var start := posmod(h, total)
+	for step in mini(total, 1500):
+		var idx := (start + step * 17) % total
+		var ip := idx % np
+		var ino := int(idx / np) % nn
+		var ic := int(idx / (np * nn)) % nc
+		var candidate := "%s %s %s" % [POLITICIAN_PRAENOMINA[ip], POLITICIAN_NOMINA[ino], POLITICIAN_COGNOMINA[ic]]
+		var lo := candidate.to_lower()
+		if not taken.has(lo):
+			taken[lo] = true
+			return candidate
+	var fb := "%s %s %s" % [POLITICIAN_PRAENOMINA[h % np], POLITICIAN_NOMINA[h % nn], POLITICIAN_COGNOMINA[h % nc]]
+	taken[fb.to_lower()] = true
+	return fb
+
+
+## Fast O(1) unique school name for a lanista in any of the 45 amphitheatre cities (mutates taken).
+static func school_for_city_unique(owner: String, city: String, taken: Dictionary) -> String:
 	var base := school_for_lanista(owner, city)
-	if not contains_name(used_schools, base):
+	var lo := base.to_lower()
+	if not taken.has(lo):
+		taken[lo] = true
 		return base
 	var gen := base.trim_prefix("Ludus ").split(" — ")[0]
-	for prefix in ["Familia", "Schola", "Collegium", "Ludus Novus"]:
+	for prefix in ["Familia", "Schola", "Collegium", "Grex", "Ludus Novus", "Ludus Alter"]:
 		var candidate := "%s %s — %s" % [prefix, gen, city]
-		if not contains_name(used_schools, candidate):
+		var clo := candidate.to_lower()
+		if not taken.has(clo):
+			taken[clo] = true
 			return candidate
+	var parts := owner.split(" ", false)
+	var nomen := str(parts[1]) if parts.size() >= 2 else "Romanus"
+	for prefix in ["Ludus", "Familia", "Schola", "Collegium"]:
+		var candidate := "%s %s %s — %s" % [prefix, nomen, gen, city]
+		var clo := candidate.to_lower()
+		if not taken.has(clo):
+			taken[clo] = true
+			return candidate
+	taken[lo] = true
 	return base
