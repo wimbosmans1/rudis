@@ -575,7 +575,10 @@ func _test_missio() -> void:
 	_check(vs.is_active() and vs.verdict == "stantes_missi" and vs.verdict_banner_text() == "STANTES MISSI",
 		"both standing and brave at time expiry: stantes missi")
 	await _wait_result(false)
-	_check(_main.menu.is_result_visible() and _main.menu.get_result_text().contains("STANTES MISSI"),
+	# The visible text may already be translated to English (default terminology).
+	var draw_text: String = _main.menu.get_result_text()
+	_check(_main.menu.is_result_visible() and draw_text == Terminology.display("STANTES MISSI - DRAW")
+		or (_main.menu.is_result_visible() and draw_text == "STANTES MISSI - DRAW"),
 		"draw result is shown after the verdict scene")
 
 	# Career draw continues without win or loss.
