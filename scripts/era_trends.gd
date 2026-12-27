@@ -443,6 +443,8 @@ static func _fire_scheduled(world: Dictionary, year: int, quarter: int) -> void:
 	# Minor successions are recorded without interrupting the player.
 	var previous := str(state.get("current_emperor", ""))
 	var current := emperor_at(year, quarter)
+	if not bool(state.get("full_era", false)) and current == FE.REPUBLIC:
+		current = "Roman Republic"
 	if previous != current and int(state.get("last_stamp", -100000)) > -100000:
 		var announced := false
 		for p in state["pending"]:
@@ -463,6 +465,8 @@ static func _update_state(s: Dictionary, year: int, quarter: int, advance: bool)
 	s["year"] = year
 	s["quarter"] = quarter
 	s["current_emperor"] = emperor_at(year, quarter)
+	if not bool(s.get("full_era", false)) and str(s["current_emperor"]) == FE.REPUBLIC:
+		s["current_emperor"] = "Roman Republic"  # Preserve legacy pre-AD 80 careers.
 
 	var blood := bloodlust_at(year, quarter)
 	if year >= 185 and year <= 192:

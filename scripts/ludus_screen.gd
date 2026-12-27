@@ -3098,7 +3098,7 @@ func _refresh_era_dispatch(c: CareerState) -> void:
 	_era_dispatch_index = clampi(_era_dispatch_index, 0, events.size() - 1)
 	var e: Dictionary = events[_era_dispatch_index]
 	var date := RomanUniverse.ET.date_label(int(e.get("year", c.year)), int(e.get("quarter", c.quarter)))
-	var date_la := RomanUniverse.ET.date_label(int(e.get("year", c.year)), int(e.get("quarter", c.quarter)), true)
+	var date_la := RomanUniverse.ET.date_label(int(e.get("year", c.year)), int(e.get("quarter", c.quarter)), bool(c.world_state.get("full_era", false)))
 	var counter := " (%d/%d)" % [_era_dispatch_index + 1, events.size()] if events.size() > 1 else ""
 	Terminology.set_bilingual(_era_dispatch_title,
 		"ACTA DIURNA · %s · %s%s" % [date_la, str(e.get("title_la", "")), counter],
@@ -3136,6 +3136,9 @@ func _refresh_era_world() -> void:
 	if c == null or _wld_era_label == null:
 		return
 	var la := RomanUniverse.ET.status_line(c.world_state, c.year, c.quarter, true)
+	if not bool(c.world_state.get("full_era", false)):
+		# Preserve the existing date presentation of default AD 80 careers.
+		la = la.replace(RomanUniverse.format_year(c.year, true), RomanUniverse.format_year(c.year, false))
 	var en_status := RomanUniverse.ET.english(la)
 	en_status = en_status.replace(RomanUniverse.format_year(c.year, true), RomanUniverse.format_year(c.year, false))
 	Terminology.set_bilingual(_wld_era_label, la, en_status)
@@ -3187,7 +3190,7 @@ func _refresh_era_world() -> void:
 			RomanUniverse.ET.date_label(int(e.get("year", 80)), int(e.get("quarter", 1))),
 			str(cats_la.get(str(e.get("category", "")), str(e.get("category", "")).capitalize()))]
 		var prefix_la := "[%s] %s · " % [
-			RomanUniverse.ET.date_label(int(e.get("year", 80)), int(e.get("quarter", 1)), true),
+			RomanUniverse.ET.date_label(int(e.get("year", 80)), int(e.get("quarter", 1)), bool(c.world_state.get("full_era", false))),
 			str(cats_la.get(str(e.get("category", "")), str(e.get("category", "")).capitalize()))]
 		var t_la := prefix_la + str(e.get("title_la", "")) + "\n" + str(e.get("body_la", "")) + "\n" + "Effect: " + str(e.get("effect_la", ""))
 		var t_en := prefix + str(e.get("title_en", "")) + "\n" + str(e.get("body_en", "")) + "\n" + "Effect: " + str(e.get("effect_en", ""))

@@ -631,7 +631,7 @@ static func create_world(seed_value: int, start_year: int = DEFAULT_START_YEAR) 
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
 	var year := 1 if start_year == 0 else start_year
-	var world := create_initial_world(year, 1, rng)
+	var world := create_initial_world(year, 1, rng, year < DEFAULT_START_YEAR)
 	if year < DEFAULT_START_YEAR:
 		world["calendar_year"] = year
 		world["calendar_quarter"] = 1
@@ -661,7 +661,7 @@ static func advance_world(world: Dictionary, seen_events: Array = []) -> Diction
 	return result
 
 
-static func create_initial_world(year: int, quarter: int, rng: RandomNumberGenerator) -> Dictionary:
+static func create_initial_world(year: int, quarter: int, rng: RandomNumberGenerator, full_era: bool = false) -> Dictionary:
 	if year == 0:
 		year = 1
 	var ludi: Array = RN.rival_schools(year)
@@ -693,7 +693,7 @@ static func create_initial_world(year: int, quarter: int, rng: RandomNumberGener
 		"last_quarter_economy": {},
 	}
 	ensure_amphitheatres_populated(world, year, rng)
-	if year < DEFAULT_START_YEAR:
+	if full_era and year < DEFAULT_START_YEAR:
 		FE.initialize(world, year, quarter, rng)
 	ET.ensure(world, year, quarter, true)
 	return world
