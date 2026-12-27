@@ -273,7 +273,22 @@ static func display(text: String) -> String:
 	return text if use_latin() else to_english(text)
 
 
+## Job 56: controls with their own plain-English and Roman-terminology texts.
+static func set_bilingual(c: Control, latin_text: String, english_text: String) -> void:
+	c.set_meta("terms_custom", true)
+	c.set_meta("terms_la_custom", latin_text)
+	c.set_meta("terms_en_custom", english_text)
+	_apply_text_control(c, use_latin())
+
+
 static func _apply_text_control(c: Control, latin: bool) -> void:
+	if c.has_meta("terms_custom"):
+		var custom_la := str(c.get_meta("terms_la_custom", ""))
+		var custom_shown := custom_la if latin else str(c.get_meta("terms_en_custom", custom_la))
+		c.set("text", custom_shown)
+		c.set_meta("terms_src", custom_la)
+		c.set_meta("terms_shown", custom_shown)
+		return
 	var current: String = str(c.get("text"))
 	var src := current
 	if c.has_meta("terms_shown") and str(c.get_meta("terms_shown")) == current and c.has_meta("terms_src"):

@@ -445,6 +445,14 @@ func _on_career_enter_arena() -> void:
 func _on_career_return_ludus() -> void:
 	_preview_career_fighters()
 	menu.show_ludus(career)
+	refresh_era_dispatch()
+
+
+## Job 56: show or refresh the hub's Acta Diurna dispatch for the current quarter.
+func refresh_era_dispatch() -> void:
+	var ludus: LudusScreen = menu.get_ludus_screen()
+	if ludus != null and in_career_mode:
+		ludus._refresh_era_dispatch(career)
 
 
 func _on_career_new() -> void:
@@ -575,6 +583,7 @@ func _on_ludus_action(action_id: String) -> void:
 	career.save_to_disk()
 	career.autosave()
 	menu.refresh_ludus(career)
+	refresh_era_dispatch()
 
 
 func _preview_career_fighters() -> void:

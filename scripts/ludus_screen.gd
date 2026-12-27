@@ -1073,6 +1073,7 @@ func refresh(career: CareerState) -> void:
 
 
 	_refresh_hub_scene(career)
+	_refresh_era_dispatch(career)
 	Terminology.apply_tree(self)  # Job 45
 
 func _build_status_bar() -> PanelContainer:
@@ -2698,6 +2699,21 @@ func _build_world_overlay() -> Control:
 	_wld_title = _make_label("ROMAN WORLD", 21, Color(0.98, 0.84, 0.42))
 	col.add_child(_wld_title)
 
+	# Job 56: compact era status and Chronicle tab.
+	var era_row := HBoxContainer.new()
+	era_row.add_theme_constant_override("separation", 10)
+	col.add_child(era_row)
+	_wld_era_label = _make_left_label("", 13, Color(0.98, 0.90, 0.66))
+	_wld_era_label.name = "EraStatus"
+	_wld_era_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_wld_era_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_wld_era_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	era_row.add_child(_wld_era_label)
+	_wld_era_button = _make_styled_button("Chronicle (Acta Diurna)", Vector2(230, 44), 15)
+	_wld_era_button.name = "ChronicleTab"
+	_wld_era_button.pressed.connect(func() -> void: set_world_chronicle_tab(not _wld_era_open))
+	era_row.add_child(_wld_era_button)
+
 	_wld_munera_label = _make_left_label("", 13, Color(0.94, 0.89, 0.76))
 	_wld_munera_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(_wld_munera_label)
@@ -2710,6 +2726,20 @@ func _build_world_overlay() -> Control:
 	cols.add_theme_constant_override("separation", 12)
 	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	col.add_child(cols)
+	_wld_cols = cols
+
+	_wld_era_scroll = ScrollContainer.new()
+	_wld_era_scroll.name = "EraChronicle"
+	_wld_era_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_wld_era_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_wld_era_scroll.custom_minimum_size = Vector2(0, 300)
+	col.add_child(_wld_era_scroll)
+	_wld_era_list = VBoxContainer.new()
+	_wld_era_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_wld_era_list.add_theme_constant_override("separation", 8)
+	_wld_era_scroll.add_child(_wld_era_list)
+	TouchScroll.attach(_wld_era_scroll)
+	_wld_era_scroll.visible = false
 
 	var left_card := _make_card(10)
 	left_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -2719,12 +2749,25 @@ func _build_world_overlay() -> Control:
 	left_box.add_theme_constant_override("separation", 6)
 	left_card.add_child(left_box)
 	left_box.add_child(_make_left_label("WORLD CHRONICLE (HISTORY & AI ECOSYSTEM)", 15, Color(0.95, 0.78, 0.40)))
+	# Keep the existing local news and rival list scrollable so the directory fits 720p.
+	var local_scroll := ScrollContainer.new()
+	local_scroll.custom_minimum_size = Vector2(0, 150)
+	local_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	local_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	left_box.add_child(local_scroll)
+	var local_box := VBoxContainer.new()
+	local_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	local_box.add_theme_constant_override("separation", 6)
+	local_scroll.add_child(local_box)
 	_wld_chronicle_label = _make_left_label("", 13, Color(0.92, 0.87, 0.75))
 	_wld_chronicle_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	left_box.add_child(_wld_chronicle_label)
+	_wld_chronicle_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	local_box.add_child(_wld_chronicle_label)
 	_wld_rivals_label = _make_left_label("", 12, Color(0.84, 0.78, 0.66))
 	_wld_rivals_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	left_box.add_child(_wld_rivals_label)
+	_wld_rivals_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	local_box.add_child(_wld_rivals_label)
+	TouchScroll.attach(local_scroll)
 
 	# Job 49: 45-Amphitheatre Directory Inspector (Politicians, Lanistae & Facilities, Slaves/Gladiators)
 	var dir_hdr := HBoxContainer.new()
@@ -2798,6 +2841,7 @@ func open_world(career: CareerState) -> void:
 		return
 	_ensure_world_overlay()
 	_world_career = career
+	_wld_era_open = false
 	_refresh_world()
 	_world_overlay.visible = true
 
@@ -2908,6 +2952,7 @@ func _refresh_world() -> void:
 				int(econ.get("denarii_to_fighters", 0)), int(econ.get("denarii_facility_upgrades", 0)),
 				int(econ.get("facility_upgrades", 0))]
 	_refresh_world_amphitheatre()
+	_refresh_era_world()
 
 	var market := c.market_gladiators()
 	for i in _wld_market_rows.size():
@@ -2919,7 +2964,7 @@ func _refresh_world() -> void:
 			var af: Dictionary = market[i]
 			var ai_id := int(af.get("id", -1))
 			slot["ai_id"] = ai_id
-			var cost := int(af.get("cost", 35))
+			var cost := c.era_market_cost(af)
 			var t_lbl := str(af.get("talent_label", RomanUniverse.talent_label(float(af.get("talent", 1.0)))))
 			lbl.text = "%s (%s) · Age %d · %s · %dW-%dL · T%d · %dd\n%s" % [
 				str(af["name"]), Fighter.class_name_of(int(af["kind"])),
@@ -2945,6 +2990,191 @@ func _on_world_recruit_pressed(row_index: int) -> void:
 		_refresh_world()
 		refresh(_world_career)
 		politics_changed.emit()
+
+# ---------------------------------------------------------------------------
+# Job 56: Acta Diurna dispatches and era chronicle
+# ---------------------------------------------------------------------------
+
+var _era_dispatch: PanelContainer
+var _era_dispatch_title: Label
+var _era_dispatch_body: Label
+var _era_dispatch_effect: Label
+var _era_dispatch_next: Button
+var _era_dispatch_dismiss: Button
+var _era_dispatch_career: CareerState = null
+var _era_dispatch_index := 0
+var _era_dispatch_key := ""
+var _wld_era_label: Label
+var _wld_era_button: Button
+var _wld_era_scroll: ScrollContainer
+var _wld_era_list: VBoxContainer
+var _wld_cols: HBoxContainer
+var _wld_era_open := false
+
+
+func _era_important(c: CareerState) -> Array:
+	var out: Array = []
+	if c == null:
+		return out
+	for e in c.world_state.get("recent_events", []):
+		if e is Dictionary and bool(e.get("important", false)):
+			out.append(e)
+	return out
+
+
+func _build_era_dispatch() -> void:
+	_era_dispatch = _make_card(6)
+	_era_dispatch.name = "EraDispatch"
+	_era_dispatch.mouse_filter = Control.MOUSE_FILTER_STOP
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	_era_dispatch.add_child(row)
+	var texts := VBoxContainer.new()
+	texts.add_theme_constant_override("separation", 0)
+	texts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(texts)
+	_era_dispatch_title = _make_left_label("", 16, Color(0.98, 0.84, 0.42))
+	_era_dispatch_body = _make_left_label("", 14, Color(0.95, 0.91, 0.80))
+	_era_dispatch_effect = _make_left_label("", 14, Color(0.78, 0.92, 0.70))
+	for lbl in [_era_dispatch_title, _era_dispatch_body, _era_dispatch_effect]:
+		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		texts.add_child(lbl)
+	var read_btn := _make_styled_button("Chronicle", Vector2(130, 60), 15)
+	read_btn.name = "EraDispatchChronicle"
+	read_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	Terminology.set_bilingual(read_btn, "Acta Diurna", "Chronicle")
+	read_btn.pressed.connect(func() -> void:
+		if _era_dispatch_career != null:
+			open_world(_era_dispatch_career)
+			set_world_chronicle_tab(true))
+	row.add_child(read_btn)
+	_era_dispatch_next = _make_styled_button("Next", Vector2(96, 60), 15)
+	_era_dispatch_next.name = "EraDispatchNext"
+	_era_dispatch_next.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_era_dispatch_next.pressed.connect(func() -> void:
+		var events := _era_important(_era_dispatch_career)
+		if not events.is_empty():
+			_era_dispatch_index = (_era_dispatch_index + 1) % events.size()
+			_refresh_era_dispatch(_era_dispatch_career))
+	row.add_child(_era_dispatch_next)
+	_era_dispatch_dismiss = _make_styled_button("Dismiss", Vector2(110, 60), 15)
+	_era_dispatch_dismiss.name = "EraDispatchDismiss"
+	_era_dispatch_dismiss.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_era_dispatch_dismiss.pressed.connect(dismiss_era_dispatch)
+	row.add_child(_era_dispatch_dismiss)
+	_ludus_view.add_child(_era_dispatch)
+	_ludus_view.move_child(_era_dispatch, mini(1, _ludus_view.get_child_count() - 1))
+	_era_dispatch.visible = false
+
+
+func _refresh_era_dispatch(c: CareerState) -> void:
+	if c == null or _ludus_view == null:
+		return
+	_era_dispatch_career = c
+	var events := _era_important(c)
+	var key := RomanUniverse.ET.dispatch_key(c.world_state)
+	var era: Dictionary = c.world_state.get("era_state", {})
+	var show := not events.is_empty() and str(era.get("dismissed", "")) != key
+	if not show:
+		if _era_dispatch != null:
+			_era_dispatch.visible = false
+		return
+	if _era_dispatch == null:
+		_build_era_dispatch()
+	if key != _era_dispatch_key:
+		_era_dispatch_key = key
+		_era_dispatch_index = 0
+	_era_dispatch_index = clampi(_era_dispatch_index, 0, events.size() - 1)
+	var e: Dictionary = events[_era_dispatch_index]
+	var date := RomanUniverse.ET.date_label(int(e.get("year", c.year)), int(e.get("quarter", c.quarter)))
+	var counter := " (%d/%d)" % [_era_dispatch_index + 1, events.size()] if events.size() > 1 else ""
+	Terminology.set_bilingual(_era_dispatch_title,
+		"ACTA DIURNA · %s · %s%s" % [date, str(e.get("title_la", "")), counter],
+		"IMPERIAL HERALD · %s · %s%s" % [date, str(e.get("title_en", "")), counter])
+	Terminology.set_bilingual(_era_dispatch_body, str(e.get("body_la", "")), str(e.get("body_en", "")))
+	Terminology.set_bilingual(_era_dispatch_effect,
+		"Effect: " + str(e.get("effect_la", "")), "Effect: " + str(e.get("effect_en", "")))
+	_era_dispatch_next.visible = events.size() > 1
+	_era_dispatch.visible = true
+
+
+func dismiss_era_dispatch() -> void:
+	var c := _era_dispatch_career
+	if c != null and c.world_state.get("era_state") is Dictionary:
+		c.world_state["era_state"]["dismissed"] = RomanUniverse.ET.dispatch_key(c.world_state)
+		if c.active:
+			c.save_to_disk()
+	if _era_dispatch != null:
+		_era_dispatch.visible = false
+
+
+func get_era_dispatch() -> PanelContainer:
+	return _era_dispatch
+
+
+func set_world_chronicle_tab(open: bool) -> void:
+	_ensure_world_overlay()
+	_wld_era_open = open
+	_refresh_era_world()
+	Terminology.apply_tree(self)
+
+
+func _refresh_era_world() -> void:
+	var c := _world_career
+	if c == null or _wld_era_label == null:
+		return
+	var la := RomanUniverse.ET.status_line(c.world_state, c.year, c.quarter, true)
+	Terminology.set_bilingual(_wld_era_label, la, RomanUniverse.ET.english(la))
+	_wld_cols.visible = not _wld_era_open
+	_wld_era_scroll.visible = _wld_era_open
+	if _wld_era_open:
+		Terminology.set_bilingual(_wld_era_button, "Back to Directory", "Back to Directory")
+	else:
+		Terminology.set_bilingual(_wld_era_button, "Chronicle (Acta Diurna)", "Chronicle (Daily News)")
+	if not _wld_era_open:
+		return
+	for ch in _wld_era_list.get_children():
+		_wld_era_list.remove_child(ch)
+		ch.queue_free()
+	var heading := _make_left_label("", 16, Color(0.95, 0.78, 0.40))
+	Terminology.set_bilingual(heading, "CHRONICLE — ACTA DIURNA", "CHRONICLE — DAILY NEWS")
+	_wld_era_list.add_child(heading)
+	var note := _make_left_label("", 12, Color(0.84, 0.78, 0.66))
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	Terminology.set_bilingual(note,
+		"These 45 amphitheatres are the major hubs; smaller towns hire travelling troupes from their ludi.",
+		"These 45 amphitheatres are the major hubs; smaller towns hire travelling troupes from their gladiator schools.")
+	_wld_era_list.add_child(note)
+	var log: Array = c.world_state.get("chronicle_log", [])
+	if log.is_empty():
+		var empty := _make_left_label("No dispatches yet.", 14, Color(0.92, 0.87, 0.75))
+		_wld_era_list.add_child(empty)
+	var cats_la := {"imperial": "Imperial", "war": "War", "economy": "Economy", "construction": "Construction", "calamity": "Calamity", "culture": "Culture"}
+	for i in range(log.size() - 1, -1, -1):
+		var e = log[i]
+		if not (e is Dictionary):
+			continue
+		var card := _make_card(8)
+		var lbl := _make_left_label("", 14, Color(0.94, 0.90, 0.80))
+		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var prefix := "[%s] %s · " % [
+			RomanUniverse.ET.date_label(int(e.get("year", 80)), int(e.get("quarter", 1))),
+			str(cats_la.get(str(e.get("category", "")), str(e.get("category", "")).capitalize()))]
+		var t_la := prefix + str(e.get("title_la", "")) + "\n" + str(e.get("body_la", "")) + "\n" + "Effect: " + str(e.get("effect_la", ""))
+		var t_en := prefix + str(e.get("title_en", "")) + "\n" + str(e.get("body_en", "")) + "\n" + "Effect: " + str(e.get("effect_en", ""))
+		Terminology.set_bilingual(lbl, t_la, t_en)
+		card.add_child(lbl)
+		_wld_era_list.add_child(card)
+	TouchScroll.attach(_wld_era_scroll)
+	for ch in _wld_era_list.get_children():
+		if ch is Control:
+			(ch as Control).mouse_filter = Control.MOUSE_FILTER_PASS
+			for sub in ch.get_children():
+				if sub is Control:
+					(sub as Control).mouse_filter = Control.MOUSE_FILTER_PASS
+
 
 func cycle_world_amphitheatre(delta: int) -> void:
 	var n := HistoricalData.AMPHITHEATRE_ORDER.size()
@@ -2984,6 +3214,13 @@ func _refresh_world_amphitheatre() -> void:
 		str(v.get("name", aid)), str(v.get("region", "")),
 		_wld_amph_index + 1, order.size(), int(v.get("capacity_num", 0))]
 	var lines: Array[String] = []
+	if v.has("structure"):
+		var structure_line := "Structure: %s · Munera held: %d" % [str(v["structure"]).capitalize(), int(v.get("munera_count", 0))]
+		var disruption: Dictionary = (_world_career.world_state.get("era_state", {}) as Dictionary).get("arena_disruption", {})
+		if str(disruption.get("amphitheatre_id", "")) == aid:
+			var host_id := str(disruption.get("diverted_to", "capua"))
+			structure_line += " · Closed for repairs; munera moved to %s" % str(HistoricalData.get_amphitheatre(host_id).get("name", host_id))
+		lines.append(structure_line)
 	lines.append("POLITICIANS (%d):" % (v.get("politicians", []) as Array).size())
 	for p in v.get("politicians", []):
 		lines.append("  • %s (%s, Age %d, Acumen %d) · %dd · Pop %d · Games %d · %s" % [

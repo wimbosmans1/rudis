@@ -3165,6 +3165,8 @@ func ensure_world_state() -> void:
 			_reconcile_fighter_names()
 	else:
 		RomanUniverse.ensure_amphitheatres_populated(world_state, year, _rng)
+		# Job 56: backfill era trends and chronicle for older saves.
+		RomanUniverse.ET.ensure(world_state, year, quarter, false)
 
 
 func _record_initial_historical_events() -> void:
@@ -3218,6 +3220,15 @@ func rival_ludi() -> Array:
 	return world_state.get("rival_ludi", [])
 
 
+## Job 56: the player's recruiting market follows the same era prices and caps.
+func era_market_cost(af: Dictionary) -> int:
+	var base := int(af.get("cost", RomanUniverse.market_cost_for_tier(int(af.get("tier", 1)))))
+	var era: Dictionary = world_state.get("era_state", {})
+	if era.is_empty():
+		return base
+	return RomanUniverse.ET.recruit_cost(era, base, str(af.get("status", "slave")) == "free")
+
+
 func can_recruit_market_gladiator(ai_id: int) -> bool:
 	if not active or not manages_roster():
 		return false
@@ -3225,7 +3236,7 @@ func can_recruit_market_gladiator(ai_id: int) -> bool:
 		return false
 	for f in market_gladiators():
 		if int(f.get("id", -1)) == ai_id:
-			return denarii >= int(f.get("cost", 35))
+			return denarii >= era_market_cost(f)
 	return false
 
 
@@ -3246,7 +3257,7 @@ func recruit_market_gladiator(ai_id: int) -> Dictionary:
 	if found_idx < 0:
 		return {"ok": false, "reason": "Fighter is no longer available on the market."}
 	var af: Dictionary = pool[found_idx]
-	var cost := int(af.get("cost", RomanUniverse.market_cost_for_tier(int(af.get("tier", 1)))))
+	var cost := era_market_cost(af)
 	if denarii < cost:
 		return {"ok": false, "reason": "Not enough denarii (%dd needed, %dd held)." % [cost, denarii]}
 	denarii -= cost

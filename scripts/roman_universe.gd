@@ -1,6 +1,7 @@
 class_name RomanUniverse
 extends RefCounted
 const RN = preload("res://scripts/roman_names.gd")
+const ET = preload("res://scripts/era_trends.gd")
 ## Sprint 7 (Jobs 36 & 34): Living Roman Universe — regional munera calendars,
 ## show organizers across all 45 amphitheatres, quarterly AI ecosystem
 ## (gladiator pool, rival ludi, World Chronicle), landmark historical figures
@@ -650,6 +651,7 @@ static func create_initial_world(year: int, quarter: int, rng: RandomNumberGener
 		"last_quarter_economy": {},
 	}
 	ensure_amphitheatres_populated(world, year, rng)
+	ET.ensure(world, year, quarter, true)
 	return world
 
 
@@ -728,7 +730,8 @@ static func tick_world(
 			winner["tier"] = int(winner["tier"]) + 1
 			winner["cost"] = market_cost_for_tier(int(winner["tier"]))
 		loser["losses"] = int(loser.get("losses", 0)) + 1
-		var died := rng.randf() < AI_LOSS_DEATH_CHANCE
+		var pool_blood := float((world_state.get("era_state", {}) as Dictionary).get("crowd_bloodlust_mod", 0.0))
+		var died := rng.randf() < AI_LOSS_DEATH_CHANCE + pool_blood
 		if died:
 			loser["alive"] = false
 			loser["available"] = false
@@ -788,6 +791,7 @@ static func tick_world(
 		"bouts_simulated": bouts_simulated,
 		"active_munera_count": munera.size(),
 		"economy": econ,
+		"era_events": world_state.get("recent_events", []),
 	}
 
 
@@ -1186,9 +1190,11 @@ static func _free_share(arena_id: String) -> float:
 
 ## World AI verdict: keeps the shared missio/iugula verdict, calibrated to the
 ## 1st-century AD rate. Player Career verdicts use FactionsRituals unchanged.
-static func _roll_world_verdict(loser: Dictionary, rng: RandomNumberGenerator) -> String:
+static func _roll_world_verdict(loser: Dictionary, rng: RandomNumberGenerator, era_mod: float = 0.0) -> String:
 	var bravery := float(loser.get("bravery", STAT_MEAN))
 	var death_p := clampf(AI_LOSS_DEATH_CHANCE - (bravery - STAT_MEAN) * AI_DEATH_BRAVERY_SLOPE, AI_DEATH_MIN, AI_DEATH_MAX)
+	if not is_zero_approx(era_mod):
+		death_p = clampf(death_p + era_mod, 0.0, 0.85)
 	var b := clampf(bravery / 200.0, 0.0, 1.0)
 	var base_spare := FactionsRituals.OPPONENT_SPARE_BASE + FactionsRituals.OPPONENT_SPARE_BRAVERY * b
 	return FactionsRituals.roll_opponent_verdict(b, (1.0 - death_p) - base_spare, rng.randf())
@@ -1331,7 +1337,8 @@ static func _make_new_startup_ludus(
 	taken_fighters: Dictionary,
 	rng: RandomNumberGenerator,
 	inherit_target: int = 0,
-	inherited_count: int = 0
+	inherited_count: int = 0,
+	era_free: float = 0.0
 ) -> Dictionary:
 	## Brand-new lanista entering the business from scratch in a Rented Yard + Outside Medicus.
 	var lname := RN.lanista_unique("wlan_new:%s:%d:%d" % [arena_id, next_actor_id, year], taken_lans)
@@ -1351,7 +1358,10 @@ static func _make_new_startup_ludus(
 	var fighters: Array = []
 	var cur_id := next_actor_id + 1
 	for fi in start_count:
-		var is_free := rng.randf() < _free_share(arena_id)
+		var startup_free := _free_share(arena_id)
+		if not is_zero_approx(era_free):
+			startup_free = clampf(startup_free + era_free, 0.03, 0.85)
+		var is_free := rng.randf() < startup_free
 		fighters.append(_make_world_fighter(
 			cur_id, arena_id, lid, sname, lname, size_tier, taken_fighters, rng, true, is_free
 		))
@@ -1598,6 +1608,15 @@ static func _tick_living_amphitheatres(
 	rng: RandomNumberGenerator
 ) -> Dictionary:
 	migrate_world_stat_scale(world_state)
+	var era: Dictionary = ET.begin(world_state, year, quarter)
+	var era_blood := float(era["crowd_bloodlust_mod"])
+	var era_sine := float(era["sine_missione_chance"])
+	var era_free := float(era["free_share_mod"])
+	var era_ban := int(era["late_empire_ban_stage"])
+	var era_tax := 0
+	var era_plague_deaths := 0
+	var era_sine_bouts := 0
+	var era_fee_sum := 0
 	var amphs: Dictionary = world_state.get("amphitheatres", {})
 	var next_actor_id := int(world_state.get("next_world_actor_id", 2000))
 	var q_age := int(world_state.get("world_quarters_for_age", 0)) + 1
@@ -1658,6 +1677,7 @@ static func _tick_living_amphitheatres(
 		var politicians: Array = venue.get("politicians", [])
 		var venue_ludi: Array = venue.get("ludi", [])
 		var role_pool: Array[String] = POLITICIAN_ROLES_SMALL if size_tier == 0 else (POLITICIAN_ROLES_MEDIUM if size_tier == 1 else POLITICIAN_ROLES_MAJOR)
+		var v_plague := ET.venue_plague(era, region)
 
 		# 1. Multi-level aging, natural old-age mortality & succession every 4 quarters.
 		if age_tick:
@@ -1744,9 +1764,15 @@ static func _tick_living_amphitheatres(
 						continue
 					var f_age := int(f.get("age", 22)) + 1
 					f["age"] = f_age
-					if rng.randf() < _natural_mortality_chance(f_age, "fighter"):
+					var natural_p := _natural_mortality_chance(f_age, "fighter")
+					if v_plague > 0.0:
+						natural_p += 0.035 * v_plague  ## ASSUMED additional annual plague mortality
+					var natural_roll := rng.randf()
+					if natural_roll < natural_p:
 						f["alive"] = false
 						fighter_natural_deaths += 1
+						if v_plague > 0.0 and natural_roll >= _natural_mortality_chance(f_age, "fighter"):
+							era_plague_deaths += 1
 					elif rng.randf() < _fighter_retire_chance(f_age):
 						f["alive"] = false
 						fighter_retirements += 1
@@ -1768,6 +1794,14 @@ static func _tick_living_amphitheatres(
 
 		# 1d. Ensure venue maintains its historical school count via brand-new lanista startups!
 		var target_ludi := int(venue.get("target_ludi_count", maxi(2, venue_ludi.size())))
+		if era_ban > 0:
+			target_ludi = ET.school_target(era, venue, year)
+			if age_tick and venue_ludi.size() > target_ludi:
+				# Late-Empire restrictions close one school per venue per year; fighters are released.
+				var closing: Dictionary = venue_ludi.pop_back()
+				lanista_folds += 1
+				fighter_retirements += (closing.get("fighters", []) as Array).size()
+				venue["ludi"] = venue_ludi
 		while venue_ludi.size() < target_ludi:
 			var inherited: Array = venue.get("_waiting_fighters", [])
 			var folded: Array = venue.get("_folded_targets", [])
@@ -1781,7 +1815,7 @@ static func _tick_living_amphitheatres(
 					venue.erase("vacant_school_targets")
 			var startup := _make_new_startup_ludus(
 				next_actor_id, arena_id, city, region, size_tier, year,
-				taken_lans, taken_schools, taken_fighters, rng, inherit_target, inherited.size()
+				taken_lans, taken_schools, taken_fighters, rng, inherit_target, inherited.size(), era_free
 			)
 			next_actor_id = int(startup["next_actor_id"])
 			var nl: Dictionary = startup["ludus"]
@@ -1831,6 +1865,12 @@ static func _tick_living_amphitheatres(
 			var gross := int(round(float(int(p.get("income_per_quarter", 110))) * (0.80 + 0.30 * float(p.get("talent", 1.0)))))
 			# 26% of civic/estate income goes to non-arena civic duties (grain, roads, household; ASSUMED).
 			var net_inc := maxi(25, int(round(float(gross) * 0.74 * CIVIC_FUNDING_MULT[clampi(size_tier, 0, 2)])))
+			var era_civic := float(era["civic_mult"]) * (1.0 - 0.20 * v_plague)  ## ASSUMED plague fiscal strain
+			if year >= 235 and region == "Italy":
+				# Meijer Ch. 8: Rome retained its spectacles longer than the provinces.
+				era_civic = minf(1.0, era_civic + 0.04)  ## ASSUMED
+			if not is_equal_approx(era_civic, 1.0):
+				net_inc = maxi(25, int(round(float(net_inc) * era_civic)))
 			var new_t := int(p.get("treasury", 0)) + net_inc
 			# Excess wealth above threshold pays civic munificence / taxes (ASSUMED equilibrium sink).
 			if new_t > wealth_cap:
@@ -1843,7 +1883,17 @@ static func _tick_living_amphitheatres(
 		var q_map: Dictionary = REGIONAL_QUARTER_FESTIVALS.get(region, {})
 		var is_festival := q_map.has(quarter)
 		var min_show_cost := 110 if size_tier == 0 else (220 if size_tier == 1 else 380)  ## ASSUMED
-		var host_show := (not sponsor.is_empty()) and int(sponsor.get("treasury", 0)) >= min_show_cost and (is_festival or rng.randf() < 0.62)
+		var show_chance := 0.62
+		var era_demand := float(era["demand_mult"]) * (1.0 - 0.15 * v_plague)  ## ASSUMED
+		if str(arena_id) == "colosseum" and year >= 180 and year <= 192:
+			era_demand += 0.08  ## ASSUMED Commodus's lavish Roman shows
+		if str(arena_id) == "colosseum" and year == 281:
+			era_demand += 0.08  ## ASSUMED Probus's games
+		if not is_equal_approx(era_demand, 1.0):
+			show_chance = clampf(show_chance + (era_demand - 1.0) * 0.5, 0.15, 0.95)  ## ASSUMED
+		var host_show := (not sponsor.is_empty()) and int(sponsor.get("treasury", 0)) >= min_show_cost and (is_festival or rng.randf() < show_chance)
+		if str(arena_id) == "colosseum" and year >= 404:
+			host_show = false  # Meijer: gladiator games disappear from the Colosseum from AD 404.
 
 		if host_show:
 			var eligible: Array = []
@@ -1853,6 +1903,7 @@ static func _tick_living_amphitheatres(
 						eligible.append({"fighter": f, "ludus": l})
 			if eligible.size() >= 2:
 				munera_held += 1
+				ET.record_show(world_state, venue, str(arena_id), year, quarter)
 				var active_at_venue := 0
 				for vl in venue_ludi:
 					for vf in vl.get("fighters", []):
@@ -1860,6 +1911,8 @@ static func _tick_living_amphitheatres(
 							active_at_venue += 1
 				# Card size scales with the venue's active fighters (ASSUMED participation).
 				var expected_pairs := float(active_at_venue) * AI_SHOW_PARTICIPATION * 0.5
+				if not is_equal_approx(era_demand, 1.0):
+					expected_pairs *= era_demand
 				var max_bouts := int(floor(expected_pairs))
 				if rng.randf() < expected_pairs - float(max_bouts):
 					max_bouts += 1
@@ -1867,6 +1920,9 @@ static func _tick_living_amphitheatres(
 				var app_fee := 18 if size_tier == 0 else (19 if size_tier == 1 else 22)   ## ASSUMED appearance fee per fighter
 				var win_purse := 10 if size_tier == 0 else (14 if size_tier == 1 else 18) ## ASSUMED winner purse
 				var death_comp := 16 if size_tier == 0 else (18 if size_tier == 1 else 20) ## ASSUMED editor compensation for a killed fighter (Gaius 3.146 principle)
+				var era_fees: Array = ET.bout_fees(era, venue, app_fee, win_purse)
+				app_fee = int(era_fees[0])
+				win_purse = int(era_fees[1])
 				var bout_cost := app_fee * 2 + win_purse
 				for _bi in num_bouts:
 					if eligible.size() < 2:
@@ -1907,6 +1963,13 @@ static func _tick_living_amphitheatres(
 					la["treasury"] = int(la.get("treasury", 0)) + app_fee
 					lb["treasury"] = int(lb.get("treasury", 0)) + app_fee
 					d_pol_to_lanista += app_fee * 2
+					era_fee_sum += app_fee * 2
+					if float(era["lanista_tax_rate"]) > 0.0:
+						var tax_a := mini(int(la["treasury"]), ET.lanista_tax(era, app_fee))
+						la["treasury"] = int(la["treasury"]) - tax_a
+						var tax_b := mini(int(lb["treasury"]), ET.lanista_tax(era, app_fee))
+						lb["treasury"] = int(lb["treasury"]) - tax_b
+						era_tax += tax_a + tax_b
 
 					# Resolve bout on 100-mean stat scale + armoury tier.
 					var pow_a := float(fa.get("skill", STAT_MEAN)) * 0.40 + float(fa.get("strength", STAT_MEAN)) * 0.30 						+ float(fa.get("endurance", STAT_MEAN)) * 0.20 + float(fa.get("bravery", STAT_MEAN)) * 0.10 						+ float(int(la.get("armoury_tier", 0))) * 4.5 + rng.randf_range(-16.0, 16.0)
@@ -1943,7 +2006,19 @@ static func _tick_living_amphitheatres(
 					los_l["shows_supplied"] = int(los_l.get("shows_supplied", 0)) + 1
 
 					# Authentic Roman verdict (missio vs iugula), calibrated to 1st-century AD.
-					var verdict := _roll_world_verdict(los_f, rng)
+					var verdict := ""
+					if era_blood > 0.0:
+						if rng.randf() < era_sine:
+							verdict = "iugula"
+							era_sine_bouts += 1
+						else:
+							# Distribute the era's extra deaths between no-mercy and ordinary bouts.
+							var base_death := clampf(AI_LOSS_DEATH_CHANCE - (float(los_f.get("bravery", STAT_MEAN)) - STAT_MEAN) * AI_DEATH_BRAVERY_SLOPE, AI_DEATH_MIN, AI_DEATH_MAX)
+							var target_death := minf(0.85, base_death + era_blood)
+							var ordinary := clampf((target_death - era_sine) / maxf(0.01, 1.0 - era_sine), 0.0, 0.85)
+							verdict = _roll_world_verdict(los_f, rng, ordinary - base_death)
+					else:
+						verdict = _roll_world_verdict(los_f, rng)
 					if verdict == "iugula":
 						los_f["alive"] = false
 						arena_deaths += 1
@@ -2041,9 +2116,13 @@ static func _tick_living_amphitheatres(
 			var max_cap := FACILITY_LUDUS_ROSTER_CAP[clampi(int(l.get("ludus_tier", 0)), 0, 3)]
 			var base_target := int(l.get("target_size", 10))
 			var desired := mini(max_cap, base_target)
+			if era_ban > 0:
+				desired = maxi(2, int(round(float(desired) * float([1.0, 0.85, 0.72, 0.45][era_ban]))))  ## ASSUMED late-Empire contraction
 			var hires_this_q := 0
 			var max_hires_per_q := maxi(3, int(ceil(float(desired) * 0.50)))  ## ASSUMED quarterly hiring limit.
 			var free_share := _free_share(str(arena_id))
+			if not is_zero_approx(era_free):
+				free_share = clampf(free_share + era_free, 0.03, 0.85)
 			var free_now := 0
 			for lf in living:
 				if str(lf.get("status", "slave")) == "free":
@@ -2055,7 +2134,7 @@ static func _tick_living_amphitheatres(
 					next_actor_id, arena_id, str(l["id"]), str(l["name"]), str(l["lanista"]),
 					size_tier, taken_fighters, rng, true, want_free
 				)
-				var rec_cost := _recruit_cost(nf)
+				var rec_cost := ET.recruit_cost(era, _recruit_cost(nf), want_free)
 				if int(l.get("treasury", 0)) >= rec_cost:
 					l["treasury"] = int(l["treasury"]) - rec_cost
 					d_recruiting += rec_cost
@@ -2171,6 +2250,9 @@ static func _tick_living_amphitheatres(
 			"text": note,
 		})
 
+	ET.update_construction(world_state, year, quarter)
+	era["tax_collected"] = int(era.get("tax_collected", 0)) + era_tax
+	ET.finish(world_state)
 	world_state["next_world_actor_id"] = next_actor_id
 	var totals := world_population_totals(world_state)
 	var total_circ := d_pol_to_lanista + d_to_fighters + d_upkeep_medicus + d_facility_upgrades + d_recruiting
@@ -2205,6 +2287,10 @@ static func _tick_living_amphitheatres(
 		"denarii_facility_upgrades": d_facility_upgrades,
 		"denarii_recruiting": d_recruiting,
 		"total_denarii_circulated": total_circ,
+		"lanista_tax": era_tax,
+		"plague_deaths": era_plague_deaths,
+		"sine_missione_bouts": era_sine_bouts,
+		"mean_appearance_fee": float(era_fee_sum) / float(maxi(1, bouts_fought * 2)),
 		"total_politicians": int(totals["politicians"]),
 		"total_ludi": int(totals["ludi"]),
 		"total_fighters": int(totals["fighters"]),
