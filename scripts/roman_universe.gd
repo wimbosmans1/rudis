@@ -3,6 +3,7 @@ extends RefCounted
 const RN = preload("res://scripts/roman_names.gd")
 const ET = preload("res://scripts/era_trends.gd")
 const FE = preload("res://scripts/full_era.gd")
+const SF = preload("res://scripts/style_fit.gd")
 ## Sprint 7 (Jobs 36 & 34): Living Roman Universe — regional munera calendars,
 ## show organizers across all 45 amphitheatres, quarterly AI ecosystem
 ## (gladiator pool, rival ludi, World Chronicle), landmark historical figures
@@ -48,6 +49,7 @@ const RECRUIT_SLAVE_COST := 20          ## ASSUMED base price of a young untrain
 const RECRUIT_FREE_COST := 16           ## ASSUMED auctoramentum signing bonus (denarii).
 const RECRUIT_TALENT_PRICE := 12.0      ## ASSUMED price change per unit of talent above/below 1.0.
 const AI_RETIRE_AGE := 40          ## ASSUMED age where AI gladiators may retire.
+const SCAEVA_AI_RATING_EDGE := 3.5 ## ASSUMED tactical edge in AI bout sim for scaeva vs right-hander (neutralized vs scaeva).
 
 ## ASSUMED fair tier-based recruiting cost (denarii) from the living AI market.
 const MARKET_TIER_COST := {
@@ -533,16 +535,19 @@ static func aging_modifiers(age: int) -> Dictionary:
 		return {
 			"skill_delta": 0.0,
 			"endurance_delta": 0.0,
+			"speed_delta": 0.0,
 			"retire_nudge": false,
 			"stage": "Prime",
 		}
 	var years_over := age - (VETERAN_AGE - 1)
 	var skill_bonus := minf(0.08, 0.02 + float(years_over - 1) * 0.01)
 	var end_penalty := -minf(0.12, 0.02 + float(years_over - 1) * 0.015)
+	var spd_penalty := -minf(0.10, 0.015 + float(years_over - 1) * 0.012)  ## ASSUMED veteran explosiveness decline
 	var nudge := age >= RETIREMENT_NUDGE_AGE
 	return {
 		"skill_delta": skill_bonus,
 		"endurance_delta": end_penalty,
+		"speed_delta": spd_penalty,
 		"retire_nudge": nudge,
 		"stage": "Aging Veteran (Consider Retirement)" if nudge else "Veteran",
 	}
@@ -590,8 +595,13 @@ static func _make_ai_fighter(id_num: int, used_names: Array, rng: RandomNumberGe
 	var base_stat := 86.0 + float(tier) * 9.5  ## ASSUMED 100-mean scale across market tiers 0..3.
 	var skill_v := snappedf(clampf(roll_normal(rng, base_stat, 9.0), STAT_MIN, STAT_MAX), 0.1)
 	var str_v := snappedf(clampf(roll_normal(rng, base_stat, 9.0), STAT_MIN, STAT_MAX), 0.1)
+	var spd_v := snappedf(clampf(roll_normal(rng, base_stat, 9.0), STAT_MIN, STAT_MAX), 0.1)
 	var end_v := snappedf(clampf(roll_normal(rng, base_stat, 9.0), STAT_MIN, STAT_MAX), 0.1)
+	var tgh_v := snappedf(clampf(roll_normal(rng, base_stat, 9.0), STAT_MIN, STAT_MAX), 0.1)
 	var brav_v := snappedf(clampf(roll_normal(rng, 92.0 + float(tier) * 6.0, 10.0), STAT_MIN, STAT_MAX), 0.1)
+	var h_cm := SF.roll_height_cm(rng)
+	var w_kg := SF.roll_weight_kg(rng, h_cm)
+	var left_h := SF.roll_is_left_handed(rng)
 	return {
 		"id": id_num,
 		"name": chosen_name,
@@ -605,8 +615,13 @@ static func _make_ai_fighter(id_num: int, used_names: Array, rng: RandomNumberGe
 		"fame": w * 12 + tier * 15,
 		"skill": skill_v,
 		"strength": str_v,
+		"speed": spd_v,
 		"endurance": end_v,
+		"toughness": tgh_v,
 		"bravery": brav_v,
+		"height_cm": h_cm,
+		"weight_kg": w_kg,
+		"is_left_handed": left_h,
 		"hp": 100.0,
 		"max_hp": 100.0,
 		"injuries": 0,
@@ -1168,15 +1183,16 @@ static func _venue_city_name(data: Dictionary) -> String:
 
 
 static func _compute_market_value(f: Dictionary) -> int:
-	## ASSUMED market value (denarii) on 100-mean stat scale.
-	var avg_stat := (float(f.get("skill", STAT_MEAN)) + float(f.get("strength", STAT_MEAN)) + float(f.get("endurance", STAT_MEAN))) / 3.0
-	var val := int(round(avg_stat * 0.45 + float(int(f.get("fame", 0))) * 0.25 + float(f.get("talent", 1.0)) * 12.0))
+	## ASSUMED market value (denarii) on 100-mean stat scale (including Speed/Explosiveness).
+	var avg_stat := (float(f.get("skill", STAT_MEAN)) + float(f.get("strength", STAT_MEAN)) + float(f.get("speed", STAT_MEAN)) + float(f.get("endurance", STAT_MEAN)) + float(f.get("toughness", STAT_MEAN))) / 5.0
+	var scaeva_val := 8.0 if bool(f.get("is_left_handed", false)) else 0.0  ## ASSUMED prized rare scaeva market premium
+	var val := int(round(avg_stat * 0.45 + float(int(f.get("fame", 0))) * 0.25 + float(f.get("talent", 1.0)) * 12.0 + scaeva_val))
 	return clampi(val, 22, 260)
 
 
 static func _compute_fighter_tier(f: Dictionary) -> int:
-	## ASSUMED tier bands on 100-mean stat scale.
-	var avg_stat := (float(f.get("skill", STAT_MEAN)) + float(f.get("strength", STAT_MEAN)) + float(f.get("endurance", STAT_MEAN))) / 3.0
+	## ASSUMED tier bands on 100-mean stat scale (including Speed/Explosiveness).
+	var avg_stat := (float(f.get("skill", STAT_MEAN)) + float(f.get("strength", STAT_MEAN)) + float(f.get("speed", STAT_MEAN)) + float(f.get("endurance", STAT_MEAN)) + float(f.get("toughness", STAT_MEAN))) / 5.0
 	var score := avg_stat + float(int(f.get("wins", 0))) * 2.0
 	if score >= 128.0:
 		return 4
@@ -1191,15 +1207,32 @@ static func _compute_fighter_tier(f: Dictionary) -> int:
 
 ## Migrates legacy 0-100 scale saves cleanly to the 100-mean scale (old 50 -> 100).
 static func migrate_world_stat_scale(world_state: Dictionary) -> void:
-	if int(world_state.get("stat_scale", 0)) >= STAT_SCALE_VERSION:
+	var scale_done := int(world_state.get("stat_scale", 0)) >= STAT_SCALE_VERSION
+	if scale_done and bool(world_state.get("sprint8_backfilled", false)):
 		return
 	var migrate_fighter := func(f: Dictionary) -> void:
 		var sk := float(f.get("skill", 50.0))
-		if sk < 72.0:
+		if not scale_done and sk < 72.0:
 			f["skill"] = snappedf(clampf(sk * 2.0, STAT_MIN, STAT_MAX), 0.1)
 			f["strength"] = snappedf(clampf(float(f.get("strength", 50.0)) * 2.0, STAT_MIN, STAT_MAX), 0.1)
 			f["endurance"] = snappedf(clampf(float(f.get("endurance", 50.0)) * 2.0, STAT_MIN, STAT_MAX), 0.1)
 			f["bravery"] = snappedf(clampf(float(f.get("bravery", 50.0)) * 2.0, STAT_MIN, STAT_MAX), 0.1)
+		if not f.has("speed") or not f.has("toughness") or not f.has("is_left_handed"):
+			var avg3 := (float(f.get("skill", STAT_MEAN)) + float(f.get("strength", STAT_MEAN)) + float(f.get("endurance", STAT_MEAN))) / 3.0
+			var srng := RandomNumberGenerator.new()
+			srng.seed = int(abs(str(f.get("name", "f")).hash())) + int(f.get("id", 1)) * 31 + 5400
+			if not f.has("speed"):
+				f["speed"] = snappedf(clampf(roll_normal(srng, avg3, 8.0), STAT_MIN, STAT_MAX), 0.1)
+			if not f.has("toughness"):
+				f["toughness"] = snappedf(clampf(roll_normal(srng, avg3, 8.0), STAT_MIN, STAT_MAX), 0.1)
+			if not f.has("is_left_handed"):
+				f["is_left_handed"] = SF.roll_is_left_handed(srng)
+		if not f.has("height_cm") or not f.has("weight_kg"):
+			var phys := SF.backfill_physique(str(f.get("name", "f")) + ":" + str(f.get("id", 0)), int(f.get("kind", -1)))
+			if not f.has("height_cm"):
+				f["height_cm"] = int(phys["height_cm"])
+			if not f.has("weight_kg"):
+				f["weight_kg"] = float(phys["weight_kg"])
 		if not f.has("talent_score"):
 			f["talent_score"] = talent_score(float(f.get("talent", 1.0)))
 		f["tier"] = _compute_fighter_tier(f)
@@ -1223,6 +1256,7 @@ static func migrate_world_stat_scale(world_state: Dictionary) -> void:
 						if f is Dictionary:
 							migrate_fighter.call(f)
 	world_state["stat_scale"] = STAT_SCALE_VERSION
+	world_state["sprint8_backfilled"] = true
 
 
 static func _free_share(arena_id: String) -> float:
@@ -1247,8 +1281,11 @@ static func _roll_world_verdict(loser: Dictionary, rng: RandomNumberGenerator, e
 static func _bout_rating(entry: Dictionary) -> float:
 	var f: Dictionary = entry["fighter"]
 	var l: Dictionary = entry["ludus"]
-	return float(f.get("skill", STAT_MEAN)) * 0.40 + float(f.get("strength", STAT_MEAN)) * 0.30 \
-		+ float(f.get("endurance", STAT_MEAN)) * 0.20 + float(f.get("bravery", STAT_MEAN)) * 0.10 \
+	# Jobs 54, 59 & 65: all 6 core stats + class style-fit + armoury tier (ASSUMED weights).
+	var fit_bonus := (SF.score_class(int(f.get("kind", Fighter.GladiatorClass.PROVOCATOR)), f) - 70.0) * 0.08
+	return float(f.get("skill", STAT_MEAN)) * 0.27 + float(f.get("strength", STAT_MEAN)) * 0.22 \
+		+ float(f.get("speed", STAT_MEAN)) * 0.18 + float(f.get("endurance", STAT_MEAN)) * 0.13 \
+		+ float(f.get("toughness", STAT_MEAN)) * 0.12 + float(f.get("bravery", STAT_MEAN)) * 0.08 + fit_bonus \
 		+ float(int(l.get("armoury_tier", 0))) * 4.5
 
 
@@ -1295,9 +1332,14 @@ static func _make_world_fighter(
 		sd = 14.0
 	var skill_v := snappedf(clampf(roll_normal(rng, base_mean, sd), STAT_MIN, STAT_MAX), 0.1)
 	var str_v := snappedf(clampf(roll_normal(rng, base_mean, sd), STAT_MIN, STAT_MAX), 0.1)
+	var spd_v := snappedf(clampf(roll_normal(rng, base_mean, sd), STAT_MIN, STAT_MAX), 0.1)
 	var end_v := snappedf(clampf(roll_normal(rng, base_mean, sd), STAT_MIN, STAT_MAX), 0.1)
+	var tgh_v := snappedf(clampf(roll_normal(rng, base_mean, sd), STAT_MIN, STAT_MAX), 0.1)
 	var brav_mean := (102.0 if is_free else 92.0) if young_recruit else (96.0 + float(size_tier) * 2.0 + (4.0 if is_free else 0.0))
 	var brav_v := snappedf(clampf(roll_normal(rng, brav_mean, 14.0), STAT_MIN, STAT_MAX), 0.1)
+	var h_cm := SF.roll_height_cm(rng)
+	var w_kg := SF.roll_weight_kg(rng, h_cm)
+	var left_h := SF.roll_is_left_handed(rng)
 	var w := 0 if young_recruit else rng.randi_range(0, 2 + size_tier * 2 + maxi(0, int((age - 22) / 3)))
 	var l := 0 if young_recruit else rng.randi_range(0, 2 + maxi(0, int((age - 24) / 4)))
 	var fame := w * 10 + (15 if is_free else 0)
@@ -1309,8 +1351,13 @@ static func _make_world_fighter(
 		"kind": kind,
 		"skill": skill_v,
 		"strength": str_v,
+		"speed": spd_v,
 		"endurance": end_v,
+		"toughness": tgh_v,
 		"bravery": brav_v,
+		"height_cm": h_cm,
+		"weight_kg": w_kg,
+		"is_left_handed": left_h,
 		"hp": 100.0,
 		"max_hp": 100.0,
 		"fame": fame,
@@ -2063,9 +2110,13 @@ static func _tick_living_amphitheatres(
 						lb["treasury"] = int(lb["treasury"]) - tax_b
 						era_tax += tax_a + tax_b
 
-					# Resolve bout on 100-mean stat scale + armoury tier.
-					var pow_a := float(fa.get("skill", STAT_MEAN)) * 0.40 + float(fa.get("strength", STAT_MEAN)) * 0.30 						+ float(fa.get("endurance", STAT_MEAN)) * 0.20 + float(fa.get("bravery", STAT_MEAN)) * 0.10 						+ float(int(la.get("armoury_tier", 0))) * 4.5 + rng.randf_range(-16.0, 16.0)
-					var pow_b := float(fb.get("skill", STAT_MEAN)) * 0.40 + float(fb.get("strength", STAT_MEAN)) * 0.30 						+ float(fb.get("endurance", STAT_MEAN)) * 0.20 + float(fb.get("bravery", STAT_MEAN)) * 0.10 						+ float(int(lb.get("armoury_tier", 0))) * 4.5 + rng.randf_range(-16.0, 16.0)
+					# Resolve bout on shared 6-stat + style-fit + scaeva tactical edge + armoury tier model.
+					var left_a := bool(fa.get("is_left_handed", false))
+					var left_b := bool(fb.get("is_left_handed", false))
+					var scaeva_a := SCAEVA_AI_RATING_EDGE if (left_a and not left_b) else 0.0
+					var scaeva_b := SCAEVA_AI_RATING_EDGE if (left_b and not left_a) else 0.0
+					var pow_a := _bout_rating(entry_a) + scaeva_a + rng.randf_range(-16.0, 16.0)
+					var pow_b := _bout_rating(entry_b) + scaeva_b + rng.randf_range(-16.0, 16.0)
 
 					var win_f: Dictionary = fa if pow_a >= pow_b else fb
 					var win_l: Dictionary = la if pow_a >= pow_b else lb
@@ -2188,7 +2239,9 @@ static func _tick_living_amphitheatres(
 				var ceiling := 96.5 + (ftal - 1.0) * 105.0 + (tools_mult - 1.0) * 22.0 + (lan_bonus - 1.0) * 16.0
 				var sk := float(f.get("skill", STAT_MEAN))
 				var st := float(f.get("strength", STAT_MEAN))
+				var sp := float(f.get("speed", STAT_MEAN))
 				var en := float(f.get("endurance", STAT_MEAN))
+				var tg := float(f.get("toughness", STAT_MEAN))
 				var br := float(f.get("bravery", STAT_MEAN))
 
 				var phys_decay := 0.0 if f_age <= 32 else (float(f_age - 32) * 0.35)
@@ -2196,11 +2249,15 @@ static func _tick_living_amphitheatres(
 
 				var g_sk := (ceiling + 1.0 - sk) * (0.095 * age_f if sk < ceiling + 1.0 else 0.03)
 				var g_st := (ceiling - st) * (0.095 * age_f if st < ceiling else 0.03)
+				var g_sp := (ceiling - sp) * (0.095 * age_f if sp < ceiling else 0.03)
 				var g_en := (ceiling - en) * (0.095 * age_f if en < ceiling else 0.03)
+				var g_tg := (ceiling - tg) * (0.095 * age_f if tg < ceiling else 0.03)
 
 				f["skill"] = snappedf(clampf(sk + g_sk * rng.randf_range(0.80, 1.20) - sk_decay, STAT_MIN, STAT_MAX), 0.1)
 				f["strength"] = snappedf(clampf(st + g_st * rng.randf_range(0.80, 1.20) - phys_decay, STAT_MIN, STAT_MAX), 0.1)
+				f["speed"] = snappedf(clampf(sp + g_sp * rng.randf_range(0.80, 1.20) - phys_decay, STAT_MIN, STAT_MAX), 0.1)
 				f["endurance"] = snappedf(clampf(en + g_en * rng.randf_range(0.80, 1.20) - phys_decay, STAT_MIN, STAT_MAX), 0.1)
+				f["toughness"] = snappedf(clampf(tg + g_tg * rng.randf_range(0.80, 1.20) - phys_decay * 0.7, STAT_MIN, STAT_MAX), 0.1)
 				# Gentle mean-reversion on bravery when idle.
 				f["bravery"] = snappedf(clampf(br + (STAT_MEAN - br) * 0.025, STAT_MIN, STAT_MAX), 0.1)
 				f["tier"] = _compute_fighter_tier(f)

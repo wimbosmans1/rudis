@@ -141,6 +141,20 @@ enum Signature { CHARGE, NET, CURVED_CUT, SPEAR_THRUST, SHIELD_BASH }
 ## Skill (technique), 1.0 = baseline. Lowers stamina cost of combat actions,
 ## shortens recovery after attacks, and improves blocking slightly.
 @export var skill := 1.0
+## Job 54: Speed / Explosiveness (1.0 = 100-mean human baseline). Scales walk speed,
+## roll/lunge burst & cooldown, and swing snap & recovery speed. ASSUMED.
+@export var speed_stat := 1.0
+## Job 54: Bravery (1.0 = 100-mean human baseline). Drives crowd favour, missio
+## odds, and composure under low-HP pressure. ASSUMED.
+@export var bravery := 1.0
+## Job 59: Fighter stature in cm (Ephesus bone study mean 168 cm).
+@export var height_cm := 168.0
+## Job 65: Toughness / Durability (1.0 = 100-mean hordearii build; Meijer Ch. 2).
+## Governs max HP, wound damage mitigation, and stagger resistance. ASSUMED.
+@export var toughness := 1.0
+## Job 65: Left-handed (scaeva, ~10% of fighters; Meijer Ch. 2). Gives a modest
+## tactical edge against right-handed opponents, neutralized vs another scaeva.
+@export var is_left_handed := false
 
 # ---------------------------------------------------------------------------
 # Game rules (the same for every fighter)
@@ -218,6 +232,29 @@ const FLASH_TIME := 0.12
 # Signature moves (job 5 & job 14). All numbers ASSUMED.
 const SIGNATURE_COST := 16.0
 const SIGNATURE_COOLDOWN := 4.0
+
+# Sprint 8 (Jobs 54, 59, 62) combat & physique constants (all ASSUMED unless sourced).
+const WALK_GEAR_PENALTY_PER_KG := 4.5    ## ASSUMED walk speed reduction (px/s) per kg above baseline equipment.
+const PARRY_WINDOW_BASE := 0.16          ## ASSUMED timed parry window (s) on fresh block, scaled by skill.
+const PARRY_STAGGER_TIME := 0.34         ## ASSUMED brief stagger (s) on attacker when cleanly parried.
+const SKILL_PRECISION_MULT := 0.28       ## ASSUMED clean-hit precision/vital multiplier per +1.0 skill above baseline.
+const SKILL_CLEAN_REFUND := 2.0          ## ASSUMED stamina refunded on clean hit scaled by skill > 1.0.
+const BOUT_FATIGUE_PER_STAMINA := 0.0012 ## ASSUMED cumulative fatigue build-up per stamina spent, slowed by endurance.
+const BOUT_FATIGUE_MAX := 0.35           ## ASSUMED cap on cumulative bout fatigue penalty to stamina regen.
+const LOW_HP_COMPOSURE_RATIO := 0.35     ## ASSUMED low-HP threshold where bravery composure applies.
+const HEIGHT_REACH_PX_PER_CM := 0.35     ## ASSUMED subtle reach difference per cm from 168 cm Ephesus mean.
+const HEIGHT_MEAN_CM := 168.0            ## Ephesus gladiator cemetery bone study mean adult male stature (cm).
+const HEIGHT_MIN_CM := 154.0             ## ASSUMED minimum adult gladiator height (cm).
+const HEIGHT_MAX_CM := 188.0             ## ASSUMED maximum adult gladiator height (cm).
+const WEIGHT_MEAN_KG := 77.0             ## ASSUMED stocky hordearii mean body mass (kg).
+const WEIGHT_MIN_KG := 58.0              ## ASSUMED minimum adult gladiator mass (kg).
+const WEIGHT_MAX_KG := 108.0             ## ASSUMED maximum adult gladiator mass (kg).
+const TOUGHNESS_HP_SCALE := 0.45         ## ASSUMED max HP multiplier slope per +1.0 toughness delta.
+const TOUGHNESS_MITIGATION := 0.25       ## ASSUMED unblocked damage mitigation slope per +1.0 toughness.
+const TOUGHNESS_STAGGER_RESIST := 0.20   ## ASSUMED stagger duration reduction per +1.0 toughness.
+const SCAEVA_HIT_EDGE := 0.07            ## ASSUMED +7% clean-hit tactical edge vs right-handed opponent.
+const SCAEVA_GUARD_EDGE := 0.10          ## ASSUMED +10% guard stamina pressure vs right-handed opponent.
+const SCAEVA_PARRY_DISRUPT := 0.78       ## ASSUMED narrows right-hander's parry window vs scaeva.
 const CHARGE_WINDUP := 0.20
 const CHARGE_RUSH := 0.26
 const CHARGE_RECOVERY := 0.32
@@ -644,6 +681,23 @@ var victory_pose := false
 var stat_damage_dealt := 0.0
 var stat_blocks := 0
 var stat_attacks := 0
+# Job 62: Attack variety & special-attack finisher tracking (per bout).
+var stat_high_hits := 0
+var stat_low_hits := 0
+var stat_parries := 0
+var stat_lunges := 0
+var stat_special_hits := 0
+var last_killing_blow_was_special := false
+# Job 54 & 59: live combat/physique runtime state.
+var _block_age := 0.0
+var _bout_fatigue := 0.0
+var _breathe_time := 0.0
+var _physique_active := false
+var _base_class_strength := 1.0
+var _base_class_endurance := 1.0
+var _base_class_skill := 1.0
+var _base_class_speed := 205.0
+var _base_class_equip_kg := 13.5
 ## Sprint 1: defeated fighter appealing for mercy (ad digitum).
 var appeal_pose := false
 ## Sprint 1: cuts still needed to break free of the net (3 -> 2 -> 1 -> 0 free).
@@ -707,6 +761,16 @@ func apply_class(kind: GladiatorClass) -> void:
 	acceleration = float(prof["acceleration"])
 	endurance = float(prof["endurance"])
 	skill = float(prof["skill"])
+	speed_stat = 1.0
+	bravery = 1.0
+	height_cm = HEIGHT_MEAN_CM
+	toughness = 1.0
+	is_left_handed = false
+	_physique_active = false
+	_base_class_strength = strength
+	_base_class_endurance = endurance
+	_base_class_skill = skill
+	_base_class_speed = speed
 
 	# Layer 2: equipped weaponry, shield, helmet, armour & special gear
 	var lo: Dictionary = LOADOUTS[kind]
@@ -727,6 +791,7 @@ func apply_class(kind: GladiatorClass) -> void:
 	close_scale = float(primary["close_scale"])
 
 	gear_mass_kg = computed_gear_mass_kg(kind)
+	_base_class_equip_kg = gear_mass_kg + weapon_mass_kg
 	block_strength = float(shield["block_high"])
 	block_strength_low = float(shield["block_low"])
 
@@ -753,10 +818,28 @@ func apply_class(kind: GladiatorClass) -> void:
 func apply_career_modifiers(mods: Dictionary) -> void:
 	if mods.is_empty():
 		return
-	# Layer 1: human training deltas (strength, endurance, skill).
+	# Layer 1: human training deltas (strength, speed, endurance, skill, bravery).
+	var end_delta := float(mods.get("endurance_delta", 0.0))
 	strength = maxf(0.5, strength + float(mods.get("strength_delta", 0.0)))
-	endurance = maxf(0.5, endurance + float(mods.get("endurance_delta", 0.0)))
+	speed_stat = clampf(1.0 + float(mods.get("speed_delta", 0.0)), 0.65, 1.55)
+	endurance = maxf(0.5, endurance + end_delta)
 	skill = maxf(0.5, skill + float(mods.get("skill_delta", 0.0)))
+	bravery = clampf(1.0 + float(mods.get("bravery_delta", 0.0)), 0.60, 1.60)
+	var tgh_delta := float(mods.get("toughness_delta", 0.0))
+	toughness = clampf(1.0 + tgh_delta, 0.60, 1.60)
+	is_left_handed = bool(mods.get("is_left_handed", false))
+	if absf(tgh_delta) > 0.0001:
+		max_health = snappedf(100.0 * clampf(1.0 + tgh_delta * TOUGHNESS_HP_SCALE, 0.78, 1.40), 0.1)  ## ASSUMED hordearii HP scaling
+		health = max_health
+	if mods.has("height_cm"):
+		height_cm = clampf(float(mods["height_cm"]), HEIGHT_MIN_CM, HEIGHT_MAX_CM)
+		_physique_active = true
+	if mods.has("weight_kg"):
+		body_mass_kg = clampf(float(mods["weight_kg"]), WEIGHT_MIN_KG, WEIGHT_MAX_KG)
+		_physique_active = true
+	if absf(end_delta) > 0.0001:
+		max_stamina = snappedf(BASE_STAMINA * clampf(1.0 + end_delta * 0.50, 0.75, 1.45), 0.1)  ## ASSUMED endurance pool scaling
+		stamina = max_stamina
 	stamina_regen_scale = endurance * helmet_stamina_regen_mult
 
 	# Layer 2: gear tier and wear durability (Job 18).
@@ -775,6 +858,9 @@ func apply_career_modifiers(mods: Dictionary) -> void:
 			block_strength = clampf(block_strength * float(mults["block_mult"]), 0.20, 0.96)
 			block_strength_low = clampf(block_strength_low * float(mults["block_mult"]), 0.20, 0.96)
 
+	# Job 54: truthfully recompute walk speed from speed_stat & total equipped weight.
+	move_speed = effective_walk_speed()
+	speed = move_speed
 	# Carried-over health from previous bouts in the Capua ludus.
 	if mods.has("start_health"):
 		health = clampf(float(mods["start_health"]), 1.0, max_health)
@@ -1028,6 +1114,15 @@ func reset(start_x: float, start_facing: int) -> void:
 	stat_damage_dealt = 0.0
 	stat_blocks = 0
 	stat_attacks = 0
+	stat_high_hits = 0
+	stat_low_hits = 0
+	stat_parries = 0
+	stat_lunges = 0
+	stat_special_hits = 0
+	last_killing_blow_was_special = false
+	_block_age = 0.0
+	_bout_fatigue = 0.0
+	_breathe_time = 0.0
 	_enter_state(State.IDLE)
 
 
@@ -1056,9 +1151,9 @@ func attack_label(kind: AttackKind) -> String:
 ## Reach of this slot's weapon, in pixels.
 func attack_reach(kind: AttackKind) -> float:
 	var spec := attack_spec(kind)
-	if spec.has("reach"):
-		return float(spec["reach"]) * gear_reach_mult
-	return float(attack_weapon(kind)["reach"]) * gear_reach_mult
+	var base_r := float(spec["reach"]) if spec.has("reach") else float(attack_weapon(kind)["reach"])
+	var height_bonus := (height_cm - HEIGHT_MEAN_CM) * HEIGHT_REACH_PX_PER_CM
+	return maxf(60.0, base_r * gear_reach_mult + height_bonus)
 
 
 ## How this slot's attack moves: THRUST or SWING.
@@ -1127,9 +1222,12 @@ func attack_timing(kind: AttackKind) -> Dictionary:
 			data["pullback"] = _swing_time(LOW_PULLBACK, mass, length)
 			data["strike"] = _swing_time(LOW_STRIKE, mass, length)
 			data["recovery"] = _swing_time(LOW_RETURN, mass, length)
+	var snap_scale := 1.0 / sqrt(clampf(speed_stat, 0.65, 1.55))  ## ASSUMED Speed/Explosiveness swing snap
+	data["pullback"] = float(data["pullback"]) * snap_scale
+	data["strike"] = float(data["strike"]) * snap_scale
 	data["style"] = AttackStyle.THRUST if thrusting else AttackStyle.SWING
-	data["windup"] = data["pullback"] + data["strike"]
-	data["recovery"] = data["recovery"] / skill
+	data["windup"] = float(data["pullback"]) + float(data["strike"])
+	data["recovery"] = (float(data["recovery"]) * snap_scale) / skill
 	data["stamina"] = action_cost(data["stamina"])
 	return data
 
@@ -1161,7 +1259,7 @@ func try_signature() -> bool:
 	if _signature_cooldown > 0.0 or stamina < action_cost(SIGNATURE_COST):
 		return false
 	_spend_stamina(action_cost(SIGNATURE_COST))
-	_signature_cooldown = SIGNATURE_COOLDOWN
+	_signature_cooldown = SIGNATURE_COOLDOWN / clampf(speed_stat, 0.75, 1.45)
 	_special_connected = false
 	_special_miss_reported = false
 	_enter_state(State.SPECIAL)
@@ -1193,7 +1291,8 @@ func try_dodge(direction: float) -> bool:
 		return false
 	_spend_stamina(action_cost(DODGE_COST))
 	_dodge_direction = signf(direction) if direction != 0.0 else -float(facing)
-	_dodge_scale_now = dodge_scale
+	_dodge_scale_now = dodge_scale * clampf(0.85 + 0.15 * speed_stat, 0.75, 1.25)
+	stat_lunges += 1
 	_enter_state(State.DODGE)
 	return true
 
@@ -1269,6 +1368,8 @@ func distance_to_fighter(other: Fighter) -> float:
 
 func _physics_process(delta: float) -> void:
 	_state_time += delta
+	_breathe_time += delta
+	_block_age = (_block_age + delta) if state == State.BLOCK else 0.0
 	_flash = maxf(_flash - delta, 0.0)
 	_spark_time = maxf(_spark_time - delta, 0.0)
 
@@ -1373,7 +1474,7 @@ func _start_step(direction: float) -> void:
 		_pace = 0.0
 	_chain_dir = direction
 	_step_pace = lerpf(STEP_START_PACE, 1.0, _pace)
-	var cur_speed := move_speed
+	var cur_speed := effective_walk_speed()
 	if is_exhausted():
 		cur_speed *= 0.6
 	if _step_back:
@@ -1491,8 +1592,12 @@ func receive_signature_strike(attacker: Fighter, damage: float, is_around_shield
 	_flash = FLASH_TIME
 	_knockback = _knockback_with_extra_px(280.0, _spear_pushback_px(attacker, false, true), push_direction, attacker)
 	got_hit.emit("hit")
-	var dealt_sig := damage * _armour_scale(AttackKind.HIGH, is_thrust)
+	var sig_scaeva := (1.0 + SCAEVA_HIT_EDGE) if attacker.has_scaeva_edge_against(self) else 1.0
+	var dealt_sig := damage * attacker._strength_damage_mult() * attacker._skill_precision_mult() * sig_scaeva * _armour_scale(AttackKind.HIGH, is_thrust) * _toughness_damage_mult()
 	_take_damage(dealt_sig)
+	attacker.stat_special_hits += 1
+	if is_dead():
+		attacker.last_killing_blow_was_special = true
 	_report_weapon_hit(push_direction, _spark_position, dealt_sig)
 	if not is_dead():
 		_hurt_duration = HURT_TIME
@@ -1533,9 +1638,12 @@ func receive_bash(attacker: Fighter, damage: float) -> String:
 	_flash = FLASH_TIME
 	_knockback = push_direction * BASH_KNOCKBACK * _knockback_taken(attacker)
 	got_hit.emit("hit")
-	_take_damage(damage * _armour_scale(AttackKind.HIGH, false))
+	_take_damage(damage * attacker._strength_damage_mult() * _armour_scale(AttackKind.HIGH, false))
+	attacker.stat_special_hits += 1
+	if is_dead():
+		attacker.last_killing_blow_was_special = true
 	if not is_dead():
-		_hurt_duration = HURT_TIME
+		_hurt_duration = HURT_TIME * _composure_stagger_mult()
 		_enter_state(State.HURT)
 	return "hit"
 
@@ -1574,9 +1682,12 @@ func receive_charge(attacker: Fighter, damage: float) -> String:
 	var push := PURSUIT_KNOCKBACK if attacker.gladiator_class == GladiatorClass.SECUTOR else CHARGE_KNOCKBACK
 	_knockback = push_direction * push * _knockback_taken(attacker)
 	got_hit.emit("hit")
-	_take_damage(damage * _armour_scale(AttackKind.HIGH, false))
+	_take_damage(damage * attacker._strength_damage_mult() * _armour_scale(AttackKind.HIGH, false))
+	attacker.stat_special_hits += 1
+	if is_dead():
+		attacker.last_killing_blow_was_special = true
 	if not is_dead():
-		_hurt_duration = HURT_TIME
+		_hurt_duration = HURT_TIME * _composure_stagger_mult()
 		_enter_state(State.HURT)
 	return "hit"
 
@@ -1690,6 +1801,10 @@ func receive_net(attacker: Fighter, damage: float) -> String:
 	_net_cut_timer = 0.0
 	_flash = FLASH_TIME
 	_take_damage(damage)
+	if attacker != null:
+		attacker.stat_special_hits += 1
+		if is_dead():
+			attacker.last_killing_blow_was_special = true
 	if state == State.ATTACK or state == State.SPECIAL:
 		_enter_state(State.IDLE)
 	return "tangled"
@@ -1724,7 +1839,9 @@ func _try_hit_opponent(damage: float) -> void:
 		var penalize: bool = bool(spec.get("close_penalty", true))
 		if penalize and close_gap > 0.0 and distance_to_fighter(opponent) <= close_gap:
 			damage *= close_scale
-		if opponent.receive_hit(self, damage, _current_attack) == "dodged" and not _miss_reported:
+		damage *= _strength_damage_mult()
+		var res := opponent.receive_hit(self, damage, _current_attack)
+		if res == "dodged" and not _miss_reported:
 			_miss_reported = true
 			attack_missed.emit()
 
@@ -1741,17 +1858,30 @@ func receive_hit(attacker: Fighter, damage: float, kind: AttackKind) -> String:
 
 	var right_height := _guard_meets(kind)
 	if state == State.BLOCK and hit_from_front and right_height:
+		# Job 54 (Skill) & Job 65 (Scaeva): Timed parry on a fresh block; scaeva disrupts right-hander timing.
+		var eff_parry_win := parry_window() * (SCAEVA_PARRY_DISRUPT if (attacker != null and attacker.has_scaeva_edge_against(self)) else 1.0)
+		if _block_age <= eff_parry_win and attacker != null:
+			_spark_was_blocked = true
+			_knockback = _knockback_with_extra_px(70.0, 0.0, push_direction, attacker)
+			got_hit.emit("blocked")
+			stat_blocks += 1
+			stat_parries += 1
+			attacker._apply_parry_stagger()
+			return "parried"
 		var eff_block := _effective_block_strength(kind)
 		var taken := damage * (1.0 - eff_block) * taken_scale
 		var pierce: float = attacker.attack_shield_pierce(attacker._current_attack)
 		if kind == AttackKind.HIGH and pierce > 0.0:
 			taken = maxf(taken, damage * pierce * taken_scale)
 		_take_damage(taken)
-		_spend_stamina(action_cost(BLOCK_STAMINA_COST))
+		var guard_pressure := clampf(attacker.strength / REFERENCE_STRENGTH, 0.70, 1.55) if attacker != null else 1.0
+		if attacker != null and attacker.has_scaeva_edge_against(self):
+			guard_pressure *= (1.0 + SCAEVA_GUARD_EDGE)
+		_spend_stamina(action_cost(BLOCK_STAMINA_COST * guard_pressure))
 		_spark_was_blocked = true
 		_knockback = _knockback_with_extra_px(160.0, _spear_pushback_px(attacker, true, false), push_direction, attacker)
 		if is_exhausted() and not is_dead():
-			_hurt_duration = GUARD_BREAK_TIME
+			_hurt_duration = GUARD_BREAK_TIME * _composure_stagger_mult()
 			_enter_state(State.HURT)
 		got_hit.emit("blocked")
 		stat_blocks += 1
@@ -1762,11 +1892,23 @@ func receive_hit(attacker: Fighter, damage: float, kind: AttackKind) -> String:
 	_knockback = _knockback_with_extra_px(280.0, _spear_pushback_px(attacker, false, false), push_direction, attacker)
 	got_hit.emit("hit")
 	var is_thrust := attacker.attack_style(attacker._current_attack) == AttackStyle.THRUST
-	var dealt := damage * _armour_scale(kind, is_thrust)
+	var precision := attacker._skill_precision_mult() if attacker != null else 1.0
+	if attacker != null and attacker.has_scaeva_edge_against(self):
+		precision *= (1.0 + SCAEVA_HIT_EDGE)
+	var dealt := damage * precision * _armour_scale(kind, is_thrust) * _toughness_damage_mult()
 	_take_damage(dealt)
+	if attacker != null:
+		if kind == AttackKind.HIGH:
+			attacker.stat_high_hits += 1
+		else:
+			attacker.stat_low_hits += 1
+		if attacker.skill > attacker._base_class_skill:
+			attacker.stamina = minf(attacker.max_stamina, attacker.stamina + SKILL_CLEAN_REFUND * (attacker.skill - attacker._base_class_skill))
+		if is_dead():
+			attacker.last_killing_blow_was_special = false
 	_report_weapon_hit(push_direction, _spark_position, dealt)
 	if not is_dead():
-		_hurt_duration = HURT_TIME
+		_hurt_duration = HURT_TIME * _composure_stagger_mult()
 		_enter_state(State.HURT)
 	return "hit"
 
@@ -1774,6 +1916,111 @@ func receive_hit(attacker: Fighter, damage: float, kind: AttackKind) -> String:
 # ---------------------------------------------------------------------------
 # Small helpers
 # ---------------------------------------------------------------------------
+
+## Job 54: Shared walk speed driven truthfully by Speed/Explosiveness minus
+## equipped armour/shield/weapon mass (px/s). Returns exact class baseline when
+## speed_stat == 1.0 and standard class equipment mass is worn.
+func effective_walk_speed() -> float:
+	var equip_delta := (gear_mass_kg + weapon_mass_kg) - _base_class_equip_kg
+	var mass_delta := (body_mass_kg - 80.0) * 0.45  ## ASSUMED modest body mass effect on footwork
+	var raw := _base_class_speed * clampf(speed_stat, 0.65, 1.55) - equip_delta * WALK_GEAR_PENALTY_PER_KG - mass_delta
+	return clampf(raw, 115.0, 390.0)
+
+
+func parry_window() -> float:
+	return PARRY_WINDOW_BASE * clampf(skill, 0.70, 1.55)
+
+
+func _strength_damage_mult() -> float:
+	return clampf(sqrt(strength / maxf(_base_class_strength, 0.5)), 0.75, 1.35)
+
+
+func _skill_precision_mult() -> float:
+	return clampf(1.0 + (skill - _base_class_skill) * SKILL_PRECISION_MULT, 0.85, 1.30)
+
+
+func has_scaeva_edge_against(other: Fighter) -> bool:
+	return is_left_handed and other != null and not other.is_left_handed
+
+
+func _toughness_damage_mult() -> float:
+	return clampf(1.0 - (toughness - 1.0) * TOUGHNESS_MITIGATION, 0.78, 1.22)
+
+
+func _composure_stagger_mult() -> float:
+	var tgh_mult := clampf(1.0 - (toughness - 1.0) * TOUGHNESS_STAGGER_RESIST, 0.80, 1.18)
+	if health > max_health * LOW_HP_COMPOSURE_RATIO:
+		return tgh_mult
+	return clampf(tgh_mult * (1.0 - (bravery - 1.0) * 0.35), 0.65, 1.30)
+
+
+func _apply_parry_stagger() -> void:
+	if state != State.DEAD:
+		_hurt_duration = PARRY_STAGGER_TIME
+		_enter_state(State.HURT)
+
+
+## Job 62: Per-bout attack variety and special-attack finisher summary.
+func attack_variety_summary() -> Dictionary:
+	var used: Array[String] = []
+	if stat_high_hits > 0:
+		used.append("high")
+	if stat_low_hits > 0:
+		used.append("low")
+	if stat_parries > 0:
+		used.append("parry")
+	if stat_lunges > 0:
+		used.append("lunge")
+	if stat_special_hits > 0:
+		used.append("special")
+	return {
+		"distinct_types": used.size(),
+		"used_types": used,
+		"high_hits": stat_high_hits,
+		"low_hits": stat_low_hits,
+		"parries": stat_parries,
+		"lunges": stat_lunges,
+		"special_hits": stat_special_hits,
+		"special_finisher": last_killing_blow_was_special,
+	}
+
+
+## Job 59: Visible pixel-art character physique scale (anchored at feet).
+## Reflects height_cm (vertical), weight_kg & strength (shoulder/torso breadth),
+## and endurance (lean conditioning). Returns Vector2.ONE when inactive/baseline.
+func physique_scale() -> Vector2:
+	if not _physique_active:
+		return Vector2.ONE
+	var h_s := clampf(height_cm / HEIGHT_MEAN_CM, 0.90, 1.13)
+	var str_rel := strength - _base_class_strength
+	var end_rel := endurance - _base_class_endurance
+	var w_s := clampf(1.0 + (body_mass_kg - WEIGHT_MEAN_KG) * 0.0055 + str_rel * 0.24 - end_rel * 0.08, 0.87, 1.18)
+	return Vector2(w_s, h_s)
+
+
+func _physique_fatigue_level() -> float:
+	var stam_ratio := clampf(stamina / maxf(max_stamina, 1.0), 0.0, 1.0)
+	var low_stam := clampf((0.48 - stam_ratio) / 0.48, 0.0, 1.0)
+	var end_cue := clampf((0.94 - endurance) * 2.5, 0.0, 0.5)
+	return clampf(maxf(low_stam, _bout_fatigue * 2.2) + end_cue * 0.4, 0.0, 1.0)
+
+
+func _draw_physique_cues(ps: Vector2) -> void:
+	if state == State.DEAD:
+		return
+	var fat := _physique_fatigue_level()
+	if fat < 0.22:
+		return
+	# Crisp pixel-art sweat droplets near brow/shoulders (nearest-neighbour rects).
+	var head_y := -165.0 * ps.y
+	var drops := 3 if fat >= 0.65 else 2
+	for i in drops:
+		var phase := fmod(_breathe_time * (2.2 + float(i) * 0.55) + float(i) * 0.37, 1.0)
+		var dx := (10.0 + float(i) * 9.0) * ps.x * (1.0 if i % 2 == 0 else -1.0)
+		var dy := head_y + phase * 34.0 * ps.y
+		var alpha := clampf((1.0 - phase) * fat * 0.9, 0.0, 0.85)
+		draw_rect(Rect2(roundf(dx), roundf(dy), 4.0, 4.0), Color(0.76, 0.90, 1.0, alpha))
+
 
 ## Total mass moved when stepping or pushed: body + gear + primary weapon.
 func total_mass_kg() -> float:
@@ -1882,6 +2129,8 @@ func _take_damage(amount: float) -> void:
 func _spend_stamina(amount: float) -> void:
 	stamina = maxf(stamina - amount, 0.0)
 	_regen_delay = STAMINA_REGEN_DELAY
+	if amount > 0.0:
+		_bout_fatigue = minf(BOUT_FATIGUE_MAX, _bout_fatigue + amount * BOUT_FATIGUE_PER_STAMINA / maxf(endurance, 0.5))
 
 
 func _update_stamina(delta: float) -> void:
@@ -1890,7 +2139,8 @@ func _update_stamina(delta: float) -> void:
 	if _regen_delay > 0.0:
 		_regen_delay -= delta
 		return
-	var rate := STAMINA_REGEN * stamina_regen_scale
+	var fatigue_mult := maxf(0.65, 1.0 - _bout_fatigue)
+	var rate := STAMINA_REGEN * stamina_regen_scale * fatigue_mult
 	if state == State.BLOCK:
 		rate *= 0.3
 	stamina = minf(stamina + rate * delta, max_stamina)
@@ -2037,18 +2287,24 @@ func _thrust_lunge_px() -> float:
 
 func _draw_pixel_murmillo() -> void:
 	var pose_idx := _murmillo_pose_index()
+	var ps := physique_scale()
+	var fat := _physique_fatigue_level()
+	var breathe_y := 0.0 if state == State.DEAD else roundf(sin(_breathe_time * (6.5 if fat > 0.35 else 2.6)) * (2.5 * fat))
+	var sx := MURMILLO_SCALE * ps.x
+	var sy := MURMILLO_SCALE * ps.y
 	var src := Rect2(pose_idx * MURMILLO_FRAME_W, 0, MURMILLO_FRAME_W, MURMILLO_FRAME_H)
 	var dest := Rect2(
-		-MURMILLO_ANCHOR.x * MURMILLO_SCALE,
-		-MURMILLO_ANCHOR.y * MURMILLO_SCALE,
-		MURMILLO_FRAME_W * MURMILLO_SCALE,
-		MURMILLO_FRAME_H * MURMILLO_SCALE
+		-MURMILLO_ANCHOR.x * sx,
+		-MURMILLO_ANCHOR.y * sy + breathe_y,
+		MURMILLO_FRAME_W * sx,
+		MURMILLO_FRAME_H * sy - breathe_y
 	)
 	var mod := Color(1.0, 1.0, 1.0, 0.72) if state == State.DODGE else Color.WHITE
 	draw_texture_rect_region(_layered_texture_for(GladiatorClass.MURMILLO, body_color), dest, src, mod)
 	if _flash > 0.0:
 		var flash_alpha := clampf(_flash / FLASH_TIME, 0.0, 1.0)
 		draw_texture_rect_region(_layered_flash_texture(GladiatorClass.MURMILLO), dest, src, Color(1.0, 1.0, 1.0, flash_alpha))
+	_draw_physique_cues(ps)
 
 
 ## Pixel-art sheets for the other five types (tools/make_type_sheets.py).
@@ -2134,18 +2390,24 @@ func _draw_pixel_type() -> void:
 	var pose_idx := _murmillo_pose_index()
 	if state == State.SPECIAL:
 		pose_idx = TYPE_SIGNATURE_FRAME
+	var ps := physique_scale()
+	var fat := _physique_fatigue_level()
+	var breathe_y := 0.0 if state == State.DEAD else roundf(sin(_breathe_time * (6.5 if fat > 0.35 else 2.6)) * (2.5 * fat))
+	var sx := MURMILLO_SCALE * ps.x
+	var sy := MURMILLO_SCALE * ps.y
 	var src := Rect2(pose_idx * TYPE_FRAME_W, 0, TYPE_FRAME_W, TYPE_FRAME_H)
 	var dest := Rect2(
-		-TYPE_ANCHOR.x * MURMILLO_SCALE + _thrust_lunge_px(),
-		-TYPE_ANCHOR.y * MURMILLO_SCALE,
-		TYPE_FRAME_W * MURMILLO_SCALE,
-		TYPE_FRAME_H * MURMILLO_SCALE
+		-TYPE_ANCHOR.x * sx + _thrust_lunge_px(),
+		-TYPE_ANCHOR.y * sy + breathe_y,
+		TYPE_FRAME_W * sx,
+		TYPE_FRAME_H * sy - breathe_y
 	)
 	var mod := Color(1.0, 1.0, 1.0, 0.72) if state == State.DODGE else Color.WHITE
 	draw_texture_rect_region(_layered_texture_for(gladiator_class, body_color), dest, src, mod)
 	if _flash > 0.0:
 		var flash_alpha := clampf(_flash / FLASH_TIME, 0.0, 1.0)
 		draw_texture_rect_region(_layered_flash_texture(gladiator_class), dest, src, Color(1.0, 1.0, 1.0, flash_alpha))
+	_draw_physique_cues(ps)
 
 
 # ---------------------------------------------------------------------------

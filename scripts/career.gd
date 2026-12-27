@@ -1,6 +1,7 @@
 class_name CareerState
 extends RefCounted
 const RN = preload("res://scripts/roman_names.gd")
+const SF = preload("res://scripts/style_fit.gd")
 ## Phase 1 & 2 (Jobs 9, 10, 18): Capua Career Progression & Legacy Unlocks
 ## (Slave -> Free Gladiator -> Lanista) with realistic Roman pairings,
 ## Layer 1 training, Layer 2 gear durability & upgrades, contracts,
@@ -98,6 +99,19 @@ const PALUS_STAT_STEP := 0.02         ## ASSUMED: +2% endurance & +2% skill per 
 const LEVEL_STRENGTH_STEP := 0.015    ## ASSUMED: +1.5% strength/acceleration per level above 1.
 const LEVEL_ENDURANCE_STEP := 0.02    ## ASSUMED: +2.0% endurance/stamina per level above 1.
 const LEVEL_SKILL_STEP := 0.015       ## ASSUMED: +1.5% skill/technique per level above 1.
+const LEVEL_SPEED_STEP := 0.015       ## ASSUMED: +1.5% speed/explosiveness per level above 1.
+const START_SPEED_DELTA := -0.05      ## ASSUMED: novice slave starting speed delta.
+const LEVEL_TOUGHNESS_STEP := 0.015   ## ASSUMED: +1.5% toughness/durability per level above 1.
+const START_TOUGHNESS_DELTA := -0.04  ## ASSUMED: novice slave starting toughness delta.
+const SCAEVA_CROWD_FAME_BONUS := 2    ## ASSUMED: small extra crowd-interest fame for a rare left-handed scaeva (Meijer Ch. 2).
+
+# Job 62: Crowd popularity bonuses for attack variety & special-attack finisher (all ASSUMED).
+const VARIETY_FAME_2 := 2             ## ASSUMED extra fame for 2 distinct attack types.
+const VARIETY_FAME_3 := 4             ## ASSUMED extra fame for 3 distinct attack types.
+const VARIETY_FAME_4 := 6             ## ASSUMED extra fame for 4+ distinct attack types.
+const SPECIAL_FINISHER_FAME := 5      ## ASSUMED extra fame for winning with class special attack.
+const VARIETY_PURSE_BONUS_PCT := [0.0, 0.0, 0.04, 0.08, 0.12]  ## ASSUMED crowd bonus purse share by distinct types.
+const SPECIAL_FINISHER_PURSE_PCT := 0.10  ## ASSUMED extra crowd bonus purse share for special finisher.
 
 # Layer 2 gear durability & upgrades (Job 18 + Phase 2 Masterwork; all ASSUMED).
 enum GearTier { WORN, STANDARD, FINE_FORGED, MASTERWORK }
@@ -196,8 +210,19 @@ var gear_equipped: Dictionary = {}
 var gear_owned: Array = []
 var _gear_sync_lock := false
 var strength_bonus := START_STRENGTH_DELTA
+var speed_bonus := START_SPEED_DELTA
 var endurance_bonus := START_ENDURANCE_DELTA
 var skill_bonus := START_SKILL_DELTA
+var toughness_bonus := START_TOUGHNESS_DELTA
+var bravery_bonus := 0.0
+var height_cm := int(SF.HEIGHT_MEAN_CM)
+var weight_kg := SF.WEIGHT_MEAN_KG
+var is_left_handed := false
+var opponent_height_cm := int(SF.HEIGHT_MEAN_CM)
+var opponent_weight_kg := SF.WEIGHT_MEAN_KG
+var opponent_is_left_handed := false
+var lanista_assignment_reason_en := ""
+var lanista_assignment_reason_la := ""
 var actions_left := ACTIONS_PER_WEEK
 
 var opponent_kind: int = Fighter.GladiatorClass.THRAEX
@@ -397,7 +422,9 @@ func level_stat_bonuses() -> Dictionary:
 	var lv_above := maxi(0, level - 1)
 	return {
 		"strength": float(lv_above) * LEVEL_STRENGTH_STEP,
+		"speed": float(lv_above) * LEVEL_SPEED_STEP,
 		"endurance": float(lv_above) * LEVEL_ENDURANCE_STEP,
+		"toughness": float(lv_above) * LEVEL_TOUGHNESS_STEP,
 		"skill": float(lv_above) * LEVEL_SKILL_STEP,
 	}
 
@@ -419,8 +446,11 @@ func effective_stat_deltas() -> Dictionary:
 	var am := active_aging_modifiers()
 	return {
 		"strength": strength_bonus + float(lb["strength"]),
+		"speed": speed_bonus + float(lb["speed"]) + float(am.get("speed_delta", 0.0)),
 		"endurance": endurance_bonus + float(lb["endurance"]) + float(am["endurance_delta"]),
+		"toughness": toughness_bonus + float(lb["toughness"]),
 		"skill": skill_bonus + float(lb["skill"]) + float(am["skill_delta"]),
+		"bravery": bravery_bonus,
 	}
 
 
@@ -429,9 +459,43 @@ func effective_stats_100() -> Dictionary:
 	var eff := effective_stat_deltas()
 	return {
 		"strength": maxi(35, int(round(100.0 + float(eff["strength"]) * 100.0))),
+		"speed": maxi(35, int(round(100.0 + float(eff["speed"]) * 100.0))),
 		"endurance": maxi(35, int(round(100.0 + float(eff["endurance"]) * 100.0))),
+		"toughness": maxi(35, int(round(100.0 + float(eff["toughness"]) * 100.0))),
 		"skill": maxi(35, int(round(100.0 + float(eff["skill"]) * 100.0))),
+		"bravery": maxi(35, int(round(100.0 + float(eff["bravery"]) * 100.0))),
+		"height_cm": active_fighter_height_cm(),
+		"weight_kg": active_fighter_weight_kg(),
+		"is_left_handed": active_fighter_is_left_handed(),
 	}
+
+
+func active_fighter_height_cm() -> int:
+	if manages_roster():
+		var f := selected_fighter()
+		if not f.is_empty():
+			return int(f.get("height_cm", height_cm))
+	return height_cm
+
+
+func active_fighter_weight_kg() -> float:
+	if manages_roster():
+		var f := selected_fighter()
+		if not f.is_empty():
+			return float(f.get("weight_kg", weight_kg))
+	return weight_kg
+
+
+func active_fighter_is_left_handed() -> bool:
+	if manages_roster():
+		var f := selected_fighter()
+		if not f.is_empty():
+			return bool(f.get("is_left_handed", false))
+	return is_left_handed
+
+
+func active_fighter_style_fit() -> Dictionary:
+	return SF.best_class_for_stats(effective_stats_100())
 
 
 func add_xp(amount: int) -> Dictionary:
@@ -579,6 +643,11 @@ func start_role(new_role: int, kind: int, rng_seed: int = 0, era_id: String = ""
 	opponent_school = ""
 	opponent_lanista = ""
 
+	height_cm = SF.roll_height_cm(_rng)
+	weight_kg = SF.roll_weight_kg(_rng, height_cm)
+	is_left_handed = SF.roll_is_left_handed(_rng)
+	lanista_assignment_reason_en = ""
+	lanista_assignment_reason_la = ""
 	match role:
 		Role.SLAVE:
 			fame = 0
@@ -586,11 +655,19 @@ func start_role(new_role: int, kind: int, rng_seed: int = 0, era_id: String = ""
 			health = START_HEALTH
 			gear_tier = GearTier.WORN
 			gear_condition = 100.0
-			strength_bonus = START_STRENGTH_DELTA
-			endurance_bonus = START_ENDURANCE_DELTA
-			skill_bonus = START_SKILL_DELTA
+			# Job 54, 58 & 59: roll novice slave bell-curve stats & physique; lanista assigns best-fitting armatura.
+			strength_bonus = snappedf(clampf(RomanUniverse.roll_normal(_rng, START_STRENGTH_DELTA, 0.085), -0.20, 0.16), 0.005)
+			speed_bonus = snappedf(clampf(RomanUniverse.roll_normal(_rng, START_SPEED_DELTA, 0.085), -0.20, 0.16), 0.005)
+			endurance_bonus = snappedf(clampf(RomanUniverse.roll_normal(_rng, START_ENDURANCE_DELTA, 0.085), -0.20, 0.16), 0.005)
+			toughness_bonus = snappedf(clampf(RomanUniverse.roll_normal(_rng, START_TOUGHNESS_DELTA, 0.085), -0.20, 0.16), 0.005)
+			skill_bonus = snappedf(clampf(RomanUniverse.roll_normal(_rng, START_SKILL_DELTA, 0.085), -0.20, 0.16), 0.005)
+			bravery_bonus = snappedf(clampf(RomanUniverse.roll_normal(_rng, -0.02, 0.09), -0.20, 0.18), 0.005)
+			var assigned := SF.best_class_for_stats(effective_stats_100())
+			player_kind = int(assigned["kind"])
+			lanista_assignment_reason_en = str(assigned["reason_en"])
+			lanista_assignment_reason_la = str(assigned["reason_la"])
 			schedule_next_bout()
-			last_log = "Bought into the Capua ludus as a %s. Prepare for Bout 1." % Fighter.class_name_of(player_kind)
+			last_log = lanista_assignment_reason_en
 		Role.FREE_GLADIATOR:
 			fame = FREE_START_FAME
 			denarii = FREE_START_DENARII
@@ -598,8 +675,11 @@ func start_role(new_role: int, kind: int, rng_seed: int = 0, era_id: String = ""
 			gear_tier = GearTier.STANDARD
 			gear_condition = 100.0
 			strength_bonus = 0.0
+			speed_bonus = 0.0
 			endurance_bonus = 0.0
+			toughness_bonus = 0.0
 			skill_bonus = 0.0
+			bravery_bonus = 0.0
 			level = 2
 			xp = 0
 			generate_auctoramentum_offers()
@@ -1081,8 +1161,14 @@ func player_modifiers() -> Dictionary:
 	var eff := effective_stat_deltas()
 	return {
 		"strength_delta": float(eff["strength"]),
+		"speed_delta": float(eff["speed"]),
 		"endurance_delta": float(eff["endurance"]),
+		"toughness_delta": float(eff["toughness"]),
 		"skill_delta": float(eff["skill"]),
+		"bravery_delta": float(eff["bravery"]),
+		"height_cm": active_fighter_height_cm(),
+		"weight_kg": active_fighter_weight_kg(),
+		"is_left_handed": active_fighter_is_left_handed(),
 		"gear_tier": gear_tier,
 		"gear_condition": gear_condition,
 		"gear_slots": gear_equipped.duplicate(true),
@@ -1093,10 +1179,22 @@ func player_modifiers() -> Dictionary:
 func opponent_modifiers() -> Dictionary:
 	var spec := current_bout_spec()
 	var d := float(spec["stat_delta"])
+	var opp_phys := SF.backfill_physique("%s:%d:%d" % [opponent_name, week, opponent_kind], opponent_kind)
+	opponent_height_cm = int(opp_phys["height_cm"])
+	opponent_weight_kg = float(opp_phys["weight_kg"])
+	var opp_rng := RandomNumberGenerator.new()
+	opp_rng.seed = int(abs(("%s:%d" % [opponent_name, week]).hash())) + 6500
+	opponent_is_left_handed = SF.roll_is_left_handed(opp_rng)
 	return {
 		"strength_delta": d,
+		"speed_delta": d,
 		"endurance_delta": d,
+		"toughness_delta": d,
 		"skill_delta": d,
+		"bravery_delta": d * 0.5,
+		"height_cm": opponent_height_cm,
+		"weight_kg": opponent_weight_kg,
+		"is_left_handed": opponent_is_left_handed,
 		"gear_tier": int(spec["gear_tier"]),
 		"gear_condition": 100.0,
 		"gear_slots": GearItems.default_equipped(opponent_kind, int(spec["gear_tier"])),
@@ -1125,6 +1223,8 @@ func _make_roster_fighter(
 ) -> Dictionary:
 	if RN.is_generic_fighter(f_name):
 		f_name = RN.gladiator("%d:new:%d:%d" % [name_seed, week, roster.size()], _career_fighter_names(true))
+	var rf_h := SF.roll_height_cm(_rng)
+	var rf_w := SF.roll_weight_kg(_rng, rf_h)
 	return {
 		"name": f_name,
 		"kind": kind,
@@ -1134,8 +1234,14 @@ func _make_roster_fighter(
 		"gear_equipped": GearItems.default_equipped(kind, tier),
 		"gear_owned": GearItems.default_owned(kind, tier),
 		"strength_bonus": str_b,
+		"speed_bonus": snappedf(clampf(RomanUniverse.roll_normal(_rng, str_b, 0.05), -0.18, 0.18), 0.005),
 		"endurance_bonus": end_b,
+		"toughness_bonus": snappedf(clampf(RomanUniverse.roll_normal(_rng, end_b, 0.05), -0.18, 0.18), 0.005),
 		"skill_bonus": skl_b,
+		"bravery_bonus": snappedf(clampf(RomanUniverse.roll_normal(_rng, 0.0, 0.06), -0.18, 0.18), 0.005),
+		"height_cm": rf_h,
+		"weight_kg": rf_w,
+		"is_left_handed": SF.roll_is_left_handed(_rng),
 		"wins": 0,
 		"losses": 0,
 		"missio_count": 0,
@@ -1201,8 +1307,14 @@ func _sync_from_selected_fighter() -> void:
 	gear_condition = float(f["gear_condition"])
 	_load_fighter_gear(f)
 	strength_bonus = float(f["strength_bonus"])
+	speed_bonus = float(f.get("speed_bonus", 0.0))
 	endurance_bonus = float(f["endurance_bonus"])
+	toughness_bonus = float(f.get("toughness_bonus", 0.0))
 	skill_bonus = float(f["skill_bonus"])
+	bravery_bonus = float(f.get("bravery_bonus", 0.0))
+	height_cm = int(f.get("height_cm", int(SF.HEIGHT_MEAN_CM)))
+	weight_kg = float(f.get("weight_kg", SF.WEIGHT_MEAN_KG))
+	is_left_handed = bool(f.get("is_left_handed", false))
 	level = maxi(1, int(f.get("level", 1)))
 	xp = maxi(0, int(f.get("xp", 0)))
 
@@ -1218,8 +1330,14 @@ func _sync_to_selected_fighter() -> void:
 	f["gear_equipped"] = gear_equipped.duplicate(true)
 	f["gear_owned"] = gear_owned.duplicate()
 	f["strength_bonus"] = strength_bonus
+	f["speed_bonus"] = speed_bonus
 	f["endurance_bonus"] = endurance_bonus
+	f["toughness_bonus"] = toughness_bonus
 	f["skill_bonus"] = skill_bonus
+	f["bravery_bonus"] = bravery_bonus
+	f["height_cm"] = height_cm
+	f["weight_kg"] = weight_kg
+	f["is_left_handed"] = is_left_handed
 	f["level"] = level
 	f["xp"] = xp
 	roster[selected_fighter_index] = f
@@ -1300,8 +1418,12 @@ func can_train(stat: String) -> bool:
 	match stat:
 		"strength":
 			return strength_bonus < cap - 0.0001
+		"speed":
+			return speed_bonus < cap - 0.0001
 		"endurance":
 			return endurance_bonus < cap - 0.0001
+		"toughness":
+			return toughness_bonus < cap - 0.0001
 		"skill":
 			return skill_bonus < cap - 0.0001
 		_:
@@ -1318,9 +1440,15 @@ func train(stat: String) -> Dictionary:
 		"strength":
 			strength_bonus = minf(cap, strength_bonus + step)
 			last_log = "Trained with double-weight wooden weapons, heavy cratis shield & halteres weights. Strength is now %d." % int(effective_stats_100()["strength"])
+		"speed":
+			speed_bonus = minf(cap, speed_bonus + step)
+			last_log = "Ran courtyard sand sprints, footwork ladders & explosive lunge drills. Speed is now %d." % int(effective_stats_100()["speed"])
 		"endurance":
 			endurance_bonus = minf(cap, endurance_bonus + step)
 			last_log = "Completed courtyard running laps, calisthenics & hordearii conditioning. Endurance is now %d." % int(effective_stats_100()["endurance"])
+		"toughness":
+			toughness_bonus = minf(cap, toughness_bonus + step)
+			last_log = "Hardened frame on hordearii barley diet & heavy-contact drills. Toughness is now %d." % int(effective_stats_100()["toughness"])
 		"skill":
 			skill_bonus = minf(cap, skill_bonus + step)
 			last_log = "Sparred with wooden rudis & palus post drills. Skill is now %d." % int(effective_stats_100()["skill"])
@@ -1538,12 +1666,71 @@ var last_verdict := ""
 ## Chance of receiving missio (being spared after defeat).
 ## Sprint 1: driven by bravery and fame / popularity only, never by free vs.
 ## slave status (freed gladiators get no special protection). ASSUMED curve.
+## Job 62: Crowd popularity bonuses for attack variety & special-attack finisher.
+static func compute_popularity_bonuses(bout_stats: Dictionary, player_won: bool, base_purse: int = 0) -> Dictionary:
+	var variety_types := int(bout_stats.get("distinct_types", 0))
+	var special_fin := bool(bout_stats.get("special_finisher", false))
+	var v_fame := 0
+	var v_missio := 0.0
+	var v_purse_pct := 0.0
+	var lines_en: Array[String] = []
+	var lines_la: Array[String] = []
+	if variety_types >= 4:
+		v_fame = VARIETY_FAME_4
+		v_missio = 0.06
+		v_purse_pct = VARIETY_PURSE_BONUS_PCT[4]
+		lines_en.append("Crowd Favour — Masterful attack variety (%d styles): +%d Fame" % [variety_types, v_fame])
+		lines_la.append("Favor Populi — Varietas magistrorum (%d modi): +%d Fama" % [variety_types, v_fame])
+	elif variety_types == 3:
+		v_fame = VARIETY_FAME_3
+		v_missio = 0.04
+		v_purse_pct = VARIETY_PURSE_BONUS_PCT[3]
+		lines_en.append("Crowd Favour — Varied fighting technique (%d styles): +%d Fame" % [variety_types, v_fame])
+		lines_la.append("Favor Populi — Ars varia (%d modi): +%d Fama" % [variety_types, v_fame])
+	elif variety_types == 2:
+		v_fame = VARIETY_FAME_2
+		v_missio = 0.02
+		v_purse_pct = VARIETY_PURSE_BONUS_PCT[2]
+		lines_en.append("Crowd Favour — Mixed attacks (%d styles): +%d Fame" % [variety_types, v_fame])
+		lines_la.append("Favor Populi — Ictus varii (%d modi): +%d Fama" % [variety_types, v_fame])
+	var f_fame := 0
+	var f_purse_pct := 0.0
+	if player_won and special_fin:
+		f_fame = SPECIAL_FINISHER_FAME
+		f_purse_pct = SPECIAL_FINISHER_PURSE_PCT
+		lines_en.append("Crowd Favour — Signature special finisher: +%d Fame" % f_fame)
+		lines_la.append("Favor Populi — Ictus proprius finalis: +%d Fama" % f_fame)
+	var scaeva_fame := 0
+	if bool(bout_stats.get("is_left_handed", false)):
+		scaeva_fame = SCAEVA_CROWD_FAME_BONUS
+		lines_en.append("Crowd Favour — Rare Left-Handed (Scaeva): +%d Fame" % scaeva_fame)
+		lines_la.append("Favor Populi — Scaeva rarus: +%d Fama" % scaeva_fame)
+	var crowd_purse := int(round(float(base_purse) * (v_purse_pct + f_purse_pct))) if player_won else 0
+	return {
+		"distinct_types": variety_types,
+		"special_finisher": special_fin,
+		"variety_fame": v_fame,
+		"finisher_fame": f_fame,
+		"scaeva_fame": scaeva_fame,
+		"total_bonus_fame": v_fame + f_fame + scaeva_fame,
+		"variety_missio_bonus": v_missio,
+		"crowd_purse_bonus": crowd_purse,
+		"lines_en": lines_en,
+		"lines_la": lines_la,
+	}
+
+
 func missio_survival_chance(bravery: float = -1.0) -> float:
 	var base := 0.30 + float(fame) * 0.004
 	if bravery >= 0.0:
 		base += 0.45 * clampf(bravery, 0.0, 1.0)
 	else:
 		base += 0.20  # ASSUMED: average bravery when the bout was not measured.
+	# Job 54 (Bravery stat) & Job 62 (Attack variety crowd favour): ASSUMED modest bonus.
+	base += clampf(bravery_bonus * 0.25, -0.06, 0.08)
+	if not last_bout_stats.is_empty():
+		var pop_b := compute_popularity_bonuses(last_bout_stats, false, 0)
+		base += float(pop_b["variety_missio_bonus"])
 	# Sprint 3: crowd faction sentiment (ASSUMED scale, see FactionsRituals).
 	base += faction_missio_sentiment()
 	return clampf(base, 0.15, 0.90)
@@ -1649,7 +1836,9 @@ func record_bout_result(player_won: bool, remaining_health: float) -> Dictionary
 	var brav := last_loser_bravery() if not player_won else -1.0
 	var fought_as := active_fighter_display_name()
 	var fought_school := opponent_school
+	var pop_summary := compute_popularity_bonuses(last_bout_stats, player_won, int(current_bout_spec()["purse"]))
 	var res := _record_bout_result_core(player_won, remaining_health)
+	res["popularity_breakdown"] = pop_summary
 	if not res.has("fighter_name"):
 		res["fighter_name"] = fought_as
 	res["opponent_school"] = fought_school
@@ -1686,10 +1875,12 @@ func _record_bout_result_core(player_won: bool, remaining_health: float) -> Dict
 	if player_won:
 		wins += 1
 		var payout := compute_bout_payout(int(spec["purse"]))
-		var purse := int(payout["total_payout"])
-		var bonus_purse := int(payout["bonus_purse"])
+		var pop_bonuses := compute_popularity_bonuses(last_bout_stats, true, int(payout["base_purse"]))
+		var crowd_purse := int(pop_bonuses["crowd_purse_bonus"])
+		var purse := int(payout["total_payout"]) + crowd_purse
+		var bonus_purse := int(payout["bonus_purse"]) + crowd_purse
 		var bonus_pct := int(payout["bonus_share_pct"])
-		var fame_gain := int(spec["fame"])
+		var fame_gain := int(spec["fame"]) + int(pop_bonuses["total_bonus_fame"])
 		var clean := remaining_health >= CLEAN_WIN_HP
 		if clean:
 			fame_gain += CLEAN_WIN_FAME_BONUS
@@ -1875,7 +2066,9 @@ func _record_bout_result_core(player_won: bool, remaining_health: float) -> Dict
 		if manages_roster() and selected_fighter_index >= 0 and selected_fighter_index < roster.size():
 			roster[selected_fighter_index]["missio_count"] = int(roster[selected_fighter_index].get("missio_count", 0)) + 1
 		health = MISSIO_RECOVERY_HP
-		fame += MISSIO_CONSOLATION_FAME
+		var missio_pop := compute_popularity_bonuses(last_bout_stats, false, 0)
+		var missio_fame := MISSIO_CONSOLATION_FAME + int(missio_pop["variety_fame"])
+		fame += missio_fame
 		add_xp(XP_SURVIVE)
 		_sync_to_selected_fighter()
 		advance_quarter()
@@ -1887,7 +2080,7 @@ func _record_bout_result_core(player_won: bool, remaining_health: float) -> Dict
 			"outcome": "missio",
 			"opponent_name": opp_name,
 			"missio_chance": chance,
-			"fame_gain": MISSIO_CONSOLATION_FAME,
+			"fame_gain": missio_fame,
 			"gear_wear": int(round(wear)),
 			"remaining_hp": int(round(health)),
 			"fighter_name": active_fighter_display_name(),
@@ -2083,8 +2276,16 @@ func save_to_disk(path: String = SAVE_PATH) -> bool:
 	cfg.set_value("career", "gear_equipped", gear_equipped)
 	cfg.set_value("career", "gear_owned", gear_owned)
 	cfg.set_value("career", "strength_bonus", strength_bonus)
+	cfg.set_value("career", "speed_bonus", speed_bonus)
 	cfg.set_value("career", "endurance_bonus", endurance_bonus)
+	cfg.set_value("career", "toughness_bonus", toughness_bonus)
 	cfg.set_value("career", "skill_bonus", skill_bonus)
+	cfg.set_value("career", "bravery_bonus", bravery_bonus)
+	cfg.set_value("career", "height_cm", height_cm)
+	cfg.set_value("career", "weight_kg", weight_kg)
+	cfg.set_value("career", "is_left_handed", is_left_handed)
+	cfg.set_value("career", "lanista_assignment_reason_en", lanista_assignment_reason_en)
+	cfg.set_value("career", "lanista_assignment_reason_la", lanista_assignment_reason_la)
 	cfg.set_value("career", "actions_left", actions_left)
 	cfg.set_value("career", "opponent_kind", opponent_kind)
 	cfg.set_value("career", "opponent_rank", opponent_rank)
@@ -2174,8 +2375,23 @@ func load_from_disk(path: String = SAVE_PATH) -> bool:
 	gear_condition = clampf(float(cfg.get_value("career", "gear_condition", 100.0)), 0.0, 100.0)
 	var cap := train_cap_for_role()
 	strength_bonus = clampf(float(cfg.get_value("career", "strength_bonus", START_STRENGTH_DELTA)), -0.20, cap)
+	speed_bonus = clampf(float(cfg.get_value("career", "speed_bonus", START_SPEED_DELTA if role == Role.SLAVE else 0.0)), -0.20, cap)
 	endurance_bonus = clampf(float(cfg.get_value("career", "endurance_bonus", START_ENDURANCE_DELTA)), -0.20, cap)
+	toughness_bonus = clampf(float(cfg.get_value("career", "toughness_bonus", START_TOUGHNESS_DELTA if role == Role.SLAVE else 0.0)), -0.20, cap)
 	skill_bonus = clampf(float(cfg.get_value("career", "skill_bonus", START_SKILL_DELTA)), -0.20, cap)
+	bravery_bonus = clampf(float(cfg.get_value("career", "bravery_bonus", 0.0)), -0.20, 0.35)
+	is_left_handed = bool(cfg.get_value("career", "is_left_handed", false))
+	var saved_h := int(cfg.get_value("career", "height_cm", 0))
+	var saved_w := float(cfg.get_value("career", "weight_kg", 0.0))
+	if saved_h <= 0 or saved_w <= 0.0:
+		var bf_phys := SF.backfill_physique(str(cfg.get_value("career", "player_name", "player")) + ":" + str(role), player_kind)
+		height_cm = int(bf_phys["height_cm"]) if saved_h <= 0 else clampi(saved_h, SF.HEIGHT_MIN_CM, SF.HEIGHT_MAX_CM)
+		weight_kg = float(bf_phys["weight_kg"]) if saved_w <= 0.0 else clampf(saved_w, SF.WEIGHT_MIN_KG, SF.WEIGHT_MAX_KG)
+	else:
+		height_cm = clampi(saved_h, SF.HEIGHT_MIN_CM, SF.HEIGHT_MAX_CM)
+		weight_kg = clampf(saved_w, SF.WEIGHT_MIN_KG, SF.WEIGHT_MAX_KG)
+	lanista_assignment_reason_en = str(cfg.get_value("career", "lanista_assignment_reason_en", ""))
+	lanista_assignment_reason_la = str(cfg.get_value("career", "lanista_assignment_reason_la", ""))
 	actions_left = clampi(int(cfg.get_value("career", "actions_left", ACTIONS_PER_WEEK)), 0, ACTIONS_PER_WEEK)
 	opponent_kind = int(cfg.get_value("career", "opponent_kind", Fighter.allowed_opponents(player_kind)[0]))
 	if not Fighter.is_realistic_pairing(player_kind, opponent_kind):
@@ -2202,7 +2418,22 @@ func load_from_disk(path: String = SAVE_PATH) -> bool:
 	if raw_roster is Array:
 		for item in raw_roster:
 			if item is Dictionary:
-				roster.append(item)
+				var rf: Dictionary = item
+				if not rf.has("speed_bonus"):
+					rf["speed_bonus"] = 0.0
+				if not rf.has("toughness_bonus"):
+					rf["toughness_bonus"] = 0.0
+				if not rf.has("bravery_bonus"):
+					rf["bravery_bonus"] = 0.0
+				if not rf.has("is_left_handed"):
+					rf["is_left_handed"] = false
+				if not rf.has("height_cm") or not rf.has("weight_kg"):
+					var rphys := SF.backfill_physique(str(rf.get("name", "roster")), int(rf.get("kind", -1)))
+					if not rf.has("height_cm"):
+						rf["height_cm"] = int(rphys["height_cm"])
+					if not rf.has("weight_kg"):
+						rf["weight_kg"] = float(rphys["weight_kg"])
+				roster.append(rf)
 	selected_fighter_index = clampi(int(cfg.get_value("career", "selected_fighter_index", 0)), 0, maxi(0, roster.size() - 1))
 	lanista_wins = maxi(0, int(cfg.get_value("career", "lanista_wins", 0)))
 	lanista_milestone_reached = bool(cfg.get_value("career", "lanista_milestone_reached", false))

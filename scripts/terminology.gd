@@ -14,6 +14,21 @@ extends RefCounted
 
 ## Latin phrase -> plain English. Longer phrases are replaced first.
 const PHRASES: Array = [
+	# Sprint 8 (Jobs 54, 58, 59, 62, 65): English / Latin terms
+	["Lanista assigns your style from your rolled physique & stats", "Trainer assigns your style from your rolled physique & stats"],
+	["Favor Populi", "Crowd Favour"],
+	["Varietas magistrorum", "Masterful attack variety"],
+	["Ars varia", "Varied fighting technique"],
+	["Ictus varii", "Mixed attacks"],
+	["Ictus proprius finalis", "Signature special finisher"],
+	["Scaeva rarus", "Rare Left-Handed (Scaeva)"],
+	["[Scaeva]", "[Left-Handed (Scaeva)]"],
+	["Velocitas", "Speed"],
+	["Duritia", "Toughness"],
+	["Audacia", "Bravery"],
+	["Statura", "Height"],
+	["Pondus", "Weight"],
+	["Cursus & Sand Sprints", "Sand Sprints & Footwork"],
 	["IUSSU LANISTAE", "LANISTA'S ORDERS"],
 	["Iussu Lanistae", "Lanista's Orders"],
 	["PULVINAR · EDITOR", "IMPERIAL BOX · SPONSOR"],

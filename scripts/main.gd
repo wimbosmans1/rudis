@@ -584,8 +584,12 @@ func _on_ludus_action(action_id: String) -> void:
 			career.palus_train()
 		"train_strength":
 			career.train("strength")
+		"train_speed":
+			career.train("speed")
 		"train_endurance":
 			career.train("endurance")
+		"train_toughness":
+			career.train("toughness")
 		"train_skill":
 			career.train("skill")
 		"rest":
@@ -683,7 +687,9 @@ func _physics_process(delta: float) -> void:
 
 ## Bravery 0..1 of one fighter in this bout (damage dealt, blocks, engagement, duration).
 func _bravery_of(f: Fighter) -> float:
-	return CareerState.bravery_score(f.stat_damage_dealt, f.stat_blocks, f.stat_attacks, bout_time)
+	var bout_b := CareerState.bravery_score(f.stat_damage_dealt, f.stat_blocks, f.stat_attacks, bout_time)
+	# Job 54: Bravery stat (1.0 = 100-mean) directly reinforces crowd favour & missio/stantes missi odds.
+	return clampf(bout_b + (f.bravery - 1.0) * 0.25, 0.0, 1.0)
 
 
 func _violence_level() -> int:
@@ -742,12 +748,17 @@ func _on_fighter_died(fighter: Fighter) -> void:
 	await get_tree().create_timer(RESULT_DELAY).timeout
 	var bravery := _bravery_of(loser)
 	if in_career_mode:
+		var variety := player.attack_variety_summary()
 		career.last_bout_stats = {
 			"loser_damage": loser.stat_damage_dealt,
 			"loser_blocks": loser.stat_blocks,
 			"loser_attacks": loser.stat_attacks,
 			"loser_hp": loser.health,
 			"duration": bout_time,
+			"distinct_types": int(variety["distinct_types"]),
+			"used_types": variety["used_types"],
+			"special_finisher": bool(variety["special_finisher"]),
+			"is_left_handed": player.is_left_handed,
 		}
 		var outcome := career.record_bout_result(player_won, player.health)
 		career.autosave()

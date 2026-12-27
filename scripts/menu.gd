@@ -87,6 +87,8 @@ var _start_career_button: Button
 var _free_play_back_button: Button
 var _new_career_back_button: Button
 var _career_type_buttons: Array[Button] = []
+var _career_type_row: Control
+var _slave_lanista_assign_label: Label
 var _page: int = Page.MAIN
 
 # Job 27: Options screen (Music, Sound Effects, Violence / Gore).
@@ -820,6 +822,7 @@ func _refresh_era_selector() -> void:
 
 
 func _refresh_role_buttons() -> void:
+	_refresh_career_type_buttons()
 	for button in _role_buttons:
 		var r := int(button.get_meta("role"))
 		var unlocked := _legacy_state.is_role_unlocked(r)
@@ -1103,7 +1106,10 @@ func _build_new_career_screen() -> Control:
 	_new_career_subtitle = _make_label("Capua, 73 BC", 20, Color.WHITE)
 	column.add_child(_new_career_subtitle)
 	column.add_child(_make_role_row())
-	column.add_child(_make_career_type_row())
+	_career_type_row = _make_career_type_row()
+	column.add_child(_career_type_row)
+	_slave_lanista_assign_label = _make_label("Lanista assigns your style from your rolled physique & stats", 19, Color(0.95, 0.85, 0.55))
+	column.add_child(_slave_lanista_assign_label)
 	column.add_child(_make_era_row())
 	# Sprint 1: show (and allow changing) the slot the new career autosaves into.
 	var slot_row := HBoxContainer.new()
@@ -1279,6 +1285,12 @@ func _make_career_type_row() -> HBoxContainer:
 
 
 func _refresh_career_type_buttons() -> void:
+	# Job 58: Slaves don't choose their gladiator type; the lanista assigns it by stats.
+	var is_slave_role := _selected_role == CareerState.Role.SLAVE
+	if _career_type_row != null:
+		_career_type_row.visible = not is_slave_role
+	if _slave_lanista_assign_label != null:
+		_slave_lanista_assign_label.visible = is_slave_role
 	for button in _career_type_buttons:
 		var selected := int(button.get_meta("kind")) == _player_kind
 		button.modulate = Color(1.0, 0.86, 0.4) if selected else Color(0.82, 0.82, 0.86)

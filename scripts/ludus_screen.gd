@@ -42,6 +42,9 @@ var _header_label: Label
 var _status_header_label: Label
 var _status_label: Label
 var _stats_label: Label
+var _physique_label: Label
+var _hub_fighter_preview: TextureRect
+var _hub_preview_fighter: Fighter
 var _bout_header_label: Label
 var _bout_label: Label
 var _actions_label: Label
@@ -180,6 +183,22 @@ func show_ludus(career: CareerState) -> void:
 		_enter_arena_button.grab_focus()
 
 
+static func _format_popularity_breakdown(outcome: Dictionary) -> String:
+	var pb = outcome.get("popularity_breakdown", {})
+	if not (pb is Dictionary) or (pb as Dictionary).is_empty():
+		return ""
+	var pbd: Dictionary = pb
+	var use_la := Terminology.use_latin()
+	var lines: Array = pbd.get("lines_la" if use_la else "lines_en", [])
+	if lines.is_empty():
+		return ""
+	var out := "\n" + "\n".join(lines)
+	var cp := int(pbd.get("crowd_purse_bonus", 0))
+	if cp > 0:
+		out += ("\nPraemium populi: +%d Denarii" if use_la else "\nCrowd bonus purse: +%d Denarii") % cp
+	return out
+
+
 func show_career_result(career: CareerState, outcome: Dictionary) -> void:
 	visible = true
 	_status_bar.visible = true
@@ -213,9 +232,10 @@ func show_career_result(career: CareerState, outcome: Dictionary) -> void:
 			elif career.role == CareerState.Role.LANISTA:
 				next_line = "Ludus Record: %d Wins · Fame: %d · %s" % [
 					career.lanista_wins, career.fame, career.current_date_label()]
+			var pop_lines := _format_popularity_breakdown(outcome)
 			_res_body_label.text = (
 				"%s defeated %s!\n\n" +
-				"Purse: +%d Denarii%s   |   Fame: +%d%s\n" +
+				"Purse: +%d Denarii%s   |   Fame: +%d%s" + pop_lines + "\n" +
 				"XP: +%d (%s · Lv %d)%s\n" +
 				"Remaining HP: %d / 100   |   Gear Wear: -%d%%\n\n" +
 				"%s"
@@ -241,10 +261,11 @@ func show_career_result(career: CareerState, outcome: Dictionary) -> void:
 			_res_title_label.text = "DEFEATED — MISSIO GRANTED"
 			_res_title_label.add_theme_color_override("font_color", Color(0.92, 0.72, 0.35))
 			var who_m := str(outcome.get("fighter_name", career.active_fighter_display_name()))
+			var pop_lines_m := _format_popularity_breakdown(outcome)
 			_res_body_label.text = (
 				"%s fell to %s, but the crowd called for mercy.\n\n" +
 				"Missio survival chance: %d%%\n" +
-				"Recovered to %d / 100 HP   |   Fame: +%d   |   Gear Wear: -%d%%\n\n" +
+				"Recovered to %d / 100 HP   |   Fame: +%d   |   Gear Wear: -%d%%" + pop_lines_m + "\n\n" +
 				"Calendar: %s — heal and train before returning to the sand."
 			) % [
 				who_m,
@@ -910,12 +931,26 @@ func refresh(career: CareerState) -> void:
 			"  [WORN!]" if career.gear_condition < CareerState.WEAR_THRESHOLD else "",
 			share_text,
 		]
-		_stats_label.text = "Palus Training: STR %+d%% · END %+d%% · SKL %+d%% (Cap %+d%%)" % [
-			int(round(career.strength_bonus * 100.0)),
-			int(round(career.endurance_bonus * 100.0)),
-			int(round(career.skill_bonus * 100.0)),
-			int(round(career.train_cap_for_role() * 100.0)),
+		var s100 := career.effective_stats_100()
+		var fit := career.active_fighter_style_fit()
+		var scaeva_tag := " · [Scaeva]" if bool(s100.get("is_left_handed", false)) else ""
+		_stats_label.text = "Statura %d cm · Pondus %.1f kg%s   |   STR %d · SPD %d · END %d · Duritia %d · SKL %d · BRV %d   |   Best Fit: %s" % [
+			int(s100["height_cm"]),
+			float(s100["weight_kg"]),
+			scaeva_tag,
+			int(s100["strength"]),
+			int(s100["speed"]),
+			int(s100["endurance"]),
+			int(s100["toughness"]),
+			int(s100["skill"]),
+			int(s100["bravery"]),
+			str(fit["class_name"]),
 		]
+		if _physique_label != null:
+			var assign_note := career.lanista_assignment_reason_la if Terminology.use_latin() else career.lanista_assignment_reason_en
+			_physique_label.text = assign_note
+			_physique_label.visible = not assign_note.is_empty()
+		_refresh_hub_fighter_preview(career)
 
 	# Sprint 2: Free Gladiator auctoramentum offers vs active contract + weekly bout pairings.
 	var show_auct_offers := is_free and not career.has_active_contract() and not career.contract_offers.is_empty()
@@ -989,7 +1024,7 @@ func refresh(career: CareerState) -> void:
 		var st_t := career.effective_stats_100()
 		var tal_v := career.active_fighter_talent()
 		_training_profile_label.text = (
-			"Age %d · Talent: %d (%s, %.2fx) · STR %d · END %d · SKL %d\n" +
+			"Age %d · Talent: %d (%s, %.2fx) · STR %d · SPD %d · END %d · Duritia %d · SKL %d · BRV %d\n" +
 			"Facilities: %s · Tools: %s (%.2fx growth)"
 		) % [
 			career.active_fighter_age(),
@@ -997,8 +1032,11 @@ func refresh(career: CareerState) -> void:
 			career.active_fighter_talent_label(),
 			tal_v,
 			int(st_t["strength"]),
+			int(st_t["speed"]),
 			int(st_t["endurance"]),
+			int(st_t["toughness"]),
 			int(st_t["skill"]),
+			int(st_t["bravery"]),
 			RomanUniverse.ludus_tier_name(career.ludus_tier),
 			RomanUniverse.tools_tier_name(career.training_tools_tier),
 			career.training_facility_multiplier(),
@@ -1008,9 +1046,19 @@ func refresh(career: CareerState) -> void:
 	btn_str.text = "Strength: Double-Weight & Halteres\nHeavy weapons/cratis · +STR · +20 XP"
 	btn_str.disabled = not career.can_train("strength")
 
+	if _action_buttons.has("train_speed"):
+		var btn_spd: Button = _action_buttons["train_speed"]
+		btn_spd.text = "Velocitas: Cursus & Sand Sprints\nFootwork & explosive drills · +SPD · +20 XP"
+		btn_spd.disabled = not career.can_train("speed")
+
 	var btn_end: Button = _action_buttons["train_endurance"]
 	btn_end.text = "Endurance: Laps & Hordearii\nRunning/conditioning · +END · +20 XP"
 	btn_end.disabled = not career.can_train("endurance")
+
+	if _action_buttons.has("train_toughness"):
+		var btn_tgh: Button = _action_buttons["train_toughness"]
+		btn_tgh.text = "Duritia: Hordearii & Sparring\nImpact hardening · +TGH · +20 XP"
+		btn_tgh.disabled = not career.can_train("toughness")
 
 	var btn_skl: Button = _action_buttons["train_skill"]
 	btn_skl.text = "Skill: Wooden Rudis & Palus\nSparring & post drills · +SKL · +20 XP"
@@ -1314,7 +1362,7 @@ func _build_hub_panel_overlay() -> Control:
 	train_grid.add_theme_constant_override("h_separation", 10)
 	train_grid.add_theme_constant_override("v_separation", 10)
 	training_sec.add_child(train_grid)
-	for id in ["palus_train", "train_strength", "train_endurance", "train_skill"]:
+	for id in ["palus_train", "train_strength", "train_speed", "train_endurance", "train_toughness", "train_skill"]:
 		var btn := _make_styled_button(id, Vector2(420, 74), 18)
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		btn.pressed.connect(func() -> void: action_requested.emit(id))
@@ -1390,12 +1438,34 @@ func _build_hub_panel_overlay() -> Control:
 
 	_status_header_label = _make_left_label("YOUR GLADIATOR", 16, Color(0.88, 0.72, 0.40))
 	cella_sec.add_child(_status_header_label)
+	var card_row := HBoxContainer.new()
+	card_row.add_theme_constant_override("separation", 12)
+	cella_sec.add_child(card_row)
+	var preview_holder := Control.new()
+	preview_holder.custom_minimum_size = Vector2(116, 116)
+	preview_holder.clip_contents = true
+	card_row.add_child(preview_holder)
+	_hub_fighter_preview = TextureRect.new()
+	_hub_fighter_preview.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_hub_fighter_preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_hub_fighter_preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_hub_fighter_preview.custom_minimum_size = Vector2(116, 116)
+	_hub_fighter_preview.size = Vector2(116, 116)
+	preview_holder.add_child(_hub_fighter_preview)
+	var card_text_col := VBoxContainer.new()
+	card_text_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card_text_col.add_theme_constant_override("separation", 4)
+	card_row.add_child(card_text_col)
 	_status_label = _make_left_label("", 17, Color.WHITE)
 	_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	cella_sec.add_child(_status_label)
+	card_text_col.add_child(_status_label)
 	_stats_label = _make_left_label("", 15, Color(0.86, 0.90, 0.94))
 	_stats_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	cella_sec.add_child(_stats_label)
+	card_text_col.add_child(_stats_label)
+	_physique_label = _make_left_label("", 14, Color(0.95, 0.85, 0.58))
+	_physique_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_physique_label.visible = false
+	card_text_col.add_child(_physique_label)
 
 	_auctoramentum_row = HBoxContainer.new()
 	_auctoramentum_row.add_theme_constant_override("separation", 6)
@@ -3294,12 +3364,17 @@ func _refresh_world_amphitheatre() -> void:
 		for fi in show_n:
 			var f: Dictionary = living_f[fi]
 			var st := "Free" if str(f.get("status", "slave")) == "free" else "Slave"
-			lines.append("     - %s (%s %s, Age %d) · SKL %d STR %d END %d BRV %d · Tal %d (%s) · %dW-%dL · %dd" % [
-				str(f.get("name", "")), st, Fighter.class_name_of(int(f.get("kind", 0))),
+			var left_tag := " [Scaeva]" if bool(f.get("is_left_handed", false)) else ""
+			lines.append("     - %s%s (%s %s, Age %d, %dcm/%.0fkg) · SKL %d STR %d SPD %d END %d TGH %d BRV %d · Tal %d (%s) · %dW-%dL · %dd" % [
+				str(f.get("name", "")), left_tag, st, Fighter.class_name_of(int(f.get("kind", 0))),
 				int(f.get("age", 20)),
+				int(f.get("height_cm", 168)),
+				float(f.get("weight_kg", 77.0)),
 				int(round(float(f.get("skill", 100.0)))),
 				int(round(float(f.get("strength", 100.0)))),
+				int(round(float(f.get("speed", 100.0)))),
 				int(round(float(f.get("endurance", 100.0)))),
+				int(round(float(f.get("toughness", 100.0)))),
 				int(round(float(f.get("bravery", 100.0)))),
 				int(f.get("talent_score", RomanUniverse.talent_score(float(f.get("talent", 1.0))))),
 				str(f.get("talent_label", "Solid")),
@@ -3307,3 +3382,27 @@ func _refresh_world_amphitheatre() -> void:
 		if living_f.size() > show_n:
 			lines.append("     … +%d more fighters in this familia (showing top %d by fame)" % [living_f.size() - show_n, show_n])
 	_wld_amph_detail.text = "\n".join(lines)
+
+
+## Job 59: Crisp pixel-art hub fighter preview reflecting height, weight, strength & endurance.
+func _refresh_hub_fighter_preview(career: CareerState) -> void:
+	if _hub_fighter_preview == null or career == null:
+		return
+	if _hub_preview_fighter == null:
+		_hub_preview_fighter = Fighter.new()
+	_hub_preview_fighter.apply_class(career.player_kind)
+	_hub_preview_fighter.apply_career_modifiers(career.player_modifiers())
+	var sheet_img: Image = _hub_preview_fighter.layered_composite_image(career.player_kind, Color(0.78, 0.16, 0.14))
+	var fs: Vector2i = _hub_preview_fighter.sprite_frame_size(career.player_kind)
+	var frame_img := Image.create(fs.x, fs.y, false, Image.FORMAT_RGBA8)
+	frame_img.blit_rect(sheet_img, Rect2i(0, 0, fs.x, fs.y), Vector2i.ZERO)
+	_hub_fighter_preview.texture = ImageTexture.create_from_image(frame_img)
+	var ps: Vector2 = _hub_preview_fighter.physique_scale()
+	_hub_fighter_preview.pivot_offset = Vector2(58.0, 110.0)
+	_hub_fighter_preview.scale = ps
+
+
+func _exit_tree() -> void:
+	if _hub_preview_fighter != null:
+		_hub_preview_fighter.free()
+		_hub_preview_fighter = null
