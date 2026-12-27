@@ -2,6 +2,7 @@ class_name CareerState
 extends RefCounted
 const RN = preload("res://scripts/roman_names.gd")
 const SF = preload("res://scripts/style_fit.gd")
+const LT = preload("res://scripts/ludus_training.gd")
 ## Phase 1 & 2 (Jobs 9, 10, 18): Capua Career Progression & Legacy Unlocks
 ## (Slave -> Free Gladiator -> Lanista) with realistic Roman pairings,
 ## Layer 1 training, Layer 2 gear durability & upgrades, contracts,
@@ -306,6 +307,28 @@ var ludus_tier: int = 0               ## 0 = Rented Yard, 1 = Basic Ludus, 2 = F
 var infirmary_tier: int = 0           ## 0 = Outside Medicus, 1 = Basic Valetudinarium, 2 = Staffed Valetudinarium.
 var armoury_tier: int = 0             ## 0 = Basic Rack, 1 = Smithy & Rack, 2 = Master Armoury.
 var training_tools_tier: int = 0      ## 0 = Basic Palus, 1 = Double-Weight & Halteres, 2 = Full Conditioning Yard.
+## Sprint 9 (Jobs 39, 61, 41, 67): workout hours, fatigue, detraining, 5 facilities, slave origins/transfers & own-school premises.
+var kitchen_tier: int = 0             ## 0 = Thin Porridge, 1 = Hordearii Barley/Beans, 2 = Ash-Water Tonic, 3 = Champion Diet.
+var barracks_tier: int = 0            ## 0 = Locked Cells (3), 1 = Stone Cellae (5), 2 = Veteran Wing (8), 3 = Grand Barracks (12).
+var quarter_hours_max: int = LT.QUARTER_BASE_HOURS
+var quarter_hours_left: int = LT.QUARTER_BASE_HOURS
+var fatigue: float = 0.0              ## 0..100 ASSUMED fatigue gauge.
+var neglect_counts: Dictionary = {"strength": 0, "conditioning": 0, "weapon": 0}
+var trained_this_quarter: Dictionary = {"strength": false, "conditioning": false, "weapon": false}
+var last_decay_note_en := ""
+var last_decay_note_la := ""
+var owned_by_real_ludus: bool = false ## Job 61: false in small provincial yard; true once bought by a real ludus.
+var slave_region_tier: int = 0        ## Job 61: 0 = Provincial Yard, 1 = Regional Ludus (Capua), 2 = Rome Imperial Ludus.
+var last_transfer_record: Dictionary = {}
+var transfer_history: Array[Dictionary] = []
+var last_slave_upgrade_note := ""
+var slave_origin_id: String = "market" ## Job 41: "pow", "criminal", "market".
+var sacramentum_taken: bool = true    ## Job 41: false on fresh Slave start until oath is sworn/skipped.
+var emperor_abolition_phase: String = "" ## Job 41 hook: "", "decree_issued", "hearts_changed".
+var emperor_abolition_decree_year: int = 0
+var premises_type: String = ""        ## Job 67: "", "rented", "owned".
+var hired_doctor_quarters: int = 0    ## Job 67: quarters worked as a hired doctor while free.
+var lanista_auctorati_offers: Array[Dictionary] = []
 var seen_historical_events: Array[String] = []
 var last_world_note := ""
 
@@ -381,6 +404,16 @@ func advance_quarter() -> void:
 		last_world_note = "%s — %s" % [str(evs[0]["title"]), str(evs[0]["summary"])]
 	else:
 		last_world_note = ""
+	# Sprint 9 (Job 39): realistic quarterly detraining / stat decay & fresh workout hour budget.
+	_apply_quarterly_decay_and_reset_hours()
+	# Sprint 9 (Job 67): rented premises quarterly rent & fresh auctorati recruiting offers.
+	if role == Role.LANISTA and premises_type == "rented":
+		var rent_paid := mini(denarii, LT.PREMISES_RENT_QUARTERLY)
+		if rent_paid > 0:
+			denarii -= rent_paid
+			record_ledger("rent", -rent_paid, "Quarterly yard/house rent")
+	if manages_roster():
+		generate_lanista_auctorati_offers()
 
 
 static func average_core_stats(stats: Dictionary) -> float:
@@ -543,7 +576,7 @@ func start_new(kind: int, rng_seed: int = 0) -> void:
 
 ## Starts a fresh career in any role (Slave, Free Gladiator, Lanista, or Political).
 ## Optional era_id selects a historical starting era from RomanUniverse.STARTING_ERAS.
-func start_role(new_role: int, kind: int, rng_seed: int = 0, era_id: String = "") -> void:
+func start_role(new_role: int, kind: int, rng_seed: int = 0, era_id: String = "", origin_id: String = "") -> void:
 	if rng_seed != 0:
 		_rng.seed = rng_seed
 	else:
@@ -600,11 +633,33 @@ func start_role(new_role: int, kind: int, rng_seed: int = 0, era_id: String = ""
 			fighter_age = 40
 			lanista_age = 40
 	player_talent = RomanUniverse.roll_talent(_rng)
-	# Job 49: Lanista starts in rented quarters without a full ludus or private infirmary.
-	ludus_tier = 0 if role == Role.LANISTA else (1 if is_political_role() else 0)
-	infirmary_tier = 0 if role == Role.LANISTA else (1 if is_political_role() else 0)
+	# Job 49 & Sprint 9 (Jobs 39, 61, 67): 5 tiered facilities, workout hours, fatigue, origins & premises.
+	ludus_tier = 1 if is_political_role() else 0
+	infirmary_tier = 1 if is_political_role() else 0
+	kitchen_tier = 1 if (role == Role.FREE_GLADIATOR or is_political_role()) else 0
+	barracks_tier = 1 if is_political_role() else 0
 	armoury_tier = 0
 	training_tools_tier = 0
+	owned_by_real_ludus = (role == Role.FREE_GLADIATOR or is_political_role())
+	slave_region_tier = 0
+	last_transfer_record = {}
+	transfer_history.clear()
+	last_slave_upgrade_note = ""
+	fatigue = 0.0
+	neglect_counts = {"strength": 0, "conditioning": 0, "weapon": 0}
+	trained_this_quarter = {"strength": false, "conditioning": false, "weapon": false}
+	last_decay_note_en = ""
+	last_decay_note_la = ""
+	emperor_abolition_phase = ""
+	emperor_abolition_decree_year = 0
+	premises_type = "rented" if role == Role.LANISTA else ("owned" if is_political_role() else "")
+	hired_doctor_quarters = 0
+	lanista_auctorati_offers.clear()
+	if not origin_id.is_empty() and LT.ORIGINS.has(origin_id):
+		slave_origin_id = origin_id
+	else:
+		slave_origin_id = LT.ORIGIN_IDS[_rng.randi_range(0, LT.ORIGIN_IDS.size() - 1)]
+	sacramentum_taken = (role != Role.SLAVE)
 	world_state = {}
 	seen_historical_events.clear()
 	last_world_note = ""
@@ -637,6 +692,13 @@ func start_role(new_role: int, kind: int, rng_seed: int = 0, era_id: String = ""
 			toughness_bonus = snappedf(clampf(RomanUniverse.roll_normal(_rng, START_TOUGHNESS_DELTA, 0.085), -0.20, 0.16), 0.005)
 			skill_bonus = snappedf(clampf(RomanUniverse.roll_normal(_rng, START_SKILL_DELTA, 0.085), -0.20, 0.16), 0.005)
 			bravery_bonus = snappedf(clampf(RomanUniverse.roll_normal(_rng, -0.02, 0.09), -0.20, 0.18), 0.005)
+			# Sprint 9 (Job 41): apply Fik Meijer slave origin stat/peculium skew before lanista class assignment.
+			var orig_d := LT.origin_data(slave_origin_id)
+			strength_bonus = snappedf(clampf(strength_bonus + float(orig_d["str_delta"]), -0.20, 0.18), 0.005)
+			toughness_bonus = snappedf(clampf(toughness_bonus + float(orig_d["tgh_delta"]), -0.20, 0.18), 0.005)
+			skill_bonus = snappedf(clampf(skill_bonus + float(orig_d["skl_delta"]), -0.20, 0.18), 0.005)
+			bravery_bonus = snappedf(clampf(bravery_bonus + float(orig_d["brv_delta"]), -0.20, 0.20), 0.005)
+			denarii += int(orig_d["denarii_bonus"])
 			var assigned := SF.best_class_for_stats(effective_stats_100())
 			player_kind = int(assigned["kind"])
 			lanista_assignment_reason_en = str(assigned["reason_en"])
@@ -662,24 +724,16 @@ func start_role(new_role: int, kind: int, rng_seed: int = 0, era_id: String = ""
 			last_log = "Free %s in Capua (%s). Sign an auctoramentum contract (25%% bonus share) to begin." % [
 				Fighter.class_name_of(player_kind), current_date_label()]
 		Role.LANISTA:
+			# Job 67: a new Lanista opens bare rented premises with 0 fighters and must recruit from scratch.
 			fame = LANISTA_START_FAME
 			denarii = LANISTA_START_DENARII
-			var first_f := _make_roster_fighter(_pick_unused_name(), kind, GearTier.STANDARD, 0.0, 0.0, 0.0)
-			var second_kind := _pick_recruit_kind(kind)
-			var second_f := _make_roster_fighter(
-				_pick_unused_name([first_f["name"]]),
-				second_kind,
-				GearTier.WORN,
-				START_STRENGTH_DELTA,
-				START_ENDURANCE_DELTA,
-				START_SKILL_DELTA
-			)
-			roster = [first_f, second_f]
-			selected_fighter_index = 0
-			_sync_from_selected_fighter()
+			health = START_HEALTH
+			gear_tier = GearTier.WORN
+			gear_condition = 100.0
+			roster = []
+			selected_fighter_index = -1
 			schedule_next_bout()
-			last_log = "Founded your Capua ludus with %s and %s. Manage your roster and enter the arena." % [
-				str(first_f["name"]), str(second_f["name"])]
+			last_log = "Opened your bare rented yard with 0 fighters. Visit the Slave Market or sign an auctoratus to recruit your first gladiator."
 		Role.EDITOR, Role.SENATOR, Role.EMPEROR:
 			_setup_political_start(kind)
 			starting_era_id = "colosseum_80ad"
@@ -703,11 +757,13 @@ func start_role(new_role: int, kind: int, rng_seed: int = 0, era_id: String = ""
 			last_log = "%s, free %s of %s, %s, trains under %s. Sign an auctoramentum contract (25%% bonus share) to begin." % [
 				player_name, Fighter.class_name_of(player_kind), school_name, current_date_label(), lanista_name]
 		Role.LANISTA:
-			last_log = "%s founded %s with %s and %s. Manage your roster and enter the arena." % [
-				lanista_name, school_name, str(roster[0]["name"]), str(roster[1]["name"])]
+			generate_lanista_auctorati_offers()
+			last_log = "%s opened %s (0 fighters). Visit the Slave Market or sign an auctoratus to recruit your first gladiator." % [
+				lanista_name, school_name]
 		Role.EDITOR, Role.SENATOR, Role.EMPEROR:
 			last_log = "%s %s in %s, with %s. Assemble a munus card and host the headline bout." % [
 				role_name(), lanista_name, current_date_label(), school_name]
+	_refresh_quarter_hours()
 	_record_initial_historical_events()
 
 
@@ -772,58 +828,107 @@ func retire_as_free_man() -> bool:
 
 ## Seamless promotion to Lanista — available both directly after earning the Rudis
 ## (3-way choice) AND after completing a Free Gladiator auctoramentum circuit.
-func promote_to_lanista() -> bool:
-	var from_rudis := role == Role.SLAVE and status == "freed"
-	var from_free := role == Role.FREE_GLADIATOR and status == "free_champion"
+## Job 67: Checks whether a freed gladiator / free champion can rent or buy premises to become a Lanista.
+func can_found_school(premises_choice: String = "rented") -> Dictionary:
+	var from_rudis := (role == Role.SLAVE and status == "freed")
+	var from_free := (role == Role.FREE_GLADIATOR and (status == "free_champion" or status == "active"))
 	if not from_rudis and not from_free:
+		return {"ok": false, "cost": 0, "reason": "Only a freed rudiarius or free gladiator can open a school."}
+	var cost := LT.PREMISES_BUY_COST if premises_choice == "owned" else LT.PREMISES_RENT_DEPOSIT
+	var avail := denarii + (RUDIS_FREEDOM_BONUS if from_rudis else 0)
+	if avail < cost:
+		return {
+			"ok": false,
+			"cost": cost,
+			"reason": "Need %dd to %s premises (have %dd). Work as a hired doctor or fight contracts to save up." % [
+				cost, "buy" if premises_choice == "owned" else "rent", avail],
+		}
+	return {"ok": true, "cost": cost, "reason": ""}
+
+
+## Job 67: Per Fik Meijer, a freed rudiarius can work as a hired doctor (trainer) inside
+## an existing lanista's ludus to earn steady denarii before renting/buying their own house.
+func work_as_hired_doctor() -> Dictionary:
+	var allowed := (role == Role.FREE_GLADIATOR and active) or (role == Role.SLAVE and status == "freed") or (role == Role.FREE_GLADIATOR and status == "free_champion")
+	if not allowed:
+		return {"ok": false, "message": "Only a freed rudiarius or free gladiator can work as a hired doctor."}
+	if role == Role.SLAVE and status == "freed":
+		promote_to_free_gladiator()
+	elif role == Role.FREE_GLADIATOR and status == "free_champion":
+		active = true
+		status = "active"
+	var wage := LT.DOCTOR_QUARTER_WAGE
+	denarii += wage
+	hired_doctor_quarters += 1
+	health = minf(START_HEALTH, health + 20.0)
+	fatigue = maxf(0.0, fatigue - 35.0)
+	record_ledger("doctor_wage", wage, "Quarter wage as hired doctor in a ludus")
+	advance_quarter()
+	actions_left = ACTIONS_PER_WEEK
+	last_log = "Worked a quarter as a hired doctor (+%dd wage; treasury now %dd). Save %dd to rent or %dd to buy your own house." % [
+		wage, denarii, LT.PREMISES_RENT_DEPOSIT, LT.PREMISES_BUY_COST]
+	save_to_disk()
+	return {"ok": true, "wage": wage, "denarii": denarii, "message": last_log}
+
+
+## Job 67: Buy out a rented yard/house so you own it outright (0 quarterly rent, unlocks Tier 3 yard).
+func buy_out_rented_premises() -> Dictionary:
+	if role != Role.LANISTA or premises_type != "rented":
+		return {"ok": false, "message": "You do not have rented premises to buy out."}
+	var cost := LT.PREMISES_BUY_COST - LT.PREMISES_RENT_DEPOSIT
+	if denarii < cost:
+		return {"ok": false, "message": "Need %dd to buy out your premises (have %dd)." % [cost, denarii]}
+	denarii -= cost
+	premises_type = "owned"
+	record_ledger("premises", -cost, "Bought out rented yard/house outright")
+	last_log = "Bought your yard/house outright (-%dd). No more quarterly rent; Imperial Complex unlocked." % cost
+	save_to_disk()
+	return {"ok": true, "cost": cost, "message": last_log}
+
+
+func promote_to_lanista(premises_choice: String = "rented") -> bool:
+	var check := can_found_school(premises_choice)
+	if not bool(check["ok"]):
+		last_log = str(check["reason"])
 		return false
+	var from_rudis := (role == Role.SLAVE and status == "freed")
 	var leg := LegacyState.load_or_default(legacy_path)
 	leg.record_lanista_founded(fame)
 	leg.save_to_disk(legacy_path)
-	var champ_name := _pick_unused_name()
-	var champ := _make_roster_fighter(
-		champ_name, player_kind, gear_tier, strength_bonus, endurance_bonus, skill_bonus
-	)
-	champ["health"] = health
-	champ["gear_condition"] = gear_condition
-	champ["gear_equipped"] = gear_equipped.duplicate(true)
-	champ["gear_owned"] = gear_owned.duplicate()
-	champ["wins"] = wins
-	champ["losses"] = losses
-	champ["missio_count"] = missio_count
-	var second_kind := _pick_recruit_kind(player_kind)
-	var rookie := _make_roster_fighter(
-		_pick_unused_name([champ_name]),
-		second_kind,
-		GearTier.WORN,
-		START_STRENGTH_DELTA,
-		START_ENDURANCE_DELTA,
-		START_SKILL_DELTA
-	)
+	var cost := int(check["cost"])
+	if from_rudis:
+		denarii += RUDIS_FREEDOM_BONUS
+	denarii -= cost
+	premises_type = "owned" if premises_choice == "owned" else "rented"
 	role = Role.LANISTA
 	active = true
 	status = "active"
 	_found_own_school()
-	advance_quarter()
+	# Job 67: Newly rented/bought house starts completely bare (tier 0 facilities) and with 0 fighters.
+	ludus_tier = 0
+	infirmary_tier = 0
+	kitchen_tier = 0
+	barracks_tier = 0
+	armoury_tier = 0
+	training_tools_tier = 0
+	owned_by_real_ludus = false
+	roster = []
+	selected_fighter_index = -1
 	bout_number = 1
 	lanista_wins = 0
 	lanista_milestone_reached = false
-	var founding_bonus := LANISTA_PROMOTION_BONUS + (RUDIS_FREEDOM_BONUS if from_rudis else 0)
-	denarii += founding_bonus
 	actions_left = ACTIONS_PER_WEEK
 	active_contract = {}
 	contract_offers.clear()
 	contracts.clear()
 	selected_contract_index = 0
-	roster = [champ, rookie]
-	selected_fighter_index = 0
-	_sync_from_selected_fighter()
+	record_ledger("premises", -cost, "Opened %s (%s premises)" % [school_name, premises_type])
+	advance_quarter()
 	schedule_next_bout()
-	last_log = "%s founded %s (+%dd capital)! %s leads your roster alongside rookie %s." % [
-		lanista_name, school_name, founding_bonus, champ_name, str(rookie["name"])]
+	last_log = "%s opened %s (%s premises, -%dd) with 0 fighters. Visit the Slave Market or sign an auctoratus to recruit your first gladiator." % [
+		lanista_name, school_name, premises_type, cost]
 	save_to_disk()
 	return true
-
 
 ## Syncs current_arena_id and timeline_index to career progression.
 func _sync_arena_and_timeline() -> void:
@@ -1334,10 +1439,14 @@ func select_fighter(index: int) -> bool:
 	return true
 
 
+func barracks_roster_capacity() -> int:
+	return LT.barracks_capacity_for_tier(barracks_tier)
+
+
 func can_recruit() -> bool:
 	if not active or not manages_roster():
 		return false
-	if living_roster_count() >= LANISTA_MAX_ROSTER:
+	if living_roster_count() >= barracks_roster_capacity():
 		return false
 	if denarii < RECRUIT_COST:
 		return false
@@ -1478,6 +1587,9 @@ func train(stat: String) -> Dictionary:
 		"skill":
 			skill_bonus = minf(max_b, skill_bonus + step)
 			last_log = "Sparred with wooden rudis & palus post drills. Skill is now %d / %d." % [int(effective_stats_100()["skill"]), int(round(ceil_100))]
+	_mark_stat_trained(stat)
+	quarter_hours_left = maxi(0, quarter_hours_left - LT.SINGLE_STAT_TRAIN_HOURS)
+	fatigue = minf(LT.FATIGUE_MAX, fatigue + LT.SINGLE_STAT_TRAIN_FATIGUE)
 	_sync_to_selected_fighter()
 	return {"ok": true, "message": last_log, "stat_gain": step}
 
@@ -1495,6 +1607,10 @@ func palus_train() -> Dictionary:
 	var cap := train_cap_for_role()
 	endurance_bonus = minf(maxf(endurance_bonus, _max_bonus_for_ceiling("endurance", cap)), endurance_bonus + PALUS_STAT_STEP)
 	skill_bonus = minf(maxf(skill_bonus, _max_bonus_for_ceiling("skill", cap)), skill_bonus + PALUS_STAT_STEP)
+	trained_this_quarter["weapon"] = true
+	trained_this_quarter["conditioning"] = true
+	quarter_hours_left = maxi(0, quarter_hours_left - int(LT.DRILL_SPECS["palus"]["hours"]))
+	fatigue = minf(LT.FATIGUE_MAX, fatigue + float(LT.DRILL_SPECS["palus"]["fatigue"]))
 	last_log = "Palus drill (double-weight wooden weapons): END %+d%%, SKL %+d%%." % [
 		int(round(endurance_bonus * 100.0)), int(round(skill_bonus * 100.0))]
 	_sync_to_selected_fighter()
@@ -1540,25 +1656,11 @@ func rest_quarter() -> Dictionary:
 
 
 func medicus_cost_for_facilities() -> int:
-	## ASSUMED: Tier 0 outside medicus costs 8d (baseline), Tier 1 valetudinarium 5d, Tier 2 staffed 2d.
-	match clampi(infirmary_tier, 0, 2):
-		1:
-			return 5
-		2:
-			return 2
-		_:
-			return MEDICUS_COST
+	return LT.infirmary_cost_for_tier(infirmary_tier)
 
 
 func medicus_heal_for_facilities() -> float:
-	## ASSUMED: Tier 0 outside medicus heals 50 HP (baseline), Tier 1 65 HP, Tier 2 80 HP.
-	match clampi(infirmary_tier, 0, 2):
-		1:
-			return 65.0
-		2:
-			return 80.0
-		_:
-			return MEDICUS_HEAL
+	return LT.infirmary_heal_for_tier(infirmary_tier)
 
 
 func will_use_medicus() -> bool:
@@ -1835,6 +1937,8 @@ func missus_periit_chance(loser_hp_at_defeat: float) -> float:
 
 
 func record_bout_result(player_won: bool, remaining_health: float) -> Dictionary:
+	# Fighting a live arena bout maintains combat form for this quarter (detraining only applies to idle/neglected quarters).
+	trained_this_quarter = {"strength": true, "conditioning": true, "weapon": true}
 	var political := is_political_role()
 	# Meijer: no gladiator would dare to inflict real wounds on an emperor.
 	var imperial := emperor_fights_personally() and not player_won
@@ -1932,8 +2036,11 @@ func _record_bout_result_core(player_won: bool, remaining_health: float) -> Dict
 			advance_quarter()
 			bout_number += 1
 			actions_left = ACTIONS_PER_WEEK
+			var prog := evaluate_slave_progression()
 			schedule_next_bout()
 			last_log = "Defeated %s! Earned %dd (+%d%% share) and +%d Fame." % [opp_name, purse, bonus_pct, fame_gain]
+			if not str(prog.get("note", "")).is_empty():
+				last_log += " " + str(prog["note"])
 			save_to_disk()
 			return {
 				"outcome": "win",
@@ -2366,6 +2473,25 @@ func save_to_disk(path: String = SAVE_PATH) -> bool:
 	cfg.set_value("career", "infirmary_tier", infirmary_tier)
 	cfg.set_value("career", "armoury_tier", armoury_tier)
 	cfg.set_value("career", "training_tools_tier", training_tools_tier)
+	# Sprint 9 (Jobs 39, 61, 41, 67): workout hours, fatigue, 5 facilities, slave origins/transfers & own-school premises.
+	cfg.set_value("career", "kitchen_tier", kitchen_tier)
+	cfg.set_value("career", "barracks_tier", barracks_tier)
+	cfg.set_value("career", "quarter_hours_max", quarter_hours_max)
+	cfg.set_value("career", "quarter_hours_left", quarter_hours_left)
+	cfg.set_value("career", "fatigue", fatigue)
+	cfg.set_value("career", "neglect_counts", neglect_counts)
+	cfg.set_value("career", "trained_this_quarter", trained_this_quarter)
+	cfg.set_value("career", "owned_by_real_ludus", owned_by_real_ludus)
+	cfg.set_value("career", "slave_region_tier", slave_region_tier)
+	cfg.set_value("career", "last_transfer_record", last_transfer_record)
+	cfg.set_value("career", "transfer_history", transfer_history)
+	cfg.set_value("career", "slave_origin_id", slave_origin_id)
+	cfg.set_value("career", "sacramentum_taken", sacramentum_taken)
+	cfg.set_value("career", "emperor_abolition_phase", emperor_abolition_phase)
+	cfg.set_value("career", "emperor_abolition_decree_year", emperor_abolition_decree_year)
+	cfg.set_value("career", "premises_type", premises_type)
+	cfg.set_value("career", "hired_doctor_quarters", hired_doctor_quarters)
+	cfg.set_value("career", "lanista_auctorati_offers", lanista_auctorati_offers)
 	return cfg.save(path) == OK
 
 
@@ -2557,9 +2683,48 @@ func load_from_disk(path: String = SAVE_PATH) -> bool:
 	else:
 		player_potentials = SF.backfill_potentials("%s:%d" % [player_name, name_seed], player_talent, height_cm, weight_kg)
 	ludus_tier = clampi(int(cfg.get_value("career", "ludus_tier", 1 if is_political_role() else 0)), 0, 3)
-	infirmary_tier = clampi(int(cfg.get_value("career", "infirmary_tier", 1 if is_political_role() else 0)), 0, 2)
+	infirmary_tier = clampi(int(cfg.get_value("career", "infirmary_tier", 1 if is_political_role() else 0)), 0, 3)
 	armoury_tier = clampi(int(cfg.get_value("career", "armoury_tier", 0)), 0, 2)
 	training_tools_tier = clampi(int(cfg.get_value("career", "training_tools_tier", 0)), 0, 2)
+	# Sprint 9: backward-compatible load for older saves.
+	kitchen_tier = clampi(int(cfg.get_value("career", "kitchen_tier", 1 if role != Role.SLAVE else 0)), 0, 3)
+	barracks_tier = clampi(int(cfg.get_value("career", "barracks_tier", 1 if is_political_role() else 0)), 0, 3)
+	quarter_hours_max = maxi(LT.QUARTER_MIN_HOURS, int(cfg.get_value("career", "quarter_hours_max", LT.effective_quarter_hours(health, kitchen_tier, barracks_tier))))
+	quarter_hours_left = clampi(int(cfg.get_value("career", "quarter_hours_left", quarter_hours_max)), 0, quarter_hours_max)
+	fatigue = clampf(float(cfg.get_value("career", "fatigue", 0.0)), 0.0, LT.FATIGUE_MAX)
+	var raw_neg = cfg.get_value("career", "neglect_counts", {})
+	neglect_counts = raw_neg.duplicate(true) if (raw_neg is Dictionary and not (raw_neg as Dictionary).is_empty()) else {"strength": 0, "conditioning": 0, "weapon": 0}
+	var raw_trq = cfg.get_value("career", "trained_this_quarter", {})
+	trained_this_quarter = raw_trq.duplicate(true) if (raw_trq is Dictionary and not (raw_trq as Dictionary).is_empty()) else {"strength": false, "conditioning": false, "weapon": false}
+	last_decay_note_en = ""
+	last_decay_note_la = ""
+	owned_by_real_ludus = bool(cfg.get_value("career", "owned_by_real_ludus", ludus_tier >= 2 or role != Role.SLAVE))
+	slave_region_tier = clampi(int(cfg.get_value("career", "slave_region_tier", 1 if owned_by_real_ludus and role == Role.SLAVE else 0)), 0, 2)
+	var raw_ltr = cfg.get_value("career", "last_transfer_record", {})
+	last_transfer_record = raw_ltr.duplicate(true) if raw_ltr is Dictionary else {}
+	transfer_history.clear()
+	var raw_th = cfg.get_value("career", "transfer_history", [])
+	if raw_th is Array:
+		for item in raw_th:
+			if item is Dictionary:
+				transfer_history.append(item)
+	last_slave_upgrade_note = ""
+	slave_origin_id = str(cfg.get_value("career", "slave_origin_id", "market"))
+	if not LT.ORIGINS.has(slave_origin_id):
+		slave_origin_id = "market"
+	sacramentum_taken = bool(cfg.get_value("career", "sacramentum_taken", true))
+	emperor_abolition_phase = str(cfg.get_value("career", "emperor_abolition_phase", ""))
+	emperor_abolition_decree_year = int(cfg.get_value("career", "emperor_abolition_decree_year", 0))
+	premises_type = str(cfg.get_value("career", "premises_type", "rented" if role == Role.LANISTA else ("owned" if is_political_role() else "")))
+	hired_doctor_quarters = maxi(0, int(cfg.get_value("career", "hired_doctor_quarters", 0)))
+	lanista_auctorati_offers.clear()
+	var raw_ao = cfg.get_value("career", "lanista_auctorati_offers", [])
+	if raw_ao is Array:
+		for item in raw_ao:
+			if item is Dictionary:
+				lanista_auctorati_offers.append(item)
+	if manages_roster() and lanista_auctorati_offers.is_empty():
+		generate_lanista_auctorati_offers()
 	for i in roster.size():
 		if not roster[i].has("age"):
 			roster[i]["age"] = 19 + posmod(RN.stable_hash(str(roster[i].get("name", i))), 9)
@@ -3487,7 +3652,7 @@ func era_market_cost(af: Dictionary) -> int:
 func can_recruit_market_gladiator(ai_id: int) -> bool:
 	if not active or not manages_roster():
 		return false
-	if living_roster_count() >= LANISTA_MAX_ROSTER:
+	if living_roster_count() >= barracks_roster_capacity():
 		return false
 	for f in market_gladiators():
 		if int(f.get("id", -1)) == ai_id:
@@ -3500,8 +3665,9 @@ func can_recruit_market_gladiator(ai_id: int) -> bool:
 func recruit_market_gladiator(ai_id: int) -> Dictionary:
 	if not active or not manages_roster():
 		return {"ok": false, "reason": "Only Lanista or Political careers can recruit from the market."}
-	if living_roster_count() >= LANISTA_MAX_ROSTER:
-		return {"ok": false, "reason": "Your ludus roster is full (%d/%d)." % [living_roster_count(), LANISTA_MAX_ROSTER]}
+	var cap_r := barracks_roster_capacity()
+	if living_roster_count() >= cap_r:
+		return {"ok": false, "reason": "Your barracks are full (%d/%d). Upgrade Barracks (Cellae) to house more fighters." % [living_roster_count(), cap_r]}
 	ensure_world_state()
 	var pool: Array = world_state.get("ai_gladiators", [])
 	var found_idx := -1
@@ -3991,50 +4157,74 @@ func training_facility_multiplier() -> float:
 	return (1.0 + 0.10 * float(lt)) * RomanUniverse.FACILITY_TOOLS_MULT[tt]
 
 
-func facility_info(facility_id: String) -> Dictionary:
+func facility_info(facility_id: String, latin: bool = false) -> Dictionary:
 	match facility_id:
-		"ludus":
-			var t := clampi(ludus_tier, 0, 3)
-			var max_t := 3
+		"ludus", "yard":
+			var max_t := LT.PREMISES_RENT_MAX_YARD_TIER if (role == Role.LANISTA and premises_type == "rented") else 3
+			var t := clampi(ludus_tier, 0, max_t)
 			return {
 				"id": "ludus",
-				"title": "Ludus Quarters",
+				"title": "Area et Pali" if latin else "Training Yard & Palus Posts",
 				"tier": t,
 				"max_tier": max_t,
-				"label": RomanUniverse.ludus_tier_name(t),
-				"next_label": RomanUniverse.ludus_tier_name(t + 1) if t < max_t else "Maxed",
-				"next_cost": RomanUniverse.FACILITY_LUDUS_COSTS[t + 1] if t < max_t else 0,
+				"label": LT.facility_tier_label("ludus", t, latin),
+				"next_label": LT.facility_tier_label("ludus", t + 1, latin) if t < max_t else ("Maximus" if latin else "Maxed"),
+				"next_cost": LT.YARD_COSTS[t + 1] if t < max_t else 0,
 			}
 		"infirmary":
-			var t := clampi(infirmary_tier, 0, 2)
-			var max_t := 2
+			var t := clampi(infirmary_tier, 0, 3)
+			var max_t := 3
 			return {
 				"id": "infirmary",
-				"title": "Infirmary (Valetudinarium)",
+				"title": "Valetudinarium" if latin else "Infirmary & Medici",
 				"tier": t,
 				"max_tier": max_t,
-				"label": RomanUniverse.infirmary_tier_name(t),
-				"next_label": RomanUniverse.infirmary_tier_name(t + 1) if t < max_t else "Maxed",
-				"next_cost": RomanUniverse.FACILITY_INFIRMARY_COSTS[t + 1] if t < max_t else 0,
+				"label": LT.facility_tier_label("infirmary", t, latin),
+				"next_label": LT.facility_tier_label("infirmary", t + 1, latin) if t < max_t else ("Maximus" if latin else "Maxed"),
+				"next_cost": LT.INFIRMARY_COSTS[t + 1] if t < max_t else 0,
+			}
+		"kitchen":
+			var t := clampi(kitchen_tier, 0, 3)
+			var max_t := 3
+			return {
+				"id": "kitchen",
+				"title": "Culina (Victus Hordearii)" if latin else "Kitchen & Diet",
+				"tier": t,
+				"max_tier": max_t,
+				"label": LT.facility_tier_label("kitchen", t, latin),
+				"next_label": LT.facility_tier_label("kitchen", t + 1, latin) if t < max_t else ("Maximus" if latin else "Maxed"),
+				"next_cost": LT.KITCHEN_COSTS[t + 1] if t < max_t else 0,
+			}
+		"barracks":
+			var t := clampi(barracks_tier, 0, 3)
+			var max_t := 3
+			return {
+				"id": "barracks",
+				"title": "Cellae (Habitacula)" if latin else "Barracks (Cellae)",
+				"tier": t,
+				"max_tier": max_t,
+				"label": LT.facility_tier_label("barracks", t, latin),
+				"next_label": LT.facility_tier_label("barracks", t + 1, latin) if t < max_t else ("Maximus" if latin else "Maxed"),
+				"next_cost": LT.BARRACKS_COSTS[t + 1] if t < max_t else 0,
 			}
 		"armoury":
 			var t := clampi(armoury_tier, 0, 2)
 			var max_t := 2
 			return {
 				"id": "armoury",
-				"title": "Armoury",
+				"title": "Armamentarium" if latin else "Armoury & Smith",
 				"tier": t,
 				"max_tier": max_t,
-				"label": RomanUniverse.armoury_tier_name(t),
-				"next_label": RomanUniverse.armoury_tier_name(t + 1) if t < max_t else "Maxed",
-				"next_cost": RomanUniverse.FACILITY_ARMOURY_COSTS[t + 1] if t < max_t else 0,
+				"label": LT.facility_tier_label("armoury", t, latin),
+				"next_label": LT.facility_tier_label("armoury", t + 1, latin) if t < max_t else ("Maximus" if latin else "Maxed"),
+				"next_cost": LT.ARMOURY_COSTS[t + 1] if t < max_t else 0,
 			}
 		"training_tools":
 			var t := clampi(training_tools_tier, 0, 2)
 			var max_t := 2
 			return {
 				"id": "training_tools",
-				"title": "Training Tools",
+				"title": "Instrumenta" if latin else "Training Tools",
 				"tier": t,
 				"max_tier": max_t,
 				"label": RomanUniverse.tools_tier_name(t),
@@ -4071,14 +4261,23 @@ func upgrade_facility(facility_id: String) -> Dictionary:
 	denarii -= cost
 	var new_tier := int(info["tier"]) + 1
 	match facility_id:
-		"ludus":
+		"ludus", "yard":
 			ludus_tier = new_tier
+			if new_tier >= 1:
+				training_tools_tier = maxi(training_tools_tier, mini(new_tier, 2))
+			if new_tier >= 2:
+				owned_by_real_ludus = true
 		"infirmary":
 			infirmary_tier = new_tier
+		"kitchen":
+			kitchen_tier = new_tier
+		"barracks":
+			barracks_tier = new_tier
 		"armoury":
 			armoury_tier = new_tier
 		"training_tools":
 			training_tools_tier = new_tier
+	_refresh_quarter_hours()
 	var new_label := str(info["next_label"])
 	record_ledger("facility", -cost, "Upgraded %s to %s" % [str(info["title"]), new_label])
 	last_log = "Upgraded %s to %s (-%dd)." % [str(info["title"]), new_label, cost]
@@ -4086,14 +4285,359 @@ func upgrade_facility(facility_id: String) -> Dictionary:
 	return {"ok": true, "message": last_log, "tier": new_tier, "cost": cost, "label": new_label}
 
 
-func facilities_summary() -> String:
-	return "%s · %s · %s · %s" % [
-		RomanUniverse.ludus_tier_name(ludus_tier),
-		RomanUniverse.infirmary_tier_name(infirmary_tier),
-		RomanUniverse.tools_tier_name(training_tools_tier),
-		RomanUniverse.armoury_tier_name(armoury_tier),
+func facilities_summary(latin: bool = false) -> String:
+	return "%s · %s · %s · %s · %s" % [
+		LT.facility_tier_label("ludus", ludus_tier, latin),
+		LT.facility_tier_label("infirmary", infirmary_tier, latin),
+		LT.facility_tier_label("kitchen", kitchen_tier, latin),
+		LT.facility_tier_label("barracks", barracks_tier, latin),
+		LT.facility_tier_label("armoury", armoury_tier, latin),
 	]
 
+
+# ---------------------------------------------------------------------------
+# Sprint 9 (Jobs 39, 61, 41, 67): Workout Hours, Detraining, Mini-Game Drills,
+# Slave Progression/Transfers, Origin/Sacramentum & Auctorati Recruiting
+# ---------------------------------------------------------------------------
+
+func _refresh_quarter_hours() -> void:
+	quarter_hours_max = LT.effective_quarter_hours(health, kitchen_tier, barracks_tier)
+	quarter_hours_left = quarter_hours_max
+
+
+func _mark_stat_trained(stat: String) -> void:
+	match stat:
+		"strength":
+			trained_this_quarter["strength"] = true
+		"endurance", "toughness":
+			trained_this_quarter["conditioning"] = true
+		"skill", "speed":
+			trained_this_quarter["weapon"] = true
+
+
+func _apply_quarterly_decay_and_reset_hours() -> void:
+	var decay := LT.compute_quarter_decay(neglect_counts, trained_this_quarter, active_fighter_age(), kitchen_tier)
+	neglect_counts = decay["neglect"]
+	last_decay_note_en = str(decay["note_en"])
+	last_decay_note_la = str(decay["note_la"])
+	var d: Dictionary = decay["deltas"]
+	if _has_living_active_fighter():
+		strength_bonus = maxf(LT.DECAY_FLOOR_BONUS, snappedf(strength_bonus + float(d["strength"]), 0.005))
+		endurance_bonus = maxf(LT.DECAY_FLOOR_BONUS, snappedf(endurance_bonus + float(d["endurance"]), 0.005))
+		toughness_bonus = maxf(LT.DECAY_FLOOR_BONUS, snappedf(toughness_bonus + float(d["toughness"]), 0.005))
+		skill_bonus = maxf(LT.DECAY_FLOOR_BONUS, snappedf(skill_bonus + float(d["skill"]), 0.005))
+		speed_bonus = maxf(LT.DECAY_FLOOR_BONUS, snappedf(speed_bonus + float(d["speed"]), 0.005))
+		_sync_to_selected_fighter()
+	trained_this_quarter = {"strength": false, "conditioning": false, "weapon": false}
+	var nat_drop := 24.0 * LT.kitchen_recovery_mult(kitchen_tier)
+	fatigue = maxf(0.0, snappedf(fatigue - nat_drop, 0.5))
+	_refresh_quarter_hours()
+
+
+func take_sacramentum() -> void:
+	sacramentum_taken = true
+	save_to_disk()
+
+
+func can_run_drill(drill_id: String) -> Dictionary:
+	if not active or not _has_living_active_fighter():
+		return {"ok": false, "reason_en": "No active fighter ready to train.", "reason_la": "Nullus gladiator paratus."}
+	var unlock := LT.is_drill_unlocked(drill_id, ludus_tier, training_tools_tier, owned_by_real_ludus, role == Role.SLAVE)
+	if not bool(unlock["unlocked"]):
+		return {"ok": false, "reason_en": str(unlock["reason_en"]), "reason_la": str(unlock["reason_la"])}
+	var spec: Dictionary = LT.DRILL_SPECS[drill_id]
+	var h_cost := int(spec["hours"])
+	if quarter_hours_left < h_cost:
+		return {
+			"ok": false,
+			"reason_en": "Not enough workout hours left this quarter (%dh left, %dh needed)." % [quarter_hours_left, h_cost],
+			"reason_la": "Horarum parum reliquum (%dh / %dh)." % [quarter_hours_left, h_cost],
+		}
+	if fatigue >= LT.FATIGUE_HARD_LIMIT:
+		return {
+			"ok": false,
+			"reason_en": "Too fatigued (%d%%) — recover in the infirmary or barracks first." % int(round(fatigue)),
+			"reason_la": "Nimis fessus (%d%%) — requiesce primum." % int(round(fatigue)),
+		}
+	return {"ok": true, "reason_en": "", "reason_la": ""}
+
+
+## Job 61: Applies the outcome of an interactive training mini-game (score in 0.0..1.0).
+func complete_training_drill(drill_id: String, score_0_to_1: float) -> Dictionary:
+	var gate := can_run_drill(drill_id)
+	if not bool(gate["ok"]):
+		return {"ok": false, "message": str(gate["reason_en"]), "message_la": str(gate["reason_la"])}
+	var stats_now := effective_stats_100()
+	var ceils := {}
+	for sk in ["strength", "speed", "endurance", "toughness", "skill", "bravery"]:
+		ceils[sk] = stat_ceiling_100(sk)
+	var fac_mult := LT.yard_training_mult(ludus_tier) * RomanUniverse.FACILITY_TOOLS_MULT[clampi(training_tools_tier, 0, 2)]
+	var age_f := RomanUniverse.growth_age_factor(active_fighter_age())
+	var res := LT.evaluate_drill_result(
+		drill_id, score_0_to_1, active_fighter_potentials(), fac_mult, age_f, fatigue, stats_now, ceils
+	)
+	if not bool(res.get("ok", false)):
+		return {"ok": false, "message": "Invalid training drill."}
+
+	var cap := train_cap_for_role()
+	var gains: Dictionary = res["gains"]
+	var applied: Dictionary = {}
+	for sk in gains.keys():
+		var g := float(gains[sk])
+		if g <= 0.0:
+			applied[sk] = 0.0
+			continue
+		var max_b := _max_bonus_for_ceiling(sk, cap)
+		match sk:
+			"strength":
+				var before := strength_bonus
+				strength_bonus = minf(max_b, snappedf(strength_bonus + g, 0.005))
+				applied[sk] = snappedf(strength_bonus - before, 0.005)
+			"speed":
+				var before := speed_bonus
+				speed_bonus = minf(max_b, snappedf(speed_bonus + g, 0.005))
+				applied[sk] = snappedf(speed_bonus - before, 0.005)
+			"endurance":
+				var before := endurance_bonus
+				endurance_bonus = minf(max_b, snappedf(endurance_bonus + g, 0.005))
+				applied[sk] = snappedf(endurance_bonus - before, 0.005)
+			"toughness":
+				var before := toughness_bonus
+				toughness_bonus = minf(max_b, snappedf(toughness_bonus + g, 0.005))
+				applied[sk] = snappedf(toughness_bonus - before, 0.005)
+			"skill":
+				var before := skill_bonus
+				skill_bonus = minf(max_b, snappedf(skill_bonus + g, 0.005))
+				applied[sk] = snappedf(skill_bonus - before, 0.005)
+			"bravery":
+				var before := bravery_bonus
+				bravery_bonus = minf(max_b, snappedf(bravery_bonus + g, 0.005))
+				applied[sk] = snappedf(bravery_bonus - before, 0.005)
+
+	quarter_hours_left = maxi(0, quarter_hours_left - int(res["hours_cost"]))
+	fatigue = minf(LT.FATIGUE_MAX, snappedf(fatigue + float(res["fatigue_cost"]), 0.5))
+	var cat := str(res["category"])
+	trained_this_quarter[cat] = true
+	if drill_id == "palus":
+		trained_this_quarter["strength"] = true
+	if actions_left > 0:
+		actions_left -= 1
+	_sync_to_selected_fighter()
+
+	var spec: Dictionary = LT.DRILL_SPECS[drill_id]
+	var gain_parts: Array[String] = []
+	for sk in applied.keys():
+		if float(applied[sk]) > 0.0:
+			gain_parts.append("%s +%d" % [sk.substr(0, 3).to_upper(), int(round(float(applied[sk]) * 100.0))])
+	var gain_str := ", ".join(gain_parts) if not gain_parts.is_empty() else "ceiling reached"
+	last_log = "%s — %s (%d%%): %s [-%dh, fatigue %d%%]." % [
+		str(spec["name_en"]), str(res["grade_en"]), int(round(float(res["score"]) * 100.0)),
+		gain_str, int(res["hours_cost"]), int(round(fatigue))]
+	save_to_disk()
+	res["applied_gains"] = applied
+	res["message"] = last_log
+	return res
+
+
+## Job 39: Spend workout hours on structured recovery (barley meal, massage, infirmary rest).
+func recover_in_ludus() -> Dictionary:
+	if not active or not _has_living_active_fighter():
+		return {"ok": false, "message": "No active fighter."}
+	if quarter_hours_left < LT.RECOVERY_HOURS:
+		return {"ok": false, "message": "Not enough hours left this quarter (%dh left)." % quarter_hours_left}
+	quarter_hours_left -= LT.RECOVERY_HOURS
+	var k_mult := LT.kitchen_recovery_mult(kitchen_tier)
+	var f_drop := snappedf(LT.RECOVERY_BASE_FATIGUE_DROP * k_mult + float(infirmary_tier) * 5.0, 0.5)
+	var hp_gain := snappedf((12.0 + float(infirmary_tier) * 8.0) * k_mult, 0.5)
+	var before_hp := health
+	var before_fat := fatigue
+	fatigue = maxf(0.0, fatigue - f_drop)
+	health = minf(START_HEALTH, health + hp_gain)
+	_sync_to_selected_fighter()
+	last_log = "Ludus recovery (%s): -%d%% fatigue, +%d HP [-%dh]." % [
+		LT.facility_tier_label("kitchen", kitchen_tier, false),
+		int(round(before_fat - fatigue)), int(round(health - before_hp)), LT.RECOVERY_HOURS]
+	save_to_disk()
+	return {
+		"ok": true,
+		"message": last_log,
+		"fatigue_dropped": before_fat - fatigue,
+		"hp_healed": health - before_hp,
+	}
+
+
+## Job 39 & 61: Slave transfer / sale to a wealthier lanista in a bigger region.
+## Sale proceeds go to the SELLING lanista, NOT the slave gladiator!
+func transfer_slave_to_lanista(target_region_tier: int, buyer_name: String = "", buyer_school: String = "") -> Dictionary:
+	if role != Role.SLAVE:
+		return {"ok": false, "message": "Only slave gladiators are sold between lanistae."}
+	var new_region := clampi(target_region_tier, 1, 2)
+	var seller_name := lanista_name
+	var seller_school := school_name
+	var sale_price := (95 + wins * 25 + fame * 2) if new_region == 1 else (220 + wins * 40 + fame * 3)  ## ASSUMED
+	var new_lanista := buyer_name if not buyer_name.is_empty() else RN.lanista("%d:buyer:%d:%d" % [name_seed, new_region, transfer_history.size()])
+	var region_city := "Capua" if new_region == 1 else "Rome"
+	var new_school := buyer_school if not buyer_school.is_empty() else ("Ludus %s — %s" % [new_lanista.split(" ")[0], region_city])
+
+	lanista_name = new_lanista
+	school_name = new_school
+	slave_region_tier = new_region
+	owned_by_real_ludus = true
+	if new_region == 1:
+		ludus_tier = maxi(ludus_tier, 2)
+		training_tools_tier = maxi(training_tools_tier, 1)
+		infirmary_tier = maxi(infirmary_tier, 1)
+		kitchen_tier = maxi(kitchen_tier, 1)
+		armoury_tier = maxi(armoury_tier, 1)
+		current_arena_id = "capua"
+	else:
+		ludus_tier = 3
+		training_tools_tier = 2
+		infirmary_tier = maxi(infirmary_tier, 2)
+		kitchen_tier = maxi(kitchen_tier, 2)
+		armoury_tier = 2
+		current_arena_id = "colosseum"
+
+	# Peculium transfers cleanly to the new ludus; sale price goes to the selling lanista (NOT denarii!).
+	var rec := {
+		"date": current_date_label(),
+		"seller_lanista": seller_name,
+		"seller_school": seller_school,
+		"buyer_lanista": new_lanista,
+		"buyer_school": new_school,
+		"sale_price_to_seller": sale_price,
+		"slave_received": 0,
+		"peculium_preserved": denarii,
+		"region_tier": new_region,
+		"region_city": region_city,
+	}
+	last_transfer_record = rec
+	transfer_history.append(rec)
+	_refresh_quarter_hours()
+	var msg := "Sold by %s to %s (%s) for %dd (proceeds went to %s; your %dd peculium transferred). Real ludus sparring & valetudinarium unlocked!" % [
+		seller_name, new_lanista, new_school, sale_price, seller_name, denarii]
+	last_log = msg
+	save_to_disk()
+	return {"ok": true, "message": msg, "record": rec}
+
+
+## Job 61: Evaluates earned gear upgrades, infirmary care improvements & cross-region trades for Slave fighters.
+func evaluate_slave_progression() -> Dictionary:
+	if role != Role.SLAVE:
+		return {"upgraded": false, "transferred": false, "note": ""}
+	var notes: Array[String] = []
+	var upgraded := false
+	var transferred := false
+
+	# Cross-region transfers based on wins & fame (ASSUMED thresholds).
+	if slave_region_tier == 0 and (wins >= 2 or fame >= 25):
+		var tr1 := transfer_slave_to_lanista(1)
+		if bool(tr1["ok"]):
+			transferred = true
+			notes.append(str(tr1["message"]))
+	elif slave_region_tier == 1 and wins >= 4 and fame >= 55:
+		var tr2 := transfer_slave_to_lanista(2)
+		if bool(tr2["ok"]):
+			transferred = true
+			notes.append(str(tr2["message"]))
+
+	# Earned armour/weapon upgrades & medical care via wins and crowd popularity (Job 61).
+	if (wins >= 4 or fame >= 65) and gear_tier < GearTier.MASTERWORK:
+		gear_tier = GearTier.MASTERWORK
+		gear_condition = 100.0
+		infirmary_tier = maxi(infirmary_tier, 2)
+		upgraded = true
+		notes.append("Your lanista rewarded your fame with ornate champion gear and full valetudinarium care.")
+	elif (wins >= 2 or fame >= 25) and gear_tier < GearTier.STANDARD:
+		gear_tier = GearTier.STANDARD
+		gear_condition = 100.0
+		if owned_by_real_ludus:
+			infirmary_tier = maxi(infirmary_tier, 1)
+		upgraded = true
+		notes.append("Your lanista upgraded you from worn issue to reinforced, well-fitted armour & weapons.")
+
+	last_slave_upgrade_note = " ".join(notes)
+	return {"upgraded": upgraded, "transferred": transferred, "note": last_slave_upgrade_note}
+
+
+## Job 67: Generates quarterly Free Auctorati volunteer recruiting offers for a Lanista.
+func generate_lanista_auctorati_offers() -> void:
+	lanista_auctorati_offers.clear()
+	if not manages_roster():
+		return
+	var used: Array = []
+	for rf in roster:
+		used.append(str(rf.get("name", "")))
+	for i in 3:
+		var k := _pick_recruit_kind(-1 if i == 0 else int(lanista_auctorati_offers[i - 1]["kind"]))
+		var nm := _pick_unused_name(used)
+		used.append(nm)
+		var age := _rng.randi_range(21, 29)
+		var h_cm := SF.roll_height_cm(_rng)
+		var w_kg := SF.roll_weight_kg(_rng, h_cm)
+		var scaeva := SF.roll_is_left_handed(_rng)
+		var pots := SF.roll_potentials(_rng, h_cm, w_kg)
+		var bonus := 22 + i * 10           ## ASSUMED signing bonus (denarii)
+		var wage := 8 + i * 3              ## ASSUMED quarterly wage (denarii)
+		lanista_auctorati_offers.append({
+			"name": nm,
+			"kind": k,
+			"age": age,
+			"height_cm": h_cm,
+			"weight_kg": w_kg,
+			"is_left_handed": scaeva,
+			"potentials": pots,
+			"talent": float(pots["overall"]),
+			"signing_bonus": bonus,
+			"quarterly_wage": wage,
+			"purse_share": FREE_BONUS_SHARE,
+			"status": "free",
+		})
+
+
+func can_sign_auctoratus_recruit(offer_index: int) -> Dictionary:
+	if not active or not manages_roster():
+		return {"ok": false, "reason": "Only a Lanista or patron can sign auctorati."}
+	if living_roster_count() >= barracks_roster_capacity():
+		return {"ok": false, "reason": "Barracks full (%d/%d). Upgrade Barracks (Cellae) first." % [living_roster_count(), barracks_roster_capacity()]}
+	if offer_index < 0 or offer_index >= lanista_auctorati_offers.size():
+		return {"ok": false, "reason": "Invalid auctoratus offer."}
+	var o: Dictionary = lanista_auctorati_offers[offer_index]
+	var cost := int(o["signing_bonus"])
+	if denarii < cost:
+		return {"ok": false, "reason": "Need %dd signing bonus (have %dd)." % [cost, denarii]}
+	return {"ok": true, "reason": "", "cost": cost}
+
+
+func sign_auctoratus_recruit(offer_index: int) -> Dictionary:
+	var check := can_sign_auctoratus_recruit(offer_index)
+	if not bool(check["ok"]):
+		return {"ok": false, "message": str(check["reason"])}
+	var o: Dictionary = lanista_auctorati_offers[offer_index]
+	var cost := int(o["signing_bonus"])
+	denarii -= cost
+	var f := _make_roster_fighter(
+		str(o["name"]), int(o["kind"]), GearTier.STANDARD, 0.0, 0.0, 0.0
+	)
+	f["age"] = int(o["age"])
+	f["height_cm"] = int(o["height_cm"])
+	f["weight_kg"] = float(o["weight_kg"])
+	f["is_left_handed"] = bool(o["is_left_handed"])
+	f["potentials"] = (o["potentials"] as Dictionary).duplicate(true)
+	f["talent"] = float(o["talent"])
+	f["contract_status"] = "auctoratus"
+	f["quarterly_wage"] = int(o["quarterly_wage"])
+	roster.append(f)
+	lanista_auctorati_offers.remove_at(offer_index)
+	if selected_fighter_index < 0 or selected_fighter_index >= roster.size() or not bool(roster[selected_fighter_index].get("alive", false)):
+		selected_fighter_index = roster.size() - 1
+		_sync_from_selected_fighter()
+		schedule_next_bout()
+	record_ledger("recruit", -cost, "Signed free auctoratus %s (%s)" % [str(f["name"]), Fighter.class_name_of(int(f["kind"]))])
+	last_log = "Signed free auctoratus %s (%s) for %dd signing bonus (+%dd/quarter wage)." % [
+		str(f["name"]), Fighter.class_name_of(int(f["kind"])), cost, int(o["quarterly_wage"])]
+	save_to_disk()
+	return {"ok": true, "message": last_log, "fighter": f}
 
 func world_amphitheatres() -> Dictionary:
 	ensure_world_state()

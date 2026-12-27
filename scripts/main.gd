@@ -184,7 +184,7 @@ func _start_fresh_career() -> void:
 	var chosen_role: int = menu.get_selected_role()
 	if not legacy.is_role_unlocked(chosen_role):
 		chosen_role = CareerState.Role.SLAVE
-	career.start_role(chosen_role, menu.get_player_kind(), 0, menu.get_selected_era_id_for_start())
+	career.start_role(chosen_role, menu.get_player_kind(), 0, menu.get_selected_era_id_for_start(), menu.get_selected_origin_id())
 	legacy.record_run_started(chosen_role)
 	legacy.save_to_disk(career.legacy_path)
 	career.save_to_disk()
@@ -608,6 +608,38 @@ func _on_ludus_action(action_id: String) -> void:
 			career.upgrade_facility("armoury")
 		"upgrade_training_tools":
 			career.upgrade_facility("training_tools")
+		"upgrade_kitchen":
+			career.upgrade_facility("kitchen")
+		"upgrade_barracks":
+			career.upgrade_facility("barracks")
+		"recover_ludus":
+			career.recover_in_ludus()
+		"work_doctor":
+			career.work_as_hired_doctor()
+		"buy_out_premises":
+			career.buy_out_rented_premises()
+		"take_sacramentum":
+			career.take_sacramentum()
+		"found_rented":
+			if career.promote_to_lanista("rented"):
+				legacy.load_from_disk(career.legacy_path)
+				menu.set_legacy(legacy)
+				menu.show_ludus(career)
+		"found_owned":
+			if career.promote_to_lanista("owned"):
+				legacy.load_from_disk(career.legacy_path)
+				menu.set_legacy(legacy)
+				menu.show_ludus(career)
+		_:
+			if action_id.begins_with("drill_result:"):
+				var parts := action_id.split(":")
+				if parts.size() >= 3:
+					career.complete_training_drill(parts[1], float(parts[2]))
+			elif action_id.begins_with("sign_auctoratus:"):
+				var idx_a := int(action_id.substr("sign_auctoratus:".length()))
+				var sres := career.sign_auctoratus_recruit(idx_a)
+				if bool(sres.get("ok", false)):
+					_preview_career_fighters()
 	career.save_to_disk()
 	career.autosave()
 	menu.refresh_ludus(career)

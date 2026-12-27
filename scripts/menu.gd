@@ -89,6 +89,9 @@ var _new_career_back_button: Button
 var _career_type_buttons: Array[Button] = []
 var _career_type_row: Control
 var _slave_lanista_assign_label: Label
+var _origin_row: HBoxContainer
+var _origin_buttons: Dictionary = {}
+var _selected_origin_id: String = "pow"
 var _page: int = Page.MAIN
 
 # Job 27: Options screen (Music, Sound Effects, Violence / Gore).
@@ -1110,6 +1113,8 @@ func _build_new_career_screen() -> Control:
 	column.add_child(_career_type_row)
 	_slave_lanista_assign_label = _make_label("Lanista assigns your style from your rolled physique & stats", 19, Color(0.95, 0.85, 0.55))
 	column.add_child(_slave_lanista_assign_label)
+	_origin_row = _make_origin_row()
+	column.add_child(_origin_row)
 	column.add_child(_make_era_row())
 	# Sprint 1: show (and allow changing) the slot the new career autosaves into.
 	var slot_row := HBoxContainer.new()
@@ -1291,6 +1296,9 @@ func _refresh_career_type_buttons() -> void:
 		_career_type_row.visible = not is_slave_role
 	if _slave_lanista_assign_label != null:
 		_slave_lanista_assign_label.visible = is_slave_role
+	if _origin_row != null:
+		_origin_row.visible = (_selected_role == CareerState.Role.SLAVE)
+		_refresh_origin_buttons()
 	for button in _career_type_buttons:
 		var selected := int(button.get_meta("kind")) == _player_kind
 		button.modulate = Color(1.0, 0.86, 0.4) if selected else Color(0.82, 0.82, 0.86)
@@ -1379,3 +1387,42 @@ class RudisLogo extends Control:
 		draw_rect(Rect2(size.x * 0.29, mid - 14, 12, 28), dark_wood)
 		draw_rect(Rect2(size.x * 0.12, mid - 4, size.x * 0.17, 8), Color(0.55, 0.36, 0.17))
 		draw_circle(Vector2(size.x * 0.1, mid), 7, dark_wood)
+
+
+## Sprint 9 (Job 41): Slave origin selector on New Career screen (Fik Meijer).
+func _make_origin_row() -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 10)
+	var lbl := _make_label("Origin:", 20, Color(0.95, 0.84, 0.48))
+	row.add_child(lbl)
+	var opts := [
+		["pow", "Prisoner of War"],
+		["criminal", "Condemned Criminal"],
+		["market", "Slave Market"],
+	]
+	_origin_buttons.clear()
+	for pair in opts:
+		var oid := str(pair[0])
+		var btn := UiArt.make_button(str(pair[1]), Vector2(210, 54), 17)
+		btn.pressed.connect(func() -> void: select_origin(oid))
+		_origin_buttons[oid] = btn
+		row.add_child(btn)
+	_refresh_origin_buttons()
+	return row
+
+
+func select_origin(origin_id: String) -> void:
+	if _origin_buttons.has(origin_id):
+		_selected_origin_id = origin_id
+		_refresh_origin_buttons()
+
+
+func get_selected_origin_id() -> String:
+	return _selected_origin_id
+
+
+func _refresh_origin_buttons() -> void:
+	for oid in _origin_buttons.keys():
+		var b: Button = _origin_buttons[oid]
+		b.modulate = Color(1.0, 0.88, 0.42) if str(oid) == _selected_origin_id else Color(0.78, 0.78, 0.82)

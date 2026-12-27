@@ -1,6 +1,8 @@
 class_name LudusScreen
 extends Control
 const SF = preload("res://scripts/style_fit.gd")
+const LT = preload("res://scripts/ludus_training.gd")
+const MinigameScript = preload("res://scripts/training_minigame_overlay.gd")
 ## Phase 1, 2 & Sprint 2 (Jobs 9, 10 & 30): Capua Ludus management screen,
 ## persistent top status bar, auctoramentum contracts, palus training,
 ## quarterly calendar, and post-bout 3-way Rudis/contract choice screen.
@@ -105,6 +107,22 @@ var _balcony_opinion_label: Label
 var _training_profile_label: Label
 var _facilities_panel: PanelContainer
 var _facility_buttons: Dictionary = {}
+var _premises_buyout_button: Button
+var _workout_hours_label: Label
+var _train_grid: GridContainer
+var _drill_buttons: Dictionary = {}
+var _recover_ludus_button: Button
+var _empty_roster_label: Label
+var _free_progression_row: HBoxContainer
+var _free_doctor_button: Button
+var _free_rent_button: Button
+var _free_buy_button: Button
+var _minigame_overlay: Control
+var _sacramentum_overlay: Control
+var _sacramentum_title: Label
+var _sacramentum_body: Label
+var _sacramentum_oath: Label
+var _wld_auctorati_rows: Array[Dictionary] = []
 var _wld_economy_label: Label
 var _wld_amph_index: int = 0
 var _wld_amph_title: Label
@@ -165,6 +183,13 @@ func _ready() -> void:
 	_hub_panel_overlay = _build_hub_panel_overlay()
 	add_child(_hub_panel_overlay)
 	_hub_panel_overlay.visible = false
+	_minigame_overlay = MinigameScript.new()
+	_minigame_overlay.drill_completed.connect(func(did: String, sc: float) -> void:
+		action_requested.emit("drill_result:%s:%.3f" % [did, sc]))
+	add_child(_minigame_overlay)
+	_sacramentum_overlay = _build_sacramentum_overlay()
+	add_child(_sacramentum_overlay)
+	_sacramentum_overlay.visible = false
 	var terms_settings := get_node_or_null("/root/Settings")
 	if terms_settings != null and terms_settings.has_signal("terms_changed"):
 		terms_settings.terms_changed.connect(_on_terms_changed)
@@ -180,6 +205,11 @@ func show_ludus(career: CareerState) -> void:
 	_ludus_view.visible = true
 	_result_view.visible = false
 	refresh(career)
+	if _sacramentum_overlay != null:
+		var need_oath := career != null and career.role == CareerState.Role.SLAVE and not career.sacramentum_taken
+		_sacramentum_overlay.visible = need_oath
+		if need_oath:
+			_refresh_sacramentum_overlay(career)
 	if not _enter_arena_button.disabled:
 		_enter_arena_button.grab_focus()
 
@@ -1126,20 +1156,67 @@ func refresh(career: CareerState) -> void:
 		_hospital_summary_label.text = "Facility: %s (Medicus: +%d HP for %dd). Or rest a full quarter to heal +40 HP & advance time." % [
 			RomanUniverse.infirmary_tier_name(career.infirmary_tier), m_heal, m_cost]
 
+	# Sprint 9 (Jobs 39 & 61): Refresh workout hours, fatigue, decay note & interactive mini-game drills.
+	var use_la := Terminology.use_latin()
+	if _workout_hours_label != null:
+		var decay_n := career.last_decay_note_la if use_la else career.last_decay_note_en
+		var decay_tail := ("  |  " + decay_n) if not decay_n.is_empty() else ""
+		var school_tag := "Real Ludus" if career.owned_by_real_ludus else "Small Provincial Yard"
+		_workout_hours_label.text = "Workout Hours: %dh / %dh  ·  Fatigue: %d%%  ·  %s%s" % [
+			career.quarter_hours_left, career.quarter_hours_max, int(round(career.fatigue)), school_tag, decay_tail]
+	if _train_grid != null:
+		# Slave training uses the interactive mini-game drills (passive single-stat buttons hidden for Slave).
+		_train_grid.visible = (career.role != CareerState.Role.SLAVE)
+	for did in ["palus", "conditioning", "sparring"]:
+		var dbtn: Button = _drill_buttons.get(did)
+		if dbtn == null:
+			continue
+		var spec_d: Dictionary = LT.DRILL_SPECS[did]
+		var gate := career.can_run_drill(did)
+		var title_d := str(spec_d["name_la"] if use_la else spec_d["name_en"])
+		if bool(gate["ok"]):
+			dbtn.text = "%s\n-%dh · +%d%% Fatigue" % [title_d, int(spec_d["hours"]), int(round(float(spec_d["fatigue"])))]
+			dbtn.disabled = false
+		else:
+			var rsn := str(gate["reason_la"] if use_la else gate["reason_en"])
+			dbtn.text = "%s (Locked)\n%s" % [title_d, rsn]
+			dbtn.disabled = true
+	if _recover_ludus_button != null:
+		_recover_ludus_button.disabled = (career.quarter_hours_left < LT.RECOVERY_HOURS or not career.active or (career.manages_roster() and career.living_roster_count() == 0))
+
+	if _empty_roster_label != null:
+		_empty_roster_label.visible = (career.manages_roster() and career.living_roster_count() == 0)
+
+	if _free_progression_row != null:
+		_free_progression_row.visible = (career.role == CareerState.Role.FREE_GLADIATOR and career.active)
+		if _free_progression_row.visible:
+			_free_doctor_button.text = "Work as Hired Doctor (+%dd/Q)" % LT.DOCTOR_QUARTER_WAGE
+			_free_rent_button.text = "Rent Yard/House (%dd)" % LT.PREMISES_RENT_DEPOSIT
+			_free_rent_button.disabled = not bool(career.can_found_school("rented")["ok"])
+			_free_buy_button.text = "Buy Compound (%dd)" % LT.PREMISES_BUY_COST
+			_free_buy_button.disabled = not bool(career.can_found_school("owned")["ok"])
+
 	if _facilities_panel != null:
 		_facilities_panel.visible = is_lanista
 		if is_lanista:
-			for fid in ["ludus", "infirmary", "training_tools", "armoury"]:
+			for fid in ["ludus", "infirmary", "kitchen", "barracks", "armoury"]:
 				var fbtn: Button = _facility_buttons.get(fid)
 				if fbtn == null:
 					continue
-				var finfo := career.facility_info(fid)
+				var finfo := career.facility_info(fid, use_la)
 				if int(finfo["tier"]) < int(finfo["max_tier"]):
 					fbtn.text = "%s\n-> %s (%dd)" % [str(finfo["label"]), str(finfo["next_label"]), int(finfo["next_cost"])]
 					fbtn.disabled = not career.can_upgrade_facility(fid)
 				else:
 					fbtn.text = "%s\n(Max Tier)" % str(finfo["label"])
 					fbtn.disabled = true
+			if _premises_buyout_button != null:
+				var can_buyout := career.role == CareerState.Role.LANISTA and career.premises_type == "rented"
+				_premises_buyout_button.visible = can_buyout
+				if can_buyout:
+					var bo_cost := LT.PREMISES_BUY_COST - LT.PREMISES_RENT_DEPOSIT
+					_premises_buyout_button.text = "Buy Out Rented Premises (%dd — 0 rent, unlocks Tier 3)" % bo_cost
+					_premises_buyout_button.disabled = (career.denarii < bo_cost)
 
 	var btn_rq: Button = _action_buttons["rest_quarter"]
 	btn_rq.text = "Rest a Quarter (Q+1)\n+40 HP"
@@ -1416,11 +1493,35 @@ func _build_hub_panel_overlay() -> Control:
 	_actions_label = _make_left_label("Quarter Actions Left: 2 / 2", 20, Color(0.96, 0.84, 0.46))
 	training_sec.add_child(_actions_label)
 
+	_workout_hours_label = _make_left_label("Workout Hours: 140h / 140h · Fatigue: 0%", 16, Color(0.90, 0.92, 0.72))
+	_workout_hours_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	training_sec.add_child(_workout_hours_label)
+
 	_training_profile_label = _make_left_label("", 15, Color(0.90, 0.88, 0.78))
 	_training_profile_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	training_sec.add_child(_training_profile_label)
 
+	# Sprint 9 (Jobs 39 & 61): Interactive Courtyard Training Mini-Game Drills (>= 96px tall for touch)
+	var drill_row := HBoxContainer.new()
+	drill_row.add_theme_constant_override("separation", 10)
+	training_sec.add_child(drill_row)
+	for did in ["palus", "conditioning", "sparring"]:
+		var dbtn := _make_styled_button(did, Vector2(220, 96), 16,
+			Color(0.24, 0.16, 0.09, 0.96), Color(0.86, 0.68, 0.30, 1.0))
+		dbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var drill_key := str(did)
+		dbtn.pressed.connect(func() -> void:
+			if _minigame_overlay != null:
+				_minigame_overlay.start_drill(drill_key))
+		_drill_buttons[drill_key] = dbtn
+		drill_row.add_child(dbtn)
+	_recover_ludus_button = _make_styled_button("Ludus Recovery\n-16h · Drop Fatigue", Vector2(180, 96), 15,
+		Color(0.14, 0.22, 0.16, 0.96), Color(0.55, 0.82, 0.52, 1.0))
+	_recover_ludus_button.pressed.connect(func() -> void: action_requested.emit("recover_ludus"))
+	drill_row.add_child(_recover_ludus_button)
+
 	var train_grid := GridContainer.new()
+	_train_grid = train_grid
 	train_grid.columns = 2
 	train_grid.add_theme_constant_override("h_separation", 10)
 	train_grid.add_theme_constant_override("v_separation", 10)
@@ -1488,8 +1589,8 @@ func _build_hub_panel_overlay() -> Control:
 	var fac_row := HBoxContainer.new()
 	fac_row.add_theme_constant_override("separation", 6)
 	fac_box.add_child(fac_row)
-	for fid in ["ludus", "infirmary", "training_tools", "armoury"]:
-		var fbtn := _make_styled_button(fid, Vector2(180, 48), 13,
+	for fid in ["ludus", "infirmary", "kitchen", "barracks", "armoury"]:
+		var fbtn := _make_styled_button(fid, Vector2(150, 52), 12,
 			Color(0.16, 0.20, 0.14, 0.94), Color(0.68, 0.82, 0.50, 0.95))
 		fbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var act_id: String = "upgrade_" + str(fid)
@@ -1497,7 +1598,38 @@ func _build_hub_panel_overlay() -> Control:
 		_facility_buttons[fid] = fbtn
 		_action_buttons[act_id] = fbtn
 		fac_row.add_child(fbtn)
+	_premises_buyout_button = _make_styled_button("Buy Out Rented Premises", Vector2(240, 44), 14,
+		Color(0.22, 0.18, 0.10, 0.95), Color(0.86, 0.72, 0.34, 1.0))
+	_premises_buyout_button.pressed.connect(func() -> void: action_requested.emit("buy_out_premises"))
+	_premises_buyout_button.visible = false
+	fac_box.add_child(_premises_buyout_button)
 	_facilities_panel.visible = false
+
+	# Job 67: Empty-roster guidance for newly opened Lanista yard
+	_empty_roster_label = _make_left_label(
+		"Your yard is empty — visit the Slave Market or sign an auctoratus (Recruiting Gate) to recruit your first gladiator.",
+		15, Color(1.0, 0.78, 0.38))
+	_empty_roster_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_empty_roster_label.visible = false
+	cella_sec.add_child(_empty_roster_label)
+
+	# Job 67: Free Gladiator progression — work as hired doctor or rent/buy premises to become Lanista
+	_free_progression_row = HBoxContainer.new()
+	_free_progression_row.add_theme_constant_override("separation", 8)
+	_free_progression_row.visible = false
+	cella_sec.add_child(_free_progression_row)
+	_free_doctor_button = _make_styled_button("Work as Hired Doctor (+28d/Q)", Vector2(240, 52), 14)
+	_free_doctor_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_free_doctor_button.pressed.connect(func() -> void: action_requested.emit("work_doctor"))
+	_free_progression_row.add_child(_free_doctor_button)
+	_free_rent_button = _make_styled_button("Rent Yard/House (45d)", Vector2(210, 52), 14)
+	_free_rent_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_free_rent_button.pressed.connect(func() -> void: action_requested.emit("found_rented"))
+	_free_progression_row.add_child(_free_rent_button)
+	_free_buy_button = _make_styled_button("Buy Compound (140d)", Vector2(210, 52), 14)
+	_free_buy_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_free_buy_button.pressed.connect(func() -> void: action_requested.emit("found_owned"))
+	_free_progression_row.add_child(_free_buy_button)
 
 	_status_header_label = _make_left_label("YOUR GLADIATOR", 16, Color(0.88, 0.72, 0.40))
 	cella_sec.add_child(_status_header_label)
@@ -2952,6 +3084,26 @@ func _build_world_overlay() -> Control:
 		row.add_child(btn)
 		_wld_market_rows.append({"row": row, "label": lbl, "button": btn, "ai_id": -1})
 
+	# Job 67: Free Auctorati recruiting offers inside the Recruiting Market
+	right_box.add_child(_make_left_label("FREE AUCTORATI VOLUNTEERS (SIGNING BONUS + WAGE)", 13, Color(0.95, 0.80, 0.44)))
+	_wld_auctorati_rows.clear()
+	for i in 3:
+		var arow := HBoxContainer.new()
+		arow.add_theme_constant_override("separation", 6)
+		right_box.add_child(arow)
+		var albl := _make_left_label("", 13, Color(0.88, 0.94, 0.82))
+		albl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		albl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		arow.add_child(albl)
+		var abtn := _make_styled_button("Sign", Vector2(118, 42), 14)
+		var aidx := i
+		abtn.pressed.connect(func() -> void:
+			action_requested.emit("sign_auctoratus:%d" % aidx)
+			if _world_career != null:
+				_refresh_world())
+		arow.add_child(abtn)
+		_wld_auctorati_rows.append({"row": arow, "label": albl, "button": abtn})
+
 	var footer := HBoxContainer.new()
 	footer.alignment = BoxContainer.ALIGNMENT_CENTER
 	col.add_child(footer)
@@ -3076,8 +3228,8 @@ func _refresh_world() -> void:
 
 	var can_manage := c.manages_roster()
 	if can_manage:
-		_wld_market_note.text = "Treasury: %dd  |  Roster: %d/%d  |  Hire named AI fighters directly into your house." % [
-			c.denarii, c.living_roster_count(), CareerState.LANISTA_MAX_ROSTER]
+		_wld_market_note.text = "Treasury: %dd  |  Barracks: %d/%d  |  Buy slaves at the market or sign free auctorati." % [
+			c.denarii, c.living_roster_count(), c.barracks_roster_capacity()]
 	else:
 		_wld_market_note.text = "Viewing the regional market (recruiting unlocks as Lanista, Editor, Senator, or Emperor)."
 
@@ -3277,6 +3429,24 @@ func _refresh_era_world() -> void:
 	Terminology.set_bilingual(_wld_era_label, la, en_status)
 	_wld_cols.visible = not _wld_era_open
 	_wld_era_scroll.visible = _wld_era_open
+	for i in _wld_auctorati_rows.size():
+		var aslot: Dictionary = _wld_auctorati_rows[i]
+		var arow_c: Control = aslot["row"]
+		var albl_c: Label = aslot["label"]
+		var abtn_c: Button = aslot["button"]
+		if i < c.lanista_auctorati_offers.size():
+			var ao: Dictionary = c.lanista_auctorati_offers[i]
+			var sc_tag := " [Scaeva]" if bool(ao.get("is_left_handed", false)) else ""
+			albl_c.text = "%s (%s, Age %d, %dcm/%.0fkg%s) · %dd bonus + %dd/Q" % [
+				str(ao["name"]), Fighter.class_name_of(int(ao["kind"])), int(ao["age"]),
+				int(ao["height_cm"]), float(ao["weight_kg"]), sc_tag,
+				int(ao["signing_bonus"]), int(ao["quarterly_wage"])]
+			abtn_c.text = "Sign %dd" % int(ao["signing_bonus"])
+			abtn_c.disabled = not bool(c.can_sign_auctoratus_recruit(i)["ok"])
+			arow_c.visible = true
+		else:
+			arow_c.visible = false
+
 	if _wld_era_open:
 		Terminology.set_bilingual(_wld_era_button, "Back to Directory", "Back to Directory")
 	else:
@@ -3469,3 +3639,88 @@ func _exit_tree() -> void:
 	if _hub_preview_fighter != null:
 		_hub_preview_fighter.free()
 		_hub_preview_fighter = null
+
+
+# ---------------------------------------------------------------------------
+# Sprint 9 (Job 41): Slave Origin & Sacramentum Gladiatorium Intro Overlay
+# ---------------------------------------------------------------------------
+
+func _build_sacramentum_overlay() -> Control:
+	var overlay := Control.new()
+	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay.z_index = 45
+	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+
+	var dim := ColorRect.new()
+	dim.color = Color(0.02, 0.01, 0.01, 0.88)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	overlay.add_child(dim)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay.add_child(center)
+
+	var card := _make_card(20)
+	card.custom_minimum_size = Vector2(820, 420)
+	center.add_child(card)
+
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 14)
+	card.add_child(col)
+
+	_sacramentum_title = _make_label("SACRAMENTUM GLADIATORIUM", 28, Color(0.98, 0.84, 0.42))
+	col.add_child(_sacramentum_title)
+
+	_sacramentum_body = _make_left_label("", 18, Color(0.94, 0.90, 0.82))
+	_sacramentum_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(_sacramentum_body)
+
+	_sacramentum_oath = _make_label("", 20, Color(1.0, 0.82, 0.45))
+	_sacramentum_oath.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(_sacramentum_oath)
+
+	var btn_row := HBoxContainer.new()
+	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	btn_row.add_theme_constant_override("separation", 16)
+	col.add_child(btn_row)
+
+	var swear_btn := _make_styled_button("Swear the Sacramentum", Vector2(300, 76), 20,
+		Color(0.32, 0.14, 0.08, 0.96), Color(0.92, 0.72, 0.30, 1.0))
+	swear_btn.pressed.connect(func() -> void:
+		_sacramentum_overlay.visible = false
+		action_requested.emit("take_sacramentum"))
+	btn_row.add_child(swear_btn)
+
+	var skip_btn := _make_styled_button("Skip Intro", Vector2(180, 76), 18)
+	skip_btn.pressed.connect(func() -> void:
+		_sacramentum_overlay.visible = false
+		action_requested.emit("take_sacramentum"))
+	btn_row.add_child(skip_btn)
+
+	return overlay
+
+
+func _refresh_sacramentum_overlay(career: CareerState) -> void:
+	var use_la := Terminology.use_latin()
+	var orig := LT.origin_data(career.slave_origin_id)
+	_sacramentum_title.text = "%s — %s" % [
+		"SACRAMENTUM GLADIATORIUM" if use_la else "THE GLADIATOR'S OATH",
+		str(orig["title_la"] if use_la else orig["title_en"]),
+	]
+	_sacramentum_body.text = "%s\n\n%s: %s (%s) — %s." % [
+		str(orig["intro_la"] if use_la else orig["intro_en"]),
+		"Lanista" if use_la else "Owner",
+		career.lanista_name,
+		career.school_name,
+		Fighter.class_name_of(career.player_kind),
+	]
+	_sacramentum_oath.text = LT.sacramentum_text(use_la)
+
+
+func get_drill_button(drill_id: String) -> Button:
+	return _drill_buttons.get(drill_id)
+
+
+func get_sacramentum_overlay() -> Control:
+	return _sacramentum_overlay

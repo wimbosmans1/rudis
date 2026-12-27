@@ -229,8 +229,9 @@ func _run() -> void:
 	r_lan.bout_number = CareerState.TOTAL_BOUTS
 	r_lan.wins = 5
 	r_lan.record_bout_result(true, 75.0)
-	_check(r_lan.promote_to_lanista() and r_lan.role == R.LANISTA and r_lan.roster.size() == 2 and int(r_lan.roster[0]["wins"]) == r_lan.wins and not r_lan.roster[0].has("level") and not r_lan.roster[0].has("xp"),
-		"Choice 3: promote_to_lanista directly after Rudis founds 2-fighter ludus preserving champion record")
+	r_lan.denarii = 80
+	_check(r_lan.promote_to_lanista("rented") and r_lan.role == R.LANISTA and r_lan.roster.size() == 0 and r_lan.premises_type == "rented",
+		"Choice 3: promote_to_lanista after Rudis rents bare premises with 0 fighters (Job 67)")
 	_check(LegacyState.load_or_default(TEST_LEGACY).is_role_unlocked(R.LANISTA),
 		"Direct Rudis -> Lanista unlocks Lanista in Legacy")
 	_check(r_lan.autosave(), "Direct Rudis -> Lanista autosaves to slot")
