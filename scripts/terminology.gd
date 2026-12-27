@@ -14,6 +14,21 @@ extends RefCounted
 
 ## Latin phrase -> plain English. Longer phrases are replaced first.
 const PHRASES: Array = [
+	# Sprint 10 (Jobs 50, 51, 64, 68): Per-Role Hubs, Armoury & Empire Map terms
+	["VALETUDINARIUM", "INFIRMARY"],
+	["Valetudinarium", "Infirmary"],
+	["Cenaculum in Insula", "Rented Apartment Room"],
+	["Domus Propria", "Private House"],
+	["Cubiculum Ludi", "School Barracks Bunk"],
+	["Contracted Ludus", "Contracted School"],
+	["CONTRACTED LUDUS", "CONTRACTED SCHOOL"],
+	["Insula Room", "Rented Apartment"],
+	["Domus House", "Private House"],
+	["Cella Clausa", "Locked Cell"],
+	["Cella Cortis", "Courtyard Cell"],
+	["Cella Primoris", "Senior Cell"],
+	["SLAVE CELLA", "SLAVE CELL"],
+	["Slave Cella", "Slave Cell"],
 	# Sprint 8 (Jobs 54, 58, 59, 62, 65): English / Latin terms
 	["Lanista assigns your style from your rolled physique & stats", "Trainer assigns your style from your rolled physique & stats"],
 	["Favor Populi", "Crowd Favour"],

@@ -450,3 +450,31 @@ static func compute_quarter_decay(
 		"note_en": note_en,
 		"note_la": note_la,
 	}
+
+# ---------------------------------------------------------------------------
+# Sprint 10 (Job 51): Free Gladiator Residence (Barracks Bunk / Insula / Domus)
+# ---------------------------------------------------------------------------
+
+const FREE_HOUSING_TYPES: Array[String] = ["bunk", "insula", "domus"]
+const INSULA_RENT_QUARTERLY := 12           ## ASSUMED: quarterly rent (denarii) for a rented Roman insula apartment room.
+const DOMUS_BUY_COST := 95                  ## ASSUMED: one-time purchase cost (denarii) for a modest private domus house (0 rent).
+const HOUSING_RECOVERY_BONUS := {           ## ASSUMED: extra quarterly fatigue drop & HP comfort recovery by residence.
+	"bunk": 0.0,
+	"insula": 10.0,
+	"domus": 20.0,
+}
+const HOUSING_HP_BONUS := {                 ## ASSUMED: extra quarterly HP recovery at home.
+	"bunk": 0.0,
+	"insula": 4.0,
+	"domus": 8.0,
+}
+const HOUSING_NAMES_EN := {
+	"bunk": "Ludus Barracks Bunk",
+	"insula": "Rented Insula Room",
+	"domus": "Owned Domus House",
+}
+const HOUSING_NAMES_LA := {
+	"bunk": "Cubiculum Ludi",
+	"insula": "Cenaculum in Insula",
+	"domus": "Domus Propria",
+}

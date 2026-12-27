@@ -618,6 +618,12 @@ func _on_ludus_action(action_id: String) -> void:
 			career.work_as_hired_doctor()
 		"buy_out_premises":
 			career.buy_out_rented_premises()
+		"rent_insula":
+			career.rent_insula()
+		"buy_domus":
+			career.buy_domus()
+		"move_to_bunk":
+			career.move_to_bunk()
 		"take_sacramentum":
 			career.take_sacramentum()
 		"found_rented":

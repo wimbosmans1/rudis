@@ -122,6 +122,18 @@ var _sacramentum_overlay: Control
 var _sacramentum_title: Label
 var _sacramentum_body: Label
 var _sacramentum_oath: Label
+var _hub_panel_card: PanelContainer
+var _hub_panel_close_btn: Button
+var _hub_panel_scroll: ScrollContainer
+var _hub_panel_touch: TouchScroll
+var _home_status_label: Label
+var _free_housing_row: HBoxContainer
+var _rent_insula_button: Button
+var _buy_domus_button: Button
+var _move_bunk_button: Button
+var _lanista_facility_strip: HBoxContainer
+var _lanista_strip_buttons: Dictionary = {}
+var _gear_bg_rect: TextureRect
 var _wld_auctorati_rows: Array[Dictionary] = []
 var _wld_economy_label: Label
 var _wld_amph_index: int = 0
@@ -183,9 +195,16 @@ func _ready() -> void:
 	_hub_panel_overlay = _build_hub_panel_overlay()
 	add_child(_hub_panel_overlay)
 	_hub_panel_overlay.visible = false
+	if _gear_view == null:
+		_gear_view = _build_gear_view()
+		add_child(_gear_view)
+		_gear_view.visible = false
+	clip_contents = true
 	_minigame_overlay = MinigameScript.new()
 	_minigame_overlay.drill_completed.connect(func(did: String, sc: float) -> void:
-		action_requested.emit("drill_result:%s:%.3f" % [did, sc]))
+		action_requested.emit("drill_result:%s:%.3f" % [did, sc])
+		_restore_focus_after_drill())
+	_minigame_overlay.drill_cancelled.connect(_restore_focus_after_drill)
 	add_child(_minigame_overlay)
 	_sacramentum_overlay = _build_sacramentum_overlay()
 	add_child(_sacramentum_overlay)
@@ -757,9 +776,9 @@ func open_hub_panel(panel_id: String) -> void:
 			_hub_panel_title.text = "WALL EDICTUM — NEXT BOUT & CENA LIBERA"
 		"balcony":
 			_hub_panel_title.text = "SENATE BALCONY — OPINION & PROMOTIONS"
+	if _hub_panel_scroll != null:
+		_hub_panel_scroll.scroll_vertical = 0
 	_hub_panel_overlay.visible = true
-
-
 	Terminology.apply_tree(self)  # Job 45
 
 func close_hub_panel() -> void:
@@ -772,6 +791,37 @@ func is_hub_panel_visible(panel_id: String = "") -> bool:
 	if _hub_panel_overlay == null or not _hub_panel_overlay.visible:
 		return false
 	return panel_id.is_empty() or _active_hub_panel == panel_id
+
+
+func _restore_focus_after_drill() -> void:
+	if _hub_panel_overlay != null and _hub_panel_overlay.visible and _hub_panel_close_btn != null:
+		_hub_panel_close_btn.grab_focus()
+	elif _enter_arena_button != null and _enter_arena_button.visible:
+		_enter_arena_button.grab_focus()
+
+
+func get_minigame_overlay() -> Control:
+	return _minigame_overlay
+
+
+func get_hub_panel_close_button() -> Button:
+	return _hub_panel_close_btn
+
+
+func get_hub_panel_card() -> Control:
+	return _hub_panel_card
+
+
+func get_cella_section() -> Control:
+	return _hub_panel_sections.get("cella") as Control
+
+
+func get_gear_view() -> Control:
+	return _gear_view
+
+
+func get_lanista_facility_strip() -> HBoxContainer:
+	return _lanista_facility_strip
 
 
 func get_result_primary_button() -> Button:
@@ -1153,8 +1203,14 @@ func refresh(career: CareerState) -> void:
 		btn_rest.text = "Rest in Cells\n+25 HP (Free)"
 	btn_rest.disabled = not career.can_rest_or_heal()
 	if _hospital_summary_label != null:
-		_hospital_summary_label.text = "Facility: %s (Medicus: +%d HP for %dd). Or rest a full quarter to heal +40 HP & advance time." % [
-			RomanUniverse.infirmary_tier_name(career.infirmary_tier), m_heal, m_cost]
+		var care_note := ""
+		if career.role == CareerState.Role.FREE_GLADIATOR:
+			care_note = "  ·  Contracted Ludus Valetudinarium care included in your auctoramentum."
+		elif career.role == CareerState.Role.SLAVE:
+			care_note = "  ·  Owner's Valetudinarium care (%s)." % career.lanista_name
+		_hospital_summary_label.text = "HP: %d/100  ·  Fatigue: %d%%  ·  Facility: %s (Medicus: +%d HP for %dd).%s" % [
+			int(round(career.health)), int(round(career.fatigue)),
+			RomanUniverse.infirmary_tier_name(career.infirmary_tier), m_heal, m_cost, care_note]
 
 	# Sprint 9 (Jobs 39 & 61): Refresh workout hours, fatigue, decay note & interactive mini-game drills.
 	var use_la := Terminology.use_latin()
@@ -1186,6 +1242,51 @@ func refresh(career: CareerState) -> void:
 
 	if _empty_roster_label != null:
 		_empty_roster_label.visible = (career.manages_roster() and career.living_roster_count() == 0)
+
+	if _home_status_label != null:
+		if career.role == CareerState.Role.SLAVE:
+			_home_status_label.text = "HOME HUB: SLAVE CELLA  ·  %s  ·  Owner: %s  ·  HP %d/100  ·  Hours %dh/%dh" % [
+				career.slave_cell_status_label(use_la), career.lanista_name,
+				int(round(career.health)), career.quarter_hours_left, career.quarter_hours_max]
+		elif career.role == CareerState.Role.FREE_GLADIATOR:
+			var rent_note := ("-%dd/Q rent" % LT.INSULA_RENT_QUARTERLY) if career.free_housing == "insula" else "0 rent"
+			_home_status_label.text = "HOME HUB: %s (%s)  ·  Commute to Contracted Ludus for training & Valetudinarium care" % [
+				career.free_housing_label(use_la), rent_note]
+		elif career.role == CareerState.Role.LANISTA:
+			var p_lbl := "Owned Compound (0 rent)" if career.premises_type == "owned" else ("Rented Premises (-%dd/Q)" % LT.PREMISES_RENT_QUARTERLY)
+			_home_status_label.text = "HOME HUB: LANISTA COMPOUND  ·  %s  ·  Roster %d / %d" % [
+				p_lbl, career.living_roster_count(), career.barracks_roster_capacity()]
+		else:
+			_home_status_label.text = "HOME HUB: %s  ·  Public Opinion %d/100" % [career.role_name(), career.public_opinion]
+
+	if _free_housing_row != null:
+		_free_housing_row.visible = (career.role == CareerState.Role.FREE_GLADIATOR and career.active)
+		if _free_housing_row.visible:
+			_rent_insula_button.text = "Rent Insula Room (%dd/Q)" % LT.INSULA_RENT_QUARTERLY
+			_rent_insula_button.disabled = not career.can_rent_insula()
+			_buy_domus_button.text = "Buy Domus House (%dd · 0 Rent)" % LT.DOMUS_BUY_COST
+			_buy_domus_button.disabled = not career.can_buy_domus()
+			_move_bunk_button.text = "Barracks Bunk (0 Rent)"
+			_move_bunk_button.visible = career.can_move_to_bunk()
+
+	if _lanista_facility_strip != null:
+		_lanista_facility_strip.visible = (career.role == CareerState.Role.LANISTA)
+		if _lanista_facility_strip.visible:
+			for fid in ["ludus", "infirmary", "kitchen", "barracks", "armoury"]:
+				var sb: Button = _lanista_strip_buttons.get(fid)
+				if sb == null:
+					continue
+				var finfo := career.facility_info(fid, use_la)
+				var t_cur := int(finfo["tier"])
+				var t_max := int(finfo["max_tier"])
+				if t_cur < t_max:
+					sb.text = "%s (T%d/%d)
+Upgrade %dd" % [str(finfo["label"]), t_cur, t_max, int(finfo["next_cost"])]
+					sb.disabled = not career.can_upgrade_facility(fid)
+				else:
+					sb.text = "%s (T%d/%d)
+Max Tier" % [str(finfo["label"]), t_cur, t_max]
+					sb.disabled = true
 
 	if _free_progression_row != null:
 		_free_progression_row.visible = (career.role == CareerState.Role.FREE_GLADIATOR and career.active)
@@ -1354,8 +1455,22 @@ func _build_ludus_view() -> Control:
 	_hub_scene = SceneHotspotView.new()
 	_hub_scene.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_hub_scene.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_hub_scene.custom_minimum_size = Vector2(1200, 520)
+	_hub_scene.custom_minimum_size = Vector2.ZERO
 	root_col.add_child(_hub_scene)
+
+	# Sprint 10 (Job 51): Live 5-facility compound strip for Lanista's rented/owned house.
+	_lanista_facility_strip = HBoxContainer.new()
+	_lanista_facility_strip.add_theme_constant_override("separation", 6)
+	_lanista_facility_strip.visible = false
+	root_col.add_child(_lanista_facility_strip)
+	for fid in ["ludus", "infirmary", "kitchen", "barracks", "armoury"]:
+		var sb := _make_styled_button(fid, Vector2(120, 54), 12,
+			Color(0.15, 0.19, 0.13, 0.95), Color(0.74, 0.84, 0.50, 0.95))
+		sb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var act_id: String = "upgrade_" + str(fid)
+		sb.pressed.connect(func() -> void: action_requested.emit(act_id))
+		_lanista_strip_buttons[fid] = sb
+		_lanista_facility_strip.add_child(sb)
 
 	# Register all role-specific hotspot Buttons on _hub_scene.
 	_palus_hotspot_button = _make_styled_button("Palus Post", Vector2(250, 74), 20)
@@ -1453,36 +1568,63 @@ func _on_imperial_stand_pressed() -> void:
 func _build_hub_panel_overlay() -> Control:
 	var overlay := Control.new()
 	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay.custom_minimum_size = Vector2.ZERO
+	overlay.clip_contents = true
+	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
 	overlay.z_index = 25
 
 	var dim := ColorRect.new()
-	dim.color = Color(0.03, 0.02, 0.01, 0.78)
+	dim.color = Color(0.03, 0.02, 0.01, 0.82)
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
 	overlay.add_child(dim)
 
-	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	overlay.add_child(center)
+	var safe_margin := MarginContainer.new()
+	safe_margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	safe_margin.add_theme_constant_override("margin_left", 24)
+	safe_margin.add_theme_constant_override("margin_right", 24)
+	safe_margin.add_theme_constant_override("margin_top", 14)
+	safe_margin.add_theme_constant_override("margin_bottom", 14)
+	overlay.add_child(safe_margin)
 
-	var card := _make_card(16)
-	card.custom_minimum_size = Vector2(960, 520)
-	center.add_child(card)
+	var card := _make_card(14)
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	card.custom_minimum_size = Vector2.ZERO
+	card.clip_contents = true
+	_hub_panel_card = card
+	safe_margin.add_child(card)
 
-	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 10)
-	card.add_child(col)
+	var outer_col := VBoxContainer.new()
+	outer_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	outer_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	outer_col.add_theme_constant_override("separation", 10)
+	card.add_child(outer_col)
 
+	# Pinned header: always inside viewport bounds on 1280x720 and 1566x720.
 	var hdr := HBoxContainer.new()
 	hdr.add_theme_constant_override("separation", 12)
-	col.add_child(hdr)
+	outer_col.add_child(hdr)
 
 	_hub_panel_title = _make_left_label("LUDUS PANEL", 22, Color(0.96, 0.82, 0.42))
 	_hub_panel_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hdr.add_child(_hub_panel_title)
 
-	var close_btn := _make_styled_button("Back to Scene", Vector2(180, 44), 17)
-	close_btn.pressed.connect(close_hub_panel)
-	hdr.add_child(close_btn)
+	_hub_panel_close_btn = _make_styled_button("Back to Scene", Vector2(190, 56), 18)
+	_hub_panel_close_btn.pressed.connect(close_hub_panel)
+	hdr.add_child(_hub_panel_close_btn)
+
+	_hub_panel_scroll = ScrollContainer.new()
+	_hub_panel_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_hub_panel_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_hub_panel_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	outer_col.add_child(_hub_panel_scroll)
+
+	var col := VBoxContainer.new()
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.add_theme_constant_override("separation", 10)
+	_hub_panel_scroll.add_child(col)
+	_hub_panel_touch = TouchScroll.attach(_hub_panel_scroll)
 
 	# --- Section 1: Training (Palus Post) ---
 	var training_sec := VBoxContainer.new()
@@ -1506,16 +1648,17 @@ func _build_hub_panel_overlay() -> Control:
 	drill_row.add_theme_constant_override("separation", 10)
 	training_sec.add_child(drill_row)
 	for did in ["palus", "conditioning", "sparring"]:
-		var dbtn := _make_styled_button(did, Vector2(220, 96), 16,
+		var dbtn := _make_styled_button(did, Vector2(160, 96), 15,
 			Color(0.24, 0.16, 0.09, 0.96), Color(0.86, 0.68, 0.30, 1.0))
 		dbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		dbtn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		var drill_key := str(did)
 		dbtn.pressed.connect(func() -> void:
 			if _minigame_overlay != null:
 				_minigame_overlay.start_drill(drill_key))
 		_drill_buttons[drill_key] = dbtn
 		drill_row.add_child(dbtn)
-	_recover_ludus_button = _make_styled_button("Ludus Recovery\n-16h · Drop Fatigue", Vector2(180, 96), 15,
+	_recover_ludus_button = _make_styled_button("Ludus Recovery\n-16h · Drop Fatigue", Vector2(160, 96), 15,
 		Color(0.14, 0.22, 0.16, 0.96), Color(0.55, 0.82, 0.52, 1.0))
 	_recover_ludus_button.pressed.connect(func() -> void: action_requested.emit("recover_ludus"))
 	drill_row.add_child(_recover_ludus_button)
@@ -1527,7 +1670,7 @@ func _build_hub_panel_overlay() -> Control:
 	train_grid.add_theme_constant_override("v_separation", 10)
 	training_sec.add_child(train_grid)
 	for id in ["palus_train", "train_strength", "train_speed", "train_endurance", "train_toughness", "train_skill"]:
-		var btn := _make_styled_button(id, Vector2(420, 74), 18)
+		var btn := _make_styled_button(id, Vector2(280, 68), 16)
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		btn.pressed.connect(func() -> void: action_requested.emit(id))
 		_action_buttons[id] = btn
@@ -1558,6 +1701,30 @@ func _build_hub_panel_overlay() -> Control:
 	cella_sec.add_theme_constant_override("separation", 8)
 	col.add_child(cella_sec)
 	_hub_panel_sections["cella"] = cella_sec
+
+	_home_status_label = _make_left_label("", 16, Color(0.98, 0.86, 0.46))
+	_home_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	cella_sec.add_child(_home_status_label)
+
+	# Sprint 10 (Job 51): Free Gladiator Residence (Barracks Bunk / Rented Insula / Owned Domus)
+	_free_housing_row = HBoxContainer.new()
+	_free_housing_row.add_theme_constant_override("separation", 8)
+	_free_housing_row.visible = false
+	cella_sec.add_child(_free_housing_row)
+	_rent_insula_button = _make_styled_button("Rent Insula Room (12d/Q)", Vector2(200, 56), 14,
+		Color(0.18, 0.16, 0.10, 0.96), Color(0.86, 0.72, 0.36, 1.0))
+	_rent_insula_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_rent_insula_button.pressed.connect(func() -> void: action_requested.emit("rent_insula"))
+	_free_housing_row.add_child(_rent_insula_button)
+	_buy_domus_button = _make_styled_button("Buy Domus House (95d · 0 Rent)", Vector2(220, 56), 14,
+		Color(0.14, 0.22, 0.14, 0.96), Color(0.60, 0.84, 0.50, 1.0))
+	_buy_domus_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_buy_domus_button.pressed.connect(func() -> void: action_requested.emit("buy_domus"))
+	_free_housing_row.add_child(_buy_domus_button)
+	_move_bunk_button = _make_styled_button("Barracks Bunk (0 Rent)", Vector2(180, 56), 14)
+	_move_bunk_button.pressed.connect(func() -> void: action_requested.emit("move_to_bunk"))
+	_move_bunk_button.visible = false
+	_free_housing_row.add_child(_move_bunk_button)
 
 	_roster_panel = _make_card(8)
 	cella_sec.add_child(_roster_panel)
@@ -1685,16 +1852,12 @@ func _build_hub_panel_overlay() -> Control:
 		_contract_row.add_child(cbtn)
 	_contract_row.visible = false
 
+	# Job 64: Quarters strictly handles living/housing, stats, contracts & room exits
+	# — ZERO duplicated equipment repair/upgrade buttons (all gear actions live in Armoury).
 	var maint_row := HBoxContainer.new()
 	maint_row.add_theme_constant_override("separation", 8)
 	cella_sec.add_child(maint_row)
-	for id in ["repair", "upgrade"]:
-		var btn := _make_styled_button(id, Vector2(200, 56), 16)
-		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		btn.pressed.connect(func() -> void: action_requested.emit(id))
-		_action_buttons[id] = btn
-		maint_row.add_child(btn)
-	var cella_gear_btn := _make_styled_button("Equipment", Vector2(150, 56), 16)
+	var cella_gear_btn := _make_styled_button("Armamentarium", Vector2(180, 56), 16)
 	cella_gear_btn.pressed.connect(func() -> void:
 		close_hub_panel()
 		if _gear_career != null:
@@ -1876,42 +2039,54 @@ func _refresh_hub_scene(career: CareerState) -> void:
 		# Hub 1 — Ludus Courtyard (Slave & Free Gladiator), split by role in Job 46.
 		var is_slave := career.role == CareerState.Role.SLAVE
 		if is_slave:
-			# Slave: the lanista runs gear, healing, quarters and venues.
+			# Sprint 10 (Job 51): Slave Home Hub is his guarded barracks Cella, with clear exits to Courtyard, Infirmary, Armoury, Edictum & Arena.
 			_hub_scene.set_scene(
 				"ludus",
 				"res://assets/art/scenes/ludus_courtyard.png",
-				"LUDUS COURTYARD",
-				"Tap a place: Palus Post to train, Wall Edictum to read your booked bout, or the Gate on your lanista's orders"
+				"SLAVE CELLA & LUDUS COURTYARD",
+				"%s  ·  Step out to Palus Courtyard, Valetudinarium, Armamentarium, or Arena on your lanista's orders" % career.slave_cell_status_label(Terminology.use_latin())
 			)
 			_palus_hotspot_button.text = "Palus Post"
-			_hub_scene.update_image_hotspot("palus", SceneHotspotView.image_bounds(0.312, 0.39, 0.448, 0.815),
-				"Training (%d/%d Left)" % [career.actions_left, CareerState.ACTIONS_PER_WEEK], "palus", true)
+			_hub_scene.update_image_hotspot("palus", SceneHotspotView.image_bounds(0.318, 0.39, 0.448, 0.815),
+				"Courtyard · %dh Left" % career.quarter_hours_left, "palus", true)
+			_gear_button.text = "Equipment"
+			_hub_scene.update_image_hotspot("armoury", SceneHotspotView.image_bounds(0.206, 0.388, 0.312, 0.655),
+				"Armamentarium · %d%%" % int(round(career.gear_condition)), "armoury", true)
+			_hub_scene.configure_art_caption("armoury", true, 184.0)
+			_hospital_hotspot_button.text = "Infirmary"
+			_hub_scene.update_image_hotspot("hospital", SceneHotspotView.image_bounds(0.03, 0.335, 0.2, 0.735),
+				"Valetudinarium · HP %d" % int(round(career.health)), "hospital", true)
+			_cella_hotspot_button.text = "Cella Barracks"
+			_hub_scene.update_image_hotspot("cella", SceneHotspotView.image_bounds(0.456, 0.385, 0.765, 0.478),
+				career.slave_cell_status_label(Terminology.use_latin()), "cella", true)
 			_edictum_hotspot_button.text = "Wall Edictum"
-			_hub_scene.update_image_hotspot("edictum", SceneHotspotView.image_bounds(0.454, 0.532, 0.685, 0.64),
+			_hub_scene.update_image_hotspot("edictum", SceneHotspotView.image_bounds(0.454, 0.536, 0.7, 0.64),
 				"Lanista's Booked Bout · Read Only", "edictum", true)
 			_hub_scene.update_image_hotspot("gate", SceneHotspotView.image_bounds(0.815, 0.385, 0.99, 0.66),
 				"March to %s" % str(career.current_arena_data().get("name", "the arena")), "gate", true)
 		else:
-			# Free Gladiator: Equipment, Infirmary and Quarters unlocked; World stays with the lanista.
+			# Sprint 10 (Job 51): Free Gladiator Home Hub (Barracks Bunk / Rented Insula / Owned Domus)
+			# with commute to Contracted Ludus for training & Valetudinarium medical care.
+			var home_lbl := career.free_housing_label(Terminology.use_latin())
 			_hub_scene.set_scene(
 				"ludus",
 				"res://assets/art/scenes/ludus_courtyard.png",
-				"LUDUS COURTYARD",
-				"Tap a place in the courtyard: Palus, Armoury, Infirmary, Cella, Edictum, or Gate"
+				"FREE GLADIATOR HOME · %s" % home_lbl.to_upper(),
+				"Your %s  ·  Travel to Contracted Ludus for training & Valetudinarium care" % home_lbl
 			)
 			_palus_hotspot_button.text = "Palus Post"
 			_hub_scene.update_image_hotspot("palus", SceneHotspotView.image_bounds(0.318, 0.39, 0.448, 0.815),
-				"Training (%d/%d Left)" % [career.actions_left, CareerState.ACTIONS_PER_WEEK], "palus", true)
+				"Contracted Ludus · %dh" % career.quarter_hours_left, "palus", true)
 			_gear_button.text = "Equipment"
 			_hub_scene.update_image_hotspot("armoury", SceneHotspotView.image_bounds(0.206, 0.388, 0.312, 0.655),
-				"Armoury Rack · %d%% Cond." % int(round(career.gear_condition)), "armoury", true)
+				"Armamentarium · %d%%" % int(round(career.gear_condition)), "armoury", true)
 			_hospital_hotspot_button.text = "Infirmary"
 			_hub_scene.update_image_hotspot("hospital", SceneHotspotView.image_bounds(0.03, 0.335, 0.2, 0.735),
-				"Hospital Door · HP %d/100" % int(round(career.health)), "hospital", true)
+				"Contracted Ludus · HP %d" % int(round(career.health)), "hospital", true)
 			_hub_scene.configure_art_caption("armoury", true, 184.0)
 			_cella_hotspot_button.text = "Cella Barracks"
 			_hub_scene.update_image_hotspot("cella", SceneHotspotView.image_bounds(0.456, 0.385, 0.765, 0.478),
-				"Contracts & Fighter Stats", "cella", true)
+				"%s · Contracts" % home_lbl, "cella", true)
 			_edictum_hotspot_button.text = "Wall Edictum"
 			_hub_scene.update_image_hotspot("edictum", SceneHotspotView.image_bounds(0.454, 0.536, 0.7, 0.64),
 				"Next Bout, Cena & Betting", "edictum", true)
@@ -2190,6 +2365,17 @@ func _refresh_gear() -> void:
 		_gear_touch.call_deferred("_make_children_pass", _gear_scroll)
 
 	var fx := Fighter.gear_slot_effects(kind, career.gear_equipped, career.gear_condition)
+	# Keep Armoury repair & upgrade buttons live
+	if _action_buttons.has("repair"):
+		var btn_r: Button = _action_buttons["repair"]
+		btn_r.text = "Repair Gear\nTo 100%% (%dd)" % CareerState.REPAIR_COST
+		btn_r.disabled = not career.can_repair_gear()
+	if _action_buttons.has("upgrade"):
+		var btn_u: Button = _action_buttons["upgrade"]
+		var u_cost := career.next_upgrade_cost()
+		btn_u.text = ("Upgrade Gear\n-> %s (%dd)" % [career.next_upgrade_name(), u_cost]) if u_cost > 0 else ("Upgrade Gear\n%s (Max)" % career.gear_tier_name())
+		btn_u.disabled = not career.can_upgrade_gear()
+
 	_gear_totals.text = "Worn kit: %.1f kg (%+.1f kg vs Standard)  ·  Move speed %s  ·  Acceleration %s  ·  Stamina recovery %s  ·  Damage %s  ·  Block %s  ·  Condition %d%%" % [
 		float(fx["mass_kg"]), float(fx["mass_delta_kg"]), _pct(float(fx["speed_mult"])),
 		_pct(float(fx["accel_mult"])), _pct(float(fx["regen_mult"])), _pct(float(fx["weapon_mult"])),
@@ -2242,8 +2428,24 @@ func _make_gear_row(career: CareerState, id: String) -> Control:
 func _build_gear_view() -> Control:
 	var root := Control.new()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.clip_contents = true
+	root.mouse_filter = Control.MOUSE_FILTER_STOP
+	# Job 63 drop-in hook: loads approved armoury_room.png once available, falling back to tinted courtyard scene.
+	_gear_bg_rect = TextureRect.new()
+	_gear_bg_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_gear_bg_rect.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_gear_bg_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_gear_bg_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	var armoury_tex := UiArt.tex("res://assets/art/scenes/armoury_room.png")
+	if armoury_tex == null:
+		armoury_tex = UiArt.tex("res://assets/art/scenes/ludus_courtyard.png")
+		_gear_bg_rect.modulate = Color(0.36, 0.28, 0.22, 1.0)
+	else:
+		_gear_bg_rect.modulate = Color(0.76, 0.72, 0.66, 1.0)
+	_gear_bg_rect.texture = armoury_tex
+	root.add_child(_gear_bg_rect)
 	var dim := ColorRect.new()
-	dim.color = Color(0.04, 0.025, 0.015, 0.97)
+	dim.color = Color(0.04, 0.025, 0.015, 0.72)
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.add_child(dim)
 	var margin := MarginContainer.new()
@@ -2296,6 +2498,21 @@ func _build_gear_view() -> Control:
 	_gear_list.add_theme_constant_override("separation", 6)
 	_gear_scroll.add_child(_gear_list)
 	_gear_touch = TouchScroll.attach(_gear_scroll)
+
+	# Job 64: Single canonical home for Repair Gear & Kit Tier Upgrade (inside Equipment Hub / Armoury).
+	var gear_maint := HBoxContainer.new()
+	gear_maint.add_theme_constant_override("separation", 10)
+	col.add_child(gear_maint)
+	for id in ["repair", "upgrade"]:
+		var btn := _make_styled_button(id, Vector2(220, 56), 16,
+			Color(0.20, 0.14, 0.09, 0.96), Color(0.84, 0.66, 0.30, 1.0))
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var act_id := str(id)
+		btn.pressed.connect(func() -> void:
+			action_requested.emit(act_id)
+			_refresh_gear())
+		_action_buttons[act_id] = btn
+		gear_maint.add_child(btn)
 
 	_gear_totals = _make_left_label("", 15, Color(0.95, 0.88, 0.68))
 	_gear_totals.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

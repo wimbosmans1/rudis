@@ -327,6 +327,7 @@ var sacramentum_taken: bool = true    ## Job 41: false on fresh Slave start unti
 var emperor_abolition_phase: String = "" ## Job 41 hook: "", "decree_issued", "hearts_changed".
 var emperor_abolition_decree_year: int = 0
 var premises_type: String = ""        ## Job 67: "", "rented", "owned".
+var free_housing: String = "bunk"     ## Sprint 10 (Job 51): Free Gladiator home: "bunk", "insula", "domus".
 var hired_doctor_quarters: int = 0    ## Job 67: quarters worked as a hired doctor while free.
 var lanista_auctorati_offers: Array[Dictionary] = []
 var seen_historical_events: Array[String] = []
@@ -412,6 +413,21 @@ func advance_quarter() -> void:
 		if rent_paid > 0:
 			denarii -= rent_paid
 			record_ledger("rent", -rent_paid, "Quarterly yard/house rent")
+	# Sprint 10 (Job 51): Free Gladiator insula rent & home recovery bonus.
+	if role == Role.FREE_GLADIATOR:
+		if free_housing == "insula":
+			if denarii >= LT.INSULA_RENT_QUARTERLY:
+				denarii -= LT.INSULA_RENT_QUARTERLY
+				record_ledger("rent", -LT.INSULA_RENT_QUARTERLY, "Quarterly insula room rent")
+			else:
+				free_housing = "bunk"
+				last_log = "Could not cover %dd insula rent — moved back to the ludus barracks bunk." % LT.INSULA_RENT_QUARTERLY
+		var h_fat := float(LT.HOUSING_RECOVERY_BONUS.get(free_housing, 0.0))
+		var h_hp := float(LT.HOUSING_HP_BONUS.get(free_housing, 0.0))
+		if h_fat > 0.0:
+			fatigue = maxf(0.0, fatigue - h_fat)
+		if h_hp > 0.0 and health > 0.0:
+			health = minf(100.0, health + h_hp)
 	if manages_roster():
 		generate_lanista_auctorati_offers()
 
@@ -869,6 +885,75 @@ func work_as_hired_doctor() -> Dictionary:
 		wage, denarii, LT.PREMISES_RENT_DEPOSIT, LT.PREMISES_BUY_COST]
 	save_to_disk()
 	return {"ok": true, "wage": wage, "denarii": denarii, "message": last_log}
+
+
+## Sprint 10 (Job 51): Slave cell status label (locked stone cell for tiro, freer quarters for veteran).
+func slave_cell_status_label(latin: bool = false) -> String:
+	var rk := ludus_rank()
+	if rk == LudusRank.TIRO:
+		return "Cella Clausa (Tiro — custodia nocturna)" if latin else "Locked Stone Cell (Tiro — guarded at night)"
+	elif rk == LudusRank.VETERANUS:
+		return "Cella Cortis (Veteranus — aditus liberior)" if latin else "Courtyard Cell (Veteranus — freer yard access)"
+	return "Cella Primoris (%s — honor ludi)" % ludus_rank_name() if latin else "Senior Cell (%s — honoured quarters)" % ludus_rank_name()
+
+
+## Sprint 10 (Job 51): Free Gladiator residence label & housing actions.
+func free_housing_label(latin: bool = false) -> String:
+	var table: Dictionary = LT.HOUSING_NAMES_LA if latin else LT.HOUSING_NAMES_EN
+	return str(table.get(free_housing, table["bunk"]))
+
+
+func can_rent_insula() -> bool:
+	return active and role == Role.FREE_GLADIATOR and free_housing == "bunk" and denarii >= LT.INSULA_RENT_QUARTERLY
+
+
+func rent_insula() -> Dictionary:
+	if role != Role.FREE_GLADIATOR:
+		return {"ok": false, "message": "Only a Free Gladiator rents an insula room."}
+	if free_housing == "insula":
+		return {"ok": false, "message": "You already rent an insula room."}
+	if free_housing == "domus":
+		return {"ok": false, "message": "You already own a private domus house."}
+	if denarii < LT.INSULA_RENT_QUARTERLY:
+		return {"ok": false, "message": "Need %dd for first quarter's insula rent (have %dd)." % [LT.INSULA_RENT_QUARTERLY, denarii]}
+	denarii -= LT.INSULA_RENT_QUARTERLY
+	free_housing = "insula"
+	record_ledger("rent", -LT.INSULA_RENT_QUARTERLY, "Rented an insula room")
+	last_log = "Rented an insula room (-%dd/quarter). Commute to your contracted ludus for training and medicus care." % LT.INSULA_RENT_QUARTERLY
+	save_to_disk()
+	return {"ok": true, "cost": LT.INSULA_RENT_QUARTERLY, "housing": free_housing, "message": last_log}
+
+
+func can_buy_domus() -> bool:
+	return active and role == Role.FREE_GLADIATOR and free_housing != "domus" and denarii >= LT.DOMUS_BUY_COST
+
+
+func buy_domus() -> Dictionary:
+	if role != Role.FREE_GLADIATOR:
+		return {"ok": false, "message": "Only a Free Gladiator can buy a fighter's domus."}
+	if free_housing == "domus":
+		return {"ok": false, "message": "You already own a domus house."}
+	if denarii < LT.DOMUS_BUY_COST:
+		return {"ok": false, "message": "Need %dd to buy a modest domus house (have %dd)." % [LT.DOMUS_BUY_COST, denarii]}
+	denarii -= LT.DOMUS_BUY_COST
+	free_housing = "domus"
+	record_ledger("premises", -LT.DOMUS_BUY_COST, "Bought a private domus house")
+	last_log = "Bought your own domus house (-%dd). No quarterly rent and stronger home recovery between bouts." % LT.DOMUS_BUY_COST
+	save_to_disk()
+	return {"ok": true, "cost": LT.DOMUS_BUY_COST, "housing": free_housing, "message": last_log}
+
+
+func can_move_to_bunk() -> bool:
+	return active and role == Role.FREE_GLADIATOR and free_housing == "insula"
+
+
+func move_to_bunk() -> Dictionary:
+	if not can_move_to_bunk():
+		return {"ok": false, "message": "Not currently renting an insula room."}
+	free_housing = "bunk"
+	last_log = "Gave up your insula lease and returned to the contracted ludus barracks bunk (0 rent)."
+	save_to_disk()
+	return {"ok": true, "housing": free_housing, "message": last_log}
 
 
 ## Job 67: Buy out a rented yard/house so you own it outright (0 quarterly rent, unlocks Tier 3 yard).
@@ -2490,6 +2575,7 @@ func save_to_disk(path: String = SAVE_PATH) -> bool:
 	cfg.set_value("career", "emperor_abolition_phase", emperor_abolition_phase)
 	cfg.set_value("career", "emperor_abolition_decree_year", emperor_abolition_decree_year)
 	cfg.set_value("career", "premises_type", premises_type)
+	cfg.set_value("career", "free_housing", free_housing)
 	cfg.set_value("career", "hired_doctor_quarters", hired_doctor_quarters)
 	cfg.set_value("career", "lanista_auctorati_offers", lanista_auctorati_offers)
 	return cfg.save(path) == OK
@@ -2716,6 +2802,9 @@ func load_from_disk(path: String = SAVE_PATH) -> bool:
 	emperor_abolition_phase = str(cfg.get_value("career", "emperor_abolition_phase", ""))
 	emperor_abolition_decree_year = int(cfg.get_value("career", "emperor_abolition_decree_year", 0))
 	premises_type = str(cfg.get_value("career", "premises_type", "rented" if role == Role.LANISTA else ("owned" if is_political_role() else "")))
+	free_housing = str(cfg.get_value("career", "free_housing", "bunk"))
+	if not LT.FREE_HOUSING_TYPES.has(free_housing):
+		free_housing = "bunk"
 	hired_doctor_quarters = maxi(0, int(cfg.get_value("career", "hired_doctor_quarters", 0)))
 	lanista_auctorati_offers.clear()
 	var raw_ao = cfg.get_value("career", "lanista_auctorati_offers", [])

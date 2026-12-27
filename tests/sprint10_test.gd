@@ -1,0 +1,283 @@
+extends SceneTree
+## Sprint 10 (Jobs 68, 64, 51, 50) automated test suite:
+##   - Job 68: Training menu & TrainingMinigameOverlay viewport safety (1280x720 & 1566x720),
+##             zero LudusScreen resize, always-reachable Cancel/Back (>= 96px), clean finish & cancel.
+##   - Job 64: Zero duplicated gear repair/upgrade controls in Quarters; all 5 slots + repair/upgrade in Armoury.
+##   - Job 51: Slave Cella home hub, Free Gladiator housing (bunk/insula/domus) + Ludus commute,
+##             Lanista 5-facility compound strip, English & Latin nameplates, legacy save compatibility.
+##   - Job 50: 45-amphitheatre interactive Roman Empire map, AD 80 active filtering, region filters,
+##             and 1-tap Inspect Venue jump to Atlas.
+
+const LT = preload("res://scripts/ludus_training.gd")
+const EmpireMapScript = preload("res://scripts/empire_map_view.gd")
+
+var _main: Node2D
+var _passes := 0
+var _failures := 0
+
+
+func _initialize() -> void:
+	_main = load("res://scenes/main.tscn").instantiate()
+	root.add_child(_main)
+	_run.call_deferred()
+
+
+func _check(ok: bool, msg: String) -> void:
+	print(("PASS  " if ok else "FAIL  ") + msg)
+	if ok:
+		_passes += 1
+	else:
+		_failures += 1
+
+
+func _wait(frames: int) -> void:
+	for _i in frames:
+		await process_frame
+
+
+func _collect_buttons(node: Node, out: Array[Button]) -> void:
+	if node is Button:
+		out.append(node as Button)
+	for child in node.get_children():
+		_collect_buttons(child, out)
+
+
+func _run() -> void:
+	await _wait(3)
+	var menu = _main.menu
+	var ludus: LudusScreen = menu.get_ludus_screen()
+
+	# =========================================================================
+	# 1. JOB 68 — Training Menu Resize & Soft-Lock Regression (1280x720 & 1566x720)
+	# =========================================================================
+	var c68 := CareerState.new()
+	c68.start_role(CareerState.Role.FREE_GLADIATOR, Fighter.GladiatorClass.MURMILLO, 1001)
+	c68.owned_by_real_ludus = true
+	c68.ludus_tier = 2
+	_main.career = c68
+	menu.show_ludus(c68)
+	await _wait(2)
+
+	for vp_sz in [Vector2(1280, 720), Vector2(1566, 720)]:
+		root.size = Vector2i(int(vp_sz.x), int(vp_sz.y))
+		ludus.size = vp_sz
+		await _wait(2)
+		var vp_rect := Rect2(Vector2.ZERO, vp_sz)
+
+		ludus.open_hub_panel("training")
+		await _wait(2)
+		var min_sz := ludus.get_combined_minimum_size()
+		_check(min_sz.x <= vp_sz.x and min_sz.y <= vp_sz.y,
+			"Job 68 (%dx%d): opening training panel never grows LudusScreen min size past viewport (%s)" % [int(vp_sz.x), int(vp_sz.y), str(min_sz)])
+		var close_btn: Button = ludus.get_hub_panel_close_button()
+		var close_r := close_btn.get_global_rect()
+		_check(close_btn.is_visible_in_tree() and vp_rect.encloses(close_r),
+			"Job 68 (%dx%d): Back to Scene button stays strictly inside viewport (%s)" % [int(vp_sz.x), int(vp_sz.y), str(close_r)])
+
+		var overlay: TrainingMinigameOverlay = ludus.get_minigame_overlay() as TrainingMinigameOverlay
+		for did in ["palus", "conditioning", "sparring"]:
+			overlay.start_drill(did, 777)
+			await _wait(2)
+			var min_drill := ludus.get_combined_minimum_size()
+			var cbtn: Button = overlay.get_cancel_button()
+			var cr := cbtn.get_global_rect()
+			var card_r := overlay.get_card().get_global_rect()
+			_check(min_drill.x <= vp_sz.x and min_drill.y <= vp_sz.y,
+				"Job 68 (%dx%d %s): drill overlay never resizes LudusScreen past viewport (%s)" % [int(vp_sz.x), int(vp_sz.y), did, str(min_drill)])
+			_check(cbtn.is_visible_in_tree() and cr.size.x >= 96.0 and cr.size.y >= 96.0 and vp_rect.encloses(cr),
+				"Job 68 (%dx%d %s): Cancel/Back button is >= 96x96 and strictly inside viewport (%s)" % [int(vp_sz.x), int(vp_sz.y), did, str(cr)])
+			_check(vp_rect.encloses(card_r),
+				"Job 68 (%dx%d %s): overlay card stays strictly inside viewport (%s)" % [int(vp_sz.x), int(vp_sz.y), did, str(card_r)])
+			cbtn.pressed.emit()
+			await _wait(1)
+			_check(not overlay.is_drill_active() and not overlay.visible,
+				"Job 68 (%dx%d %s): cancelling drill hides overlay and returns control cleanly" % [int(vp_sz.x), int(vp_sz.y), did])
+
+		# Complete a full 5-round Palus drill and confirm clean close + career update
+		var hrs_before := c68.quarter_hours_left
+		overlay.start_drill("palus", 888)
+		await _wait(1)
+		for _r in TrainingMinigameOverlay.TOTAL_ROUNDS:
+			overlay.get_action_button().button_down.emit()
+			await _wait(1)
+		_check(not overlay.is_drill_active() and not overlay.visible,
+			"Job 68 (%dx%d): completing 5-round Palus drill closes overlay cleanly" % [int(vp_sz.x), int(vp_sz.y)])
+		_check(c68.quarter_hours_left < hrs_before,
+			"Job 68 (%dx%d): completed drill deducts workout hours (%d -> %d)" % [int(vp_sz.x), int(vp_sz.y), hrs_before, c68.quarter_hours_left])
+		ludus.close_hub_panel()
+		await _wait(1)
+
+	# Restore standard 1280x720 viewport
+	root.size = Vector2i(1280, 720)
+	ludus.size = Vector2(1280, 720)
+	await _wait(2)
+
+	# =========================================================================
+	# 2. JOB 64 — Zero Overlap Between Quarters & Equipment Hub (Armoury)
+	# =========================================================================
+	var cella_sec: Control = ludus.get_cella_section()
+	var gear_view: Control = ludus.get_gear_view()
+	var cella_btns: Array[Button] = []
+	_collect_buttons(cella_sec, cella_btns)
+	var dup_gear_in_cella := false
+	for b in cella_btns:
+		var t := b.text.to_lower()
+		if t.contains("repair gear") or t.contains("upgrade gear"):
+			dup_gear_in_cella = true
+	_check(not dup_gear_in_cella, "Job 64: zero duplicated Repair/Upgrade Gear buttons inside Gladiator Quarters")
+	var rep_btn: Button = ludus._action_buttons.get("repair")
+	var upg_btn: Button = ludus._action_buttons.get("upgrade")
+	_check(rep_btn != null and upg_btn != null and not cella_sec.is_ancestor_of(rep_btn) and not cella_sec.is_ancestor_of(upg_btn),
+		"Job 64: repair & upgrade buttons are NOT descendants of Quarters")
+	_check(gear_view != null and gear_view.is_ancestor_of(rep_btn) and gear_view.is_ancestor_of(upg_btn),
+		"Job 64: repair & upgrade buttons live exclusively inside Equipment Hub / Armoury")
+	_check(ludus._gear_slot_buttons.size() == GearItems.SLOTS.size() and GearItems.SLOTS.size() == 5,
+		"Job 64: all 5 gear slots live in Equipment Hub / Armoury")
+
+	# =========================================================================
+	# 3. JOB 51 — Per-Role Home Hubs & Free Gladiator Housing
+	# =========================================================================
+	# 3a. Slave Cella Home Hub
+	var sl := CareerState.new()
+	sl.start_role(CareerState.Role.SLAVE, Fighter.GladiatorClass.THRAEX, 1002)
+	_main.career = sl
+	menu.show_ludus(sl)
+	await _wait(2)
+	_check(sl.slave_cell_status_label(false).contains("Locked Stone Cell"),
+		"Job 51: Tiro Slave starts in a Locked Stone Cell (%s)" % sl.slave_cell_status_label(false))
+	sl.wins = 3
+	sl.strength_bonus = 0.15
+	sl.skill_bonus = 0.15
+	_check(sl.slave_cell_status_label(false).contains("Courtyard Cell"),
+		"Job 51: Veteranus Slave earns freer Courtyard Cell (%s)" % sl.slave_cell_status_label(false))
+	var sl_vis: Dictionary = ludus.get_hub_scene().get_visible_hotspot_rects()
+	_check(sl_vis.size() == 6 and sl_vis.has("cella") and sl_vis.has("palus") and sl_vis.has("hospital") and sl_vis.has("armoury"),
+		"Job 51: Slave Cella hub exposes all 6 scene exits (got %d)" % sl_vis.size())
+
+	# Check English & Latin readable nameplates on Slave hub
+	Terminology.set_use_latin(false)
+	ludus.refresh(sl)
+	await _wait(1)
+	var sl_en_ok := true
+	for id in sl_vis.keys():
+		if ludus.get_hub_hotspot(id).text.strip_edges().is_empty() or ludus.get_hub_scene().get_hotspot_subtitle(id).strip_edges().is_empty():
+			sl_en_ok = false
+	_check(sl_en_ok, "Job 51: every Slave hub hotspot has readable English nameplate & caption")
+	Terminology.set_use_latin(true)
+	ludus.refresh(sl)
+	await _wait(1)
+	var sl_la_ok := true
+	for id in sl_vis.keys():
+		if ludus.get_hub_hotspot(id).text.strip_edges().is_empty() or ludus.get_hub_scene().get_hotspot_subtitle(id).strip_edges().is_empty():
+			sl_la_ok = false
+	_check(sl_la_ok, "Job 51: every Slave hub hotspot has readable Latin nameplate & caption")
+	Terminology.set_use_latin(false)
+
+	# 3b. Free Gladiator Housing (bunk -> insula -> quarterly rent -> broke fallback -> buy domus)
+	var fg := CareerState.new()
+	fg.start_role(CareerState.Role.FREE_GLADIATOR, Fighter.GladiatorClass.MURMILLO, 1003)
+	_check(fg.free_housing == "bunk", "Job 51: Free Gladiator starts in ludus barracks bunk fallback")
+	fg.denarii = 40
+	var r_ins := fg.rent_insula()
+	_check(bool(r_ins["ok"]) and fg.free_housing == "insula" and fg.denarii == 40 - LT.INSULA_RENT_QUARTERLY,
+		"Job 51: Free Gladiator can rent an insula room (-%dd)" % LT.INSULA_RENT_QUARTERLY)
+	var d_before_q := fg.denarii
+	fg.fatigue = 40.0
+	fg.advance_quarter()
+	_check(fg.denarii == d_before_q - LT.INSULA_RENT_QUARTERLY and fg.fatigue < 40.0,
+		"Job 51: insula deducts quarterly rent and grants home fatigue recovery")
+	# Broke fallback to bunk
+	fg.denarii = 2
+	fg.advance_quarter()
+	_check(fg.free_housing == "bunk", "Job 51: unable to pay insula rent falls back cleanly to barracks bunk")
+	# Buy Domus
+	fg.denarii = 150
+	var r_dom := fg.buy_domus()
+	_check(bool(r_dom["ok"]) and fg.free_housing == "domus" and fg.denarii == 150 - LT.DOMUS_BUY_COST,
+		"Job 51: Free Gladiator can buy a private domus house (-%dd)" % LT.DOMUS_BUY_COST)
+	var d_dom_before := fg.denarii
+	fg.advance_quarter()
+	_check(fg.denarii == d_dom_before, "Job 51: owned domus has 0 quarterly rent")
+
+	# Legacy save compatibility (missing free_housing key defaults cleanly to "bunk")
+	var legacy_path := "user://sprint10_legacy_test.cfg"
+	fg.save_to_disk(legacy_path)
+	var cfg := ConfigFile.new()
+	cfg.load(legacy_path)
+	cfg.erase_section_key("career", "free_housing")
+	cfg.save(legacy_path)
+	var loaded := CareerState.new()
+	_check(loaded.load_from_disk(legacy_path) and loaded.free_housing == "bunk",
+		"Job 51: legacy save without free_housing loads cleanly defaulting to 'bunk'")
+	if FileAccess.file_exists(legacy_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(legacy_path))
+
+	# Free Gladiator hub shows Contracted Ludus commute subtitles
+	_main.career = fg
+	menu.show_ludus(fg)
+	await _wait(2)
+	_check(ludus.get_hub_scene().get_hotspot_subtitle("palus").contains("Contracted"),
+		"Job 51: Free Gladiator hub frames Palus as commuting to Contracted Ludus")
+	_check(ludus.get_hub_scene().get_hotspot_subtitle("hospital").contains("Contracted"),
+		"Job 51: Free Gladiator hub frames Infirmary as commuting to Contracted Ludus")
+
+	# 3c. Lanista Compound 5-Facility Live Strip
+	var lan := CareerState.new()
+	lan.start_role(CareerState.Role.LANISTA, Fighter.GladiatorClass.MURMILLO, 1004)
+	_main.career = lan
+	menu.show_ludus(lan)
+	await _wait(2)
+	var strip: HBoxContainer = ludus.get_lanista_facility_strip()
+	_check(strip != null and strip.visible and strip.get_child_count() == 5,
+		"Job 51: Lanista compound hub displays all 5 live facility hotspots (count=%d)" % (strip.get_child_count() if strip else 0))
+
+	# =========================================================================
+	# 4. JOB 50 — Interactive 45-Amphitheatre Roman Empire Map
+	# =========================================================================
+	menu.show_amphitheatres(null)
+	await _wait(2)
+	var amph_scr: AmphitheatresScreen = menu.get_amphitheatres_screen()
+	amph_scr.show_tab(AmphitheatresScreen.Tab.MAP)
+	await _wait(2)
+	var map_view = amph_scr.get_map_view()
+	_check(map_view != null and map_view.visible, "Job 50: Empire Map tab opens cleanly")
+	var pins: Dictionary = map_view.get_pin_buttons()
+	_check(pins.size() == 45, "Job 50: all 45 historical amphitheatres plotted as clickable pins (got %d)" % pins.size())
+
+	var canvas_rect := Rect2(Vector2.ZERO, map_view.get_map_canvas().size)
+	var all_pins_inside := true
+	for id in HistoricalData.AMPHITHEATRE_ORDER:
+		var pb: Button = pins[id]
+		if not canvas_rect.encloses(Rect2(pb.position, pb.size)):
+			all_pins_inside = false
+	_check(all_pins_inside, "Job 50: all 45 venue pins lie strictly inside map canvas bounds")
+
+	# AD 80 active filtering
+	_check(EmpireMapScript.is_venue_active_in_year("colosseum", 80), "Job 50: Colosseum is active in AD 80")
+	_check(not EmpireMapScript.is_venue_active_in_year("pompeii", 80), "Job 50: Pompeii is inactive in AD 80 (buried AD 79)")
+	_check(not EmpireMapScript.is_venue_active_in_year("el_djem", 80), "Job 50: El Djem is not yet built in AD 80")
+
+	# Region filtering
+	for reg in ["Italy", "Gaul", "North Africa"]:
+		map_view.set_region_filter(reg)
+		await _wait(1)
+		var expected := HistoricalData.amphitheatre_ids_in_region(reg).size()
+		var got: int = map_view.get_visible_pin_ids().size()
+		_check(got == expected, "Job 50: region filter '%s' shows exact %d venues (got %d)" % [reg, expected, got])
+	map_view.set_region_filter("All")
+	await _wait(1)
+	_check(map_view.get_visible_pin_ids().size() == 45, "Job 50: 'All' filter restores all 45 venues")
+
+	# Tap a pin & 1-tap Inspect Venue jump to Atlas
+	pins["verona"].pressed.emit()
+	await _wait(1)
+	_check(map_view.get_selected_venue_id() == "verona", "Job 50: tapping Verona pin selects Verona")
+	var insp_btn: Button = map_view.get_inspect_button()
+	_check(insp_btn.get_global_rect().size.y >= 96.0, "Job 50: Inspect Venue button is >= 96px tall for touch")
+	insp_btn.pressed.emit()
+	await _wait(1)
+	_check(amph_scr.get_active_tab() == AmphitheatresScreen.Tab.ATLAS and amph_scr.get_selected_amphitheatre_id() == "verona",
+		"Job 50: 1-tap Inspect Venue jumps straight to Verona in Atlas")
+
+	print("SPRINT10_RESULT passes=%d failures=%d" % [_passes, _failures])
+	quit(0 if _failures == 0 else 1)

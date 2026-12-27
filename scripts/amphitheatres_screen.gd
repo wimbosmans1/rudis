@@ -6,7 +6,9 @@ extends Control
 
 signal back_pressed
 
-enum Tab { ATLAS, TIMELINE }
+const EmpireMapScript = preload("res://scripts/empire_map_view.gd")
+
+enum Tab { ATLAS, MAP, TIMELINE }
 
 var _tab: int = Tab.ATLAS
 var _selected_id: String = HistoricalData.DEFAULT_ARENA_ID
@@ -15,9 +17,11 @@ var _career_unlocked: Array[String] = []
 var _career_timeline_idx: int = -1
 
 var _atlas_tab_button: Button
+var _map_tab_button: Button
 var _timeline_tab_button: Button
 var _back_button: Button
 var _atlas_body: Control
+var _map_body: Control
 var _timeline_body: Control
 
 var _list_buttons: Dictionary = {} # id -> Button
@@ -73,9 +77,13 @@ func _ready() -> void:
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top_bar.add_child(title)
 
-	_atlas_tab_button = UiArt.make_button("Amphitheatres (%d)" % HistoricalData.AMPHITHEATRE_ORDER.size(), Vector2(230, 56), 20)
+	_atlas_tab_button = UiArt.make_button("Amphitheatres (%d)" % HistoricalData.AMPHITHEATRE_ORDER.size(), Vector2(205, 56), 18)
 	_atlas_tab_button.pressed.connect(func() -> void: show_tab(Tab.ATLAS))
 	top_bar.add_child(_atlas_tab_button)
+
+	_map_tab_button = UiArt.make_button("Empire Map (45)", Vector2(195, 56), 18)
+	_map_tab_button.pressed.connect(func() -> void: show_tab(Tab.MAP))
+	top_bar.add_child(_map_tab_button)
 
 	_timeline_tab_button = UiArt.make_button("Timeline (264 BC - AD 404)", Vector2(290, 56), 20)
 	_timeline_tab_button.pressed.connect(func() -> void: show_tab(Tab.TIMELINE))
@@ -89,6 +97,13 @@ func _ready() -> void:
 	_atlas_body = _build_atlas_body()
 	_atlas_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	root_col.add_child(_atlas_body)
+
+	_map_body = EmpireMapScript.new()
+	_map_body.visible = false
+	_map_body.inspect_venue_requested.connect(func(aid: String) -> void:
+		select_amphitheatre(aid)
+		show_tab(Tab.ATLAS))
+	root_col.add_child(_map_body)
 
 	_timeline_body = _build_timeline_body()
 	_timeline_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -111,6 +126,9 @@ func open(career: CareerState = null) -> void:
 		_career_unlocked.clear()
 		_career_timeline_idx = -1
 		select_amphitheatre(_selected_id)
+	if _map_body != null:
+		var yr: int = career.current_year() if (career != null and career.active) else 80
+		_map_body.set_career_context(yr, _career_active_id)
 	_refresh_list_buttons()
 	_rebuild_timeline_rows()
 	show_tab(Tab.ATLAS)
@@ -125,9 +143,19 @@ func close() -> void:
 func show_tab(tab: int) -> void:
 	_tab = tab
 	_atlas_body.visible = (tab == Tab.ATLAS)
+	_map_body.visible = (tab == Tab.MAP)
 	_timeline_body.visible = (tab == Tab.TIMELINE)
 	_atlas_tab_button.modulate = Color(1.0, 0.88, 0.42) if tab == Tab.ATLAS else Color(0.76, 0.76, 0.80)
+	_map_tab_button.modulate = Color(1.0, 0.88, 0.42) if tab == Tab.MAP else Color(0.76, 0.76, 0.80)
 	_timeline_tab_button.modulate = Color(1.0, 0.88, 0.42) if tab == Tab.TIMELINE else Color(0.76, 0.76, 0.80)
+
+
+func get_map_view() -> Control:
+	return _map_body
+
+
+func get_selected_amphitheatre_id() -> String:
+	return _selected_id
 
 
 func get_active_tab() -> int:
