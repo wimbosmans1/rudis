@@ -127,7 +127,7 @@ func open(career: CareerState = null) -> void:
 		_career_timeline_idx = -1
 		select_amphitheatre(_selected_id)
 	if _map_body != null:
-		var yr: int = career.current_year() if (career != null and career.active) else 80
+		var yr: int = career.year if (career != null and career.active) else 80
 		_map_body.set_career_context(yr, _career_active_id)
 	_refresh_list_buttons()
 	_rebuild_timeline_rows()

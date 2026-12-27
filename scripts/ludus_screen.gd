@@ -25,6 +25,7 @@ signal retire_free_pressed
 signal save_career_pressed
 ## Sprint 4: open the Amphitheatres Atlas from the Ludus.
 signal amphitheatres_pressed
+signal empire_map_pressed
 
 var _outer_root: Control
 var _ludus_view: Control
@@ -192,6 +193,9 @@ func _ready() -> void:
 	politics_play_requested.connect(func() -> void: enter_arena_pressed.emit())
 	add_child(_cena_overlay)
 	_cena_overlay.visible = false
+	_infirmary_view = _build_infirmary_view()
+	add_child(_infirmary_view)
+	_infirmary_view.visible = false
 	_hub_panel_overlay = _build_hub_panel_overlay()
 	add_child(_hub_panel_overlay)
 	_hub_panel_overlay.visible = false
@@ -229,8 +233,14 @@ func show_ludus(career: CareerState) -> void:
 		_sacramentum_overlay.visible = need_oath
 		if need_oath:
 			_refresh_sacramentum_overlay(career)
-	if not _enter_arena_button.disabled:
-		_enter_arena_button.grab_focus()
+	var initial_focus: Button = null
+	for id in _hub_scene.get_visible_hotspot_rects().keys():
+		var candidate := _hub_scene.get_hotspot_button(str(id))
+		if candidate != null and not candidate.disabled:
+			initial_focus = candidate
+			break
+	if initial_focus != null:
+		initial_focus.grab_focus()
 
 
 static func _format_popularity_breakdown(outcome: Dictionary) -> String:
@@ -251,6 +261,8 @@ static func _format_popularity_breakdown(outcome: Dictionary) -> String:
 
 func show_career_result(career: CareerState, outcome: Dictionary) -> void:
 	visible = true
+	_s11_in_courtyard = false
+	close_hub_panel()
 	_status_bar.visible = true
 	_ludus_view.visible = false
 	_result_view.visible = true
@@ -736,6 +748,9 @@ func _on_terms_changed(_latin: bool) -> void:
 	Terminology.apply_tree(self)
 	if is_gear_visible():
 		_refresh_armoury_scene()
+	_refresh_infirmary_scene()
+	if _infirmary_view != null:
+		_infirmary_scene.queue_redraw()
 	_fit_status_bar()
 	if _hub_scene != null:
 		_hub_scene.queue_redraw()
@@ -754,6 +769,9 @@ func get_hub_scene() -> SceneHotspotView:
 func get_hub_hotspot(id: String) -> Button:
 	if _hub_scene == null:
 		return null
+	var current := _hub_scene.get_hotspot_button(_s11_scene + "/" + id)
+	if current != null:
+		return current
 	return _hub_scene.get_hotspot_button(id)
 
 
@@ -786,6 +804,15 @@ func open_hub_panel(panel_id: String) -> void:
 	if panel_id == "hospital" and _slave_blocks(_current_hub_career()):
 		_note_slave_lanista_control()
 		return
+	if panel_id == "hospital" and _infirmary_view != null:
+		_show_infirmary_scene()
+		return
+	if _infirmary_view != null:
+		_infirmary_view.visible = false
+	_show_hub_panel(panel_id)
+
+
+func _show_hub_panel(panel_id: String) -> void:
 	_active_hub_panel = panel_id
 	for k in _hub_panel_sections.keys():
 		(_hub_panel_sections[k] as Control).visible = (k == panel_id)
@@ -809,12 +836,26 @@ func close_hub_panel() -> void:
 	_active_hub_panel = ""
 	if _hub_panel_overlay != null:
 		_hub_panel_overlay.visible = false
+	if _infirmary_view != null:
+		var focused := get_viewport().gui_get_focus_owner() if is_inside_tree() else null
+		if focused != null and _infirmary_view.is_ancestor_of(focused):
+			focused.release_focus()
+		_infirmary_view.visible = false
 
 
 func is_hub_panel_visible(panel_id: String = "") -> bool:
+	if _infirmary_view != null and _infirmary_view.visible:
+		return panel_id.is_empty() or panel_id == "hospital"
 	if _hub_panel_overlay == null or not _hub_panel_overlay.visible:
 		return false
 	return panel_id.is_empty() or _active_hub_panel == panel_id
+
+
+func _on_hub_panel_back() -> void:
+	if _hub_panel_overlay != null and _hub_panel_overlay.visible and _active_hub_panel == "hospital" and not _slave_blocks(_current_hub_career()):
+		_show_infirmary_scene()
+		return
+	close_hub_panel()
 
 
 func _restore_focus_after_drill() -> void:
@@ -1388,6 +1429,7 @@ Max Tier" % [str(finfo["label"]), t_cur, t_max]
 			close_ledger()
 
 	_refresh_hub_scene(career)
+	_refresh_infirmary_scene()
 	_refresh_era_dispatch(career)
 	Terminology.apply_tree(self)  # Job 45
 
@@ -1593,6 +1635,18 @@ func _build_ludus_view() -> Control:
 	_hub_scene.register_hotspot("gate", _enter_arena_button, Rect2(910, 360, 286, 84),
 		"Iron Arena Gate · Fight!", "gate", true)
 
+	_hub_scene.fitted_scene = true
+	for scene in Sprint11Scenes.SCENES.keys():
+		if scene in ["entry_forum", "valetudinarium"]:
+			continue
+		for hotspot in Sprint11Scenes.SCENES[scene]["hotspots"].keys():
+			var key := "%s/%s" % [scene, hotspot]
+			var b := _make_styled_button("", Vector2.ZERO, 18)
+			b.name = "Sprint11_%s_%s" % [scene, hotspot]
+			b.pressed.connect(activate_sprint11_hotspot.bind(str(scene), str(hotspot)))
+			_hub_scene.register_hotspot(key, b, Rect2(0, 0, 1, 1))
+			_hub_scene.set_hotspot_visible(key, false)
+
 	return root_col
 
 
@@ -1651,7 +1705,7 @@ func _build_hub_panel_overlay() -> Control:
 	hdr.add_child(_hub_panel_title)
 
 	_hub_panel_close_btn = _make_styled_button("Back to Scene", Vector2(190, 56), 18)
-	_hub_panel_close_btn.pressed.connect(close_hub_panel)
+	_hub_panel_close_btn.pressed.connect(_on_hub_panel_back)
 	hdr.add_child(_hub_panel_close_btn)
 
 	_hub_panel_scroll = ScrollContainer.new()
@@ -1732,9 +1786,19 @@ func _build_hub_panel_overlay() -> Control:
 	for id in ["rest", "rest_quarter"]:
 		var btn := _make_styled_button(id, Vector2(420, 82), 18)
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		btn.pressed.connect(func() -> void: action_requested.emit(id))
+		btn.pressed.connect(_infirmary_action.bind(str(id)))
 		_action_buttons[id] = btn
 		hosp_row.add_child(btn)
+
+	_infirmary_recover_button = _make_styled_button("Rest & Recover", Vector2(420, 96), 18)
+	_infirmary_recover_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_infirmary_recover_button.pressed.connect(func() -> void: _infirmary_action("recover_ludus"))
+	hosp_row.add_child(_infirmary_recover_button)
+	hosp_row.move_child(_infirmary_recover_button, 1)
+
+	_infirmary_log_label = _make_left_label("", 17, Color(0.90, 0.88, 0.78))
+	_infirmary_log_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hosp_sec.add_child(_infirmary_log_label)
 
 	# --- Section 3: Cella Barracks / Yard Roster ---
 	var cella_sec := VBoxContainer.new()
@@ -1745,6 +1809,14 @@ func _build_hub_panel_overlay() -> Control:
 	_home_status_label = _make_left_label("", 16, Color(0.98, 0.86, 0.46))
 	_home_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	cella_sec.add_child(_home_status_label)
+
+	_slave_rest_button = _make_styled_button("Rest in Cella", Vector2(260, 96), 18)
+	_slave_rest_button.visible = false
+	_slave_rest_button.pressed.connect(func() -> void:
+		var c := _current_hub_career()
+		if c != null and c.role == CareerState.Role.SLAVE and not _recover_ludus_button.disabled:
+			action_requested.emit("recover_ludus"))
+	cella_sec.add_child(_slave_rest_button)
 
 	# Sprint 10 (Job 51): Free Gladiator Residence (Barracks Bunk / Rented Insula / Owned Domus)
 	_free_housing_row = HBoxContainer.new()
@@ -2005,6 +2077,28 @@ func _build_hub_panel_overlay() -> Control:
 		amphitheatres_pressed.emit())
 	balc_row.add_child(balc_atlas)
 
+	# Sprint 11: preserve access to controls from the previous Curia hub.
+	var political_row := HBoxContainer.new()
+	political_row.add_theme_constant_override("separation", 10)
+	balc_sec.add_child(political_row)
+	var political_ledger := _make_styled_button("Treasury Ledger", Vector2(260, 96), 17)
+	political_ledger.pressed.connect(func() -> void:
+		var c := _current_hub_career()
+		if c != null and c.is_political_role():
+			close_hub_panel()
+			open_ledger(c))
+	political_row.add_child(political_ledger)
+	var political_world := _make_styled_button("World & Recruiting", Vector2(260, 96), 17)
+	political_world.pressed.connect(func() -> void:
+		var c := _current_hub_career()
+		if c != null and c.is_political_role():
+			close_hub_panel()
+			open_world(c))
+	political_row.add_child(political_world)
+	_s11_imperial_button = _make_styled_button("Imperial Stand", Vector2(260, 96), 17)
+	_s11_imperial_button.pressed.connect(_on_imperial_stand_pressed)
+	political_row.add_child(_s11_imperial_button)
+
 	return overlay
 
 
@@ -2024,108 +2118,8 @@ func _refresh_hub_scene(career: CareerState) -> void:
 	for id in _hub_scene.get_hotspot_ids():
 		_hub_scene.set_hotspot_visible(id, false)
 
-	if career.is_political_role():
-		# Hub 3 — Curia & Pulvinar (Editor / Senator / Emperor)
-		_hub_scene.set_scene(
-			"curia",
-			"res://assets/art/scenes/curia_pulvinar.png",
-			"CURIA & PULVINAR",
-			"Tap a Roman station: Munus Tablet, Treasury, Senate Balcony, Milestone, or Arena Arch"
-		)
-		_politics_button.text = "Curia"
-		_hub_scene.update_image_hotspot("munus", SceneHotspotView.image_bounds(0.045, 0.25, 0.275, 0.44),
-			"Munus Wax Tablet · AD 177 Card", "munus", true)
-		_ledger_button.text = "Ledger"
-		_hub_scene.update_image_hotspot("desk", SceneHotspotView.image_bounds(0.04, 0.65, 0.275, 0.8),
-			"Treasury Chest · Subsidies & Missilia", "treasury", true)
-		_balcony_hotspot_button.text = "Senate Balcony"
-		_hub_scene.update_image_hotspot("balcony", SceneHotspotView.image_bounds(0.37, 0.28, 0.63, 0.4),
-			"Opinion %d · Promotions" % career.public_opinion, "balcony", true)
-		if career.role == CareerState.Role.EMPEROR:
-			_imperial_stand_button.text = "Imperial Stand: ON" if career.emperor_steps_in else "Imperial Stand"
-			_hub_scene.update_image_hotspot("imperial_stand", SceneHotspotView.image_bounds(0.4, 0.5, 0.6, 0.76),
-				"Fighting in the Sand!" if career.emperor_steps_in else "Step Into the Sand", "imperial_stand", true)
-		_world_button.text = "World"
-		_hub_scene.update_image_hotspot("milestone", SceneHotspotView.image_bounds(0.745, 0.17, 0.965, 0.36),
-			"Roman Milestone · Calendar & Atlas", "milestone", true)
-		_hub_scene.update_image_hotspot("gate", SceneHotspotView.image_bounds(0.735, 0.55, 0.99, 0.8),
-			"Arena Arch · Host Munus!", "arch", true)
-	elif career.role == CareerState.Role.LANISTA:
-		# Hub 2 — Lanista's Yard
-		_hub_scene.set_scene(
-			"lanista",
-			"res://assets/art/scenes/lanista_yard.png",
-			"LANISTA'S YARD & OFFICE",
-			"Tap a station: Yard Roster, Recruiting Gate, Lanista's Desk, Wall Edictum, Milestone, or Gate"
-		)
-		_cella_hotspot_button.text = "Yard Roster"
-		_hub_scene.update_image_hotspot("cella", SceneHotspotView.image_bounds(0.04, 0.18, 0.285, 0.36),
-			"%d Living · Gear & Training" % career.living_roster_count(), "roster", true)
-		_recruiting_hotspot_button.text = "Recruiting Gate"
-		_hub_scene.update_image_hotspot("recruiting", SceneHotspotView.image_bounds(0.03, 0.5, 0.285, 0.71),
-			"Living AI Recruiting Market", "gate", true)
-		_ledger_button.text = "Ledger"
-		_hub_scene.update_image_hotspot("desk", SceneHotspotView.image_bounds(0.395, 0.175, 0.62, 0.37),
-			"Lanista's Desk · Upkeep & Bets", "desk", true)
-		_edictum_hotspot_button.text = "Wall Edictum"
-		_hub_scene.update_image_hotspot("edictum", SceneHotspotView.image_bounds(0.38, 0.535, 0.63, 0.71),
-			"Next Bout & Cena Libera", "edictum", true)
-		_world_button.text = "World"
-		_hub_scene.update_image_hotspot("milestone", SceneHotspotView.image_bounds(0.725, 0.12, 0.98, 0.32),
-			"Roman Milestone · Calendar & Atlas", "milestone", true)
-		_hub_scene.update_image_hotspot("gate", SceneHotspotView.image_bounds(0.795, 0.47, 0.98, 0.735),
-			"Iron Arena Gate · Fight!", "gate", true)
-	else:
-		# Hub 1 — Ludus Courtyard (Slave & Free Gladiator), split by role in Job 46.
-		var is_slave := career.role == CareerState.Role.SLAVE
-		if is_slave:
-			# Sprint 10 (Job 51): Slave Home Hub is his guarded barracks Cella, with clear exits to Courtyard, Infirmary, Armoury, Edictum & Arena.
-			_hub_scene.set_scene(
-				"ludus",
-				"res://assets/art/scenes/ludus_courtyard.png",
-				"SLAVE CELLA & LUDUS COURTYARD",
-				"%s  ·  Step out to the Palus, read the Wall Edictum, or march to the Arena on your lanista's orders" % career.slave_cell_status_label(Terminology.use_latin())
-			)
-			_palus_hotspot_button.text = "Palus Post"
-			_hub_scene.update_image_hotspot("palus", SceneHotspotView.image_bounds(0.318, 0.39, 0.448, 0.815),
-				"Courtyard · %dh Left" % career.quarter_hours_left, "palus", true)
-			# Job 77: Infirmary and Armoury stay hidden for a Slave (lanista-controlled, Job 46).
-			_cella_hotspot_button.text = "Cella Barracks"
-			_hub_scene.update_image_hotspot("cella", SceneHotspotView.image_bounds(0.456, 0.385, 0.765, 0.478),
-				career.slave_cell_status_label(Terminology.use_latin()), "cella", true)
-			_edictum_hotspot_button.text = "Wall Edictum"
-			_hub_scene.update_image_hotspot("edictum", SceneHotspotView.image_bounds(0.454, 0.536, 0.7, 0.64),
-				"Lanista's Booked Bout · Read Only", "edictum", true)
-			_hub_scene.update_image_hotspot("gate", SceneHotspotView.image_bounds(0.815, 0.385, 0.99, 0.66),
-				"March to %s" % str(career.current_arena_data().get("name", "the arena")), "gate", true)
-		else:
-			# Sprint 10 (Job 51): Free Gladiator Home Hub (Barracks Bunk / Rented Insula / Owned Domus)
-			# with commute to Contracted Ludus for training & Valetudinarium medical care.
-			var home_lbl := career.free_housing_label(Terminology.use_latin())
-			_hub_scene.set_scene(
-				"ludus",
-				"res://assets/art/scenes/ludus_courtyard.png",
-				"FREE GLADIATOR HOME · %s" % home_lbl.to_upper(),
-				"Your %s  ·  Travel to Contracted Ludus for training & Valetudinarium care" % home_lbl
-			)
-			_palus_hotspot_button.text = "Palus Post"
-			_hub_scene.update_image_hotspot("palus", SceneHotspotView.image_bounds(0.318, 0.39, 0.448, 0.815),
-				"Contracted Ludus · %dh" % career.quarter_hours_left, "palus", true)
-			_gear_button.text = "Equipment"
-			_hub_scene.update_image_hotspot("armoury", SceneHotspotView.image_bounds(0.206, 0.388, 0.312, 0.655),
-				"Armamentarium · %d%%" % int(round(career.gear_condition)), "armoury", true)
-			_hospital_hotspot_button.text = "Infirmary"
-			_hub_scene.update_image_hotspot("hospital", SceneHotspotView.image_bounds(0.03, 0.335, 0.2, 0.735),
-				"Contracted Ludus · HP %d" % int(round(career.health)), "hospital", true)
-			_hub_scene.configure_art_caption("armoury", true, 184.0)
-			_cella_hotspot_button.text = "Cella Barracks"
-			_hub_scene.update_image_hotspot("cella", SceneHotspotView.image_bounds(0.456, 0.385, 0.765, 0.478),
-				"%s · Contracts" % home_lbl, "cella", true)
-			_edictum_hotspot_button.text = "Wall Edictum"
-			_hub_scene.update_image_hotspot("edictum", SceneHotspotView.image_bounds(0.454, 0.536, 0.7, 0.64),
-				"Next Bout, Cena & Betting", "edictum", true)
-			_hub_scene.update_image_hotspot("gate", SceneHotspotView.image_bounds(0.815, 0.385, 0.99, 0.66),
-				"Iron Arena Gate · Fight!", "gate", true)
+	_refresh_sprint11_hub(career)
+
 
 func _build_result_view() -> Control:
 	var center := CenterContainer.new()
@@ -4395,3 +4389,327 @@ func get_drill_button(drill_id: String) -> Button:
 
 func get_sacramentum_overlay() -> Control:
 	return _sacramentum_overlay
+
+
+# ---------------------------------------------------------------------------
+# Sprint 11 (Jobs 69–71): approved Option 3 home hubs and Valetudinarium
+# ---------------------------------------------------------------------------
+var _s11_scene := ""
+var _s11_in_courtyard := false
+var _s11_career: CareerState = null
+var _s11_role := -1
+var _s11_imperial_button: Button
+var _slave_rest_button: Button
+var _infirmary_view: Control
+var _infirmary_scene: SceneHotspotView
+var _infirmary_title: Label
+var _infirmary_focus := ""
+var _infirmary_recover_button: Button
+var _infirmary_log_label: Label
+
+
+func get_active_hub_scene_name() -> String:
+	return _s11_scene
+
+
+func _s11_home_scene(career: CareerState) -> String:
+	if career.is_political_role():
+		return "curia_pulvinar"
+	match career.role:
+		CareerState.Role.SLAVE:
+			return "slave_cella"
+		CareerState.Role.FREE_GLADIATOR:
+			return "free_house"
+		_:
+			return "lanista_yard"
+
+
+func navigate_hub(to_courtyard: bool) -> void:
+	var c := _current_hub_career()
+	if c == null:
+		return
+	close_hub_panel()
+	var focused := get_viewport().gui_get_focus_owner() if is_inside_tree() else null
+	if focused != null and _hub_scene != null and _hub_scene.is_ancestor_of(focused):
+		focused.release_focus()
+	_s11_in_courtyard = to_courtyard
+	_refresh_hub_scene(c)
+	Terminology.apply_tree(self)
+
+
+func _s11_show(hotspot: String, subtitle: String, label_en: String = "", label_la: String = "") -> void:
+	var key := _s11_scene + "/" + hotspot
+	_hub_scene.show_fitted_hotspot(key, _s11_scene, hotspot, subtitle, label_en, label_la)
+	var b := _hub_scene.get_hotspot_button(key)
+	b.tooltip_text = Terminology.display(subtitle)
+
+
+func _refresh_sprint11_hub(career: CareerState) -> void:
+	if _s11_career != career or _s11_role != career.role:
+		_s11_career = career
+		_s11_role = career.role
+		_s11_in_courtyard = false
+	_s11_scene = "ludus_courtyard" if _s11_in_courtyard else _s11_home_scene(career)
+	var latin := Terminology.use_latin()
+	var kind := "ludus"
+	var title := ""
+	var hint := ""
+	match _s11_scene:
+		"slave_cella":
+			title = "SLAVE CELLA"
+			hint = career.slave_cell_status_label(latin)
+		"free_house":
+			title = "FREE GLADIATOR HOME"
+			hint = "Your %s  ·  Travel to Contracted Ludus for training & Valetudinarium care" % career.free_housing_label(latin)
+		"ludus_courtyard":
+			title = "LUDUS COURTYARD"
+			hint = "Tap a station in the Ludus Courtyard"
+			if career.role == CareerState.Role.SLAVE:
+				hint = "Train at the Palus, read the Wall Edictum, or march to the Arena on your lanista's orders"
+		"lanista_yard":
+			kind = "lanista"
+			title = "LANISTA'S YARD & OFFICE"
+			hint = "Tap a station in the Lanista's office"
+		"curia_pulvinar":
+			kind = "curia"
+			title = "CURIA & PULVINAR"
+			hint = "Tap a station in the Curia"
+	_hub_scene.fitted_scene = true
+	_hub_scene.set_scene(kind, str(Sprint11Scenes.SCENES[_s11_scene]["path"]), title, hint)
+
+	var is_slave := career.role == CareerState.Role.SLAVE
+	match _s11_scene:
+		"slave_cella":
+			_s11_show("cella_rest", "HP %d · Fatigue %d%%" % [int(round(career.health)), int(round(career.fatigue))])
+			_s11_show("palus_training", "Courtyard · %dh Left" % career.quarter_hours_left)
+			_s11_show("edictum_bout", "Lanista's Booked Bout")
+			_s11_show("career_info", career.ludus_rank_name())
+		"free_house":
+			_s11_show("housing_desk", career.free_housing_label(latin))
+			_s11_show("ludus_commute", "Contracted Ludus · %dh" % career.quarter_hours_left)
+			_s11_show("armoury_gear", "Armamentarium · %d%%" % int(round(career.gear_condition)))
+			_s11_show("edictum_bout", "Next Bout & Contracts")
+			_s11_show("world_travel", "Calendar & World")
+		"ludus_courtyard":
+			_s11_show("palus_training", "%dh Left" % career.quarter_hours_left)
+			match career.role:
+				CareerState.Role.SLAVE:
+					_s11_show("cella_door", "Return to Cella")
+				CareerState.Role.FREE_GLADIATOR:
+					_s11_show("cella_door", "Return Home", "Home", "Domus")
+				CareerState.Role.LANISTA:
+					_s11_show("cella_door", "Return to Office", "Lanista's Office", "Officium")
+				_:
+					_s11_show("cella_door", "Return to Curia", "Curia", "Curia")
+			# Job 77: Infirmary and Armoury stay hidden for a Slave.
+			if not is_slave:
+				_s11_show("valetudinarium_door", ("Contracted Ludus · HP %d" if career.role == CareerState.Role.FREE_GLADIATOR else "HP %d / 100") % int(round(career.health)))
+				_s11_show("armoury_door", "%d%% condition" % int(round(career.gear_condition)))
+			_s11_show("edictum_board", "Read Only" if is_slave else "Next Bout & Cena")
+			var gate_sub := ""
+			if career.is_political_role():
+				gate_sub = "Host Munus" if not _enter_arena_button.disabled else "Assemble Munus Card first"
+			elif _enter_arena_button.disabled:
+				gate_sub = "Not available now"
+			elif is_slave:
+				gate_sub = "March to %s" % str(career.current_arena_data().get("name", "the arena"))
+			else:
+				gate_sub = "Enter Arena (Q+1)"
+			_s11_show("arena_gate", gate_sub)
+			var gate := get_hub_hotspot("arena_gate")
+			gate.disabled = _enter_arena_button.disabled
+		"lanista_yard":
+			_s11_show("lanista_desk", "%d Denarii · Ledger" % career.denarii)
+			_s11_show("private_quarters", "%d Living · Roster & Facilities" % career.living_roster_count())
+			_s11_show("ludus_yard", "Training · %dh Left" % career.quarter_hours_left)
+			_s11_show("stair_down", "Recruiting Market & World")
+			_s11_show("edictum_scrolls", "Next Bout & Cena Libera")
+		"curia_pulvinar":
+			_s11_show("edicts", "Next Bout & Cena")
+			_s11_show("games_sponsor", "Munera Hosted: %d" % career.editor_munera_hosted)
+			_s11_show("senate_politics", "Opinion %d · Promotions" % career.public_opinion)
+			_s11_show("world_map", "Roman Empire")
+			_s11_show("exit", "Go to Ludus Courtyard")
+
+	if _slave_rest_button != null:
+		_slave_rest_button.visible = is_slave
+		_slave_rest_button.disabled = _recover_ludus_button.disabled
+		Terminology.set_bilingual(_slave_rest_button,
+			"Quiescere in Cella\n-%dh · Fatiga %d%%" % [LT.RECOVERY_HOURS, int(round(career.fatigue))],
+			"Rest in Cella\n-%dh · Fatigue %d%%" % [LT.RECOVERY_HOURS, int(round(career.fatigue))])
+	if _s11_imperial_button != null:
+		_s11_imperial_button.visible = career.role == CareerState.Role.EMPEROR
+		_s11_imperial_button.text = "Imperial Stand: ON" if career.emperor_steps_in else "Imperial Stand"
+
+
+func activate_sprint11_hotspot(scene: String, hotspot: String) -> void:
+	var c := _current_hub_career()
+	if c == null or scene != _s11_scene:
+		return
+	if not Sprint11Scenes.SCENES.has(scene) or not (Sprint11Scenes.SCENES[scene]["hotspots"] as Dictionary).has(hotspot):
+		return
+	var restricted := hotspot in ["valetudinarium_door", "armoury_door", "armoury_gear", "world_travel", "lanista_desk", "stair_down", "world_map", "private_quarters", "ludus_yard"]
+	if restricted and _slave_blocks(c):
+		_note_slave_lanista_control()
+		return
+	match scene + "/" + hotspot:
+		"slave_cella/cella_rest", "free_house/housing_desk", "lanista_yard/private_quarters":
+			open_hub_panel("cella")
+		"slave_cella/palus_training", "free_house/ludus_commute", "lanista_yard/ludus_yard", "curia_pulvinar/exit":
+			navigate_hub(true)
+		"ludus_courtyard/cella_door":
+			navigate_hub(false)
+		"ludus_courtyard/palus_training":
+			open_hub_panel("training")
+		"slave_cella/edictum_bout", "free_house/edictum_bout", "ludus_courtyard/edictum_board", "lanista_yard/edictum_scrolls", "curia_pulvinar/edicts":
+			open_hub_panel("edictum")
+		"slave_cella/career_info", "free_house/world_travel", "lanista_yard/stair_down":
+			open_world(c)
+		"free_house/armoury_gear", "ludus_courtyard/armoury_door":
+			open_gear(c)
+		"ludus_courtyard/valetudinarium_door":
+			open_hub_panel("hospital")
+		"ludus_courtyard/arena_gate":
+			if not _enter_arena_button.disabled:
+				enter_arena_pressed.emit()
+		"lanista_yard/lanista_desk":
+			open_ledger(c)
+		"curia_pulvinar/games_sponsor":
+			open_politics(c)
+		"curia_pulvinar/senate_politics":
+			open_hub_panel("balcony")
+		"curia_pulvinar/world_map":
+			empire_map_pressed.emit()
+
+
+func _build_infirmary_view() -> Control:
+	var root := Control.new()
+	root.name = "ValetudinariumView"
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.clip_contents = true
+	root.mouse_filter = Control.MOUSE_FILTER_STOP
+	root.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	root.z_index = 20
+
+	_infirmary_scene = SceneHotspotView.new()
+	_infirmary_scene.name = "ValetudinariumScene"
+	_infirmary_scene.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_infirmary_scene.mouse_filter = Control.MOUSE_FILTER_STOP
+	_infirmary_scene.fitted_scene = true
+	_infirmary_scene.set_scene("valetudinarium", str(Sprint11Scenes.SCENES["valetudinarium"]["path"]), "VALETUDINARIUM", "")
+	root.add_child(_infirmary_scene)
+
+	# Only the three approved objects are interactive. Hanging herbs are decorative.
+	for id in ["treatment_table", "recovery_cot", "exit_door"]:
+		var b := _make_styled_button("", Vector2.ZERO, 18)
+		b.name = "Valetudinarium_" + str(id)
+		b.pressed.connect(activate_infirmary_hotspot.bind(str(id)))
+		_infirmary_scene.register_hotspot(str(id), b, Rect2(0, 0, 1, 1))
+		_infirmary_scene.show_fitted_hotspot(str(id), "valetudinarium", str(id))
+
+	_infirmary_title = _make_label("", 18, Color(1.0, 0.93, 0.72))
+	_infirmary_title.name = "ValetudinariumTitle"
+	_infirmary_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_infirmary_title.clip_text = true
+	var title_box := StyleBoxFlat.new()
+	title_box.bg_color = Color(0.05, 0.03, 0.02, 0.88)
+	title_box.set_corner_radius_all(3)
+	title_box.content_margin_left = 8
+	title_box.content_margin_right = 8
+	_infirmary_title.add_theme_stylebox_override("normal", title_box)
+	root.add_child(_infirmary_title)
+	root.resized.connect(_layout_infirmary)
+	_infirmary_scene.resized.connect(_layout_infirmary)
+	return root
+
+
+func _layout_infirmary() -> void:
+	if _infirmary_view == null or _infirmary_title == null:
+		return
+	var img := _infirmary_scene.get_background_rect()
+	# Upper right: open wall above the shelves, clear of the three hotspots.
+	var r := Rect2(img.position + Vector2(0.55, 0.015) * img.size, Vector2(0.43, 0.065) * img.size)
+	_infirmary_title.position = r.position
+	_infirmary_title.size = r.size
+
+
+func get_infirmary_scene() -> SceneHotspotView:
+	return _infirmary_scene
+
+
+func is_infirmary_scene_visible() -> bool:
+	return _infirmary_view != null and _infirmary_view.visible
+
+
+func _show_infirmary_scene() -> void:
+	if _slave_blocks(_current_hub_career()):
+		_note_slave_lanista_control()
+		return
+	_active_hub_panel = "hospital"
+	_infirmary_focus = ""
+	_hub_panel_overlay.visible = false
+	_infirmary_view.visible = true
+	_refresh_infirmary_scene()
+	Terminology.apply_tree(self)
+
+
+func activate_infirmary_hotspot(id: String) -> void:
+	var c := _current_hub_career()
+	if c == null:
+		return
+	if _slave_blocks(c):
+		close_hub_panel()
+		_note_slave_lanista_control()
+		return
+	match id:
+		"exit_door":
+			close_hub_panel()
+		"treatment_table", "recovery_cot":
+			_infirmary_focus = id
+			_infirmary_view.visible = false
+			_show_hub_panel("hospital")
+			if id == "treatment_table":
+				_hub_panel_title.text = "VALETUDINARIUM — MEDICAL CARE"
+			else:
+				_hub_panel_title.text = "VALETUDINARIUM — REST & RECOVERY"
+			_refresh_infirmary_scene()
+			Terminology.apply_tree(self)
+
+
+func _infirmary_action(action: String) -> void:
+	if _slave_blocks(_current_hub_career()):
+		_note_slave_lanista_control()
+		return
+	if action in ["rest", "rest_quarter", "recover_ludus"]:
+		action_requested.emit(action)
+
+
+func _refresh_infirmary_scene() -> void:
+	var c := _current_hub_career()
+	if c == null or _infirmary_scene == null:
+		return
+	var heal := _action_buttons.get("rest") as Button
+	var heal_sub := "HP %d / 100" % int(round(c.health))
+	if heal != null and heal.disabled:
+		heal_sub += " · Unavailable"
+	_infirmary_scene.set_hotspot_subtitle("treatment_table", heal_sub)
+	_infirmary_scene.set_hotspot_subtitle("recovery_cot", "Fatigue %d%%" % int(round(c.fatigue)))
+	_infirmary_scene.set_hotspot_subtitle("exit_door", "")
+	Terminology.set_bilingual(_infirmary_title,
+		"Valetudinarium · %s · %d Denarii" % [c.active_fighter_display_name(), c.denarii],
+		"Infirmary · %s · %d Coins" % [c.active_fighter_display_name(), c.denarii])
+	if heal != null:
+		heal.visible = _infirmary_focus != "recovery_cot"
+	var quarter := _action_buttons.get("rest_quarter") as Button
+	if quarter != null:
+		quarter.visible = _infirmary_focus != "treatment_table"
+	if _infirmary_recover_button != null:
+		_infirmary_recover_button.visible = _infirmary_focus != "treatment_table"
+		_infirmary_recover_button.disabled = _recover_ludus_button.disabled
+		Terminology.set_bilingual(_infirmary_recover_button,
+			"Recuperatio\n-%dh · Fatiga %d%%" % [LT.RECOVERY_HOURS, int(round(c.fatigue))],
+			"Rest & Recover\n-%dh · Fatigue %d%%" % [LT.RECOVERY_HOURS, int(round(c.fatigue))])
+	if _infirmary_log_label != null:
+		_infirmary_log_label.text = c.last_log
+	_layout_infirmary()
+	_infirmary_scene.queue_redraw()

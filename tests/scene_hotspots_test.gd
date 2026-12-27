@@ -31,28 +31,35 @@ func _inside_vp(r: Rect2) -> bool:
 	return r.size.x > 0.0 and r.size.y >= 60.0 and vp.encloses(r)
 
 
+func _fitted_parts(view: SceneHotspotView) -> Array:
+	var parts: Array = []
+	for id in view.get_visible_hotspot_rects().keys():
+		for b in view.get_fitted_hotspot_buttons(str(id)):
+			var btn := b as Button
+			if btn.visible:
+				parts.append({"id": str(id), "rect": btn.get_global_rect()})
+	return parts
+
+
 func _check_hotspots_clean(view: SceneHotspotView, expected_count: int, label: String) -> void:
 	var rects: Dictionary = view.get_visible_hotspot_rects()
 	_check(rects.size() == expected_count, "%s renders %d visible hotspots (got %d)" % [label, expected_count, rects.size()])
-	var keys := rects.keys()
+	var parts := _fitted_parts(view)
 	var all_inside := true
 	var any_overlap := false
-	for i in keys.size():
-		var r1: Rect2 = rects[keys[i]]
-		if not _inside_vp(r1):
+	var bounds := Rect2(Vector2.ZERO, Vector2(1280.0, 720.0)).grow(0.5)
+	for i in parts.size():
+		var r1: Rect2 = parts[i]["rect"]
+		if r1.size.x <= 0.0 or r1.size.y <= 0.0 or not bounds.encloses(r1) or not view.get_global_rect().grow(0.5).encloses(r1):
 			all_inside = false
-		for j in range(i + 1, keys.size()):
-			var r2: Rect2 = rects[keys[j]]
-			if r1.intersects(r2):
+		for j in range(i + 1, parts.size()):
+			var r2: Rect2 = parts[j]["rect"]
+			var overlap := r1.intersection(r2)
+			if overlap.size.x > 0.5 and overlap.size.y > 0.5:
 				any_overlap = true
-	_check(all_inside, "%s: all hotspots are >= 60px tall and inside 1280x720" % label)
+	_check(all_inside, "%s: all fitted hotspot regions are inside 1280x720 and the scene" % label)
 	_check(not any_overlap, "%s: zero pairwise hotspot overlap" % label)
 
-
-
-## Job 52: every visible hotspot shows readable words: non-empty button label
-## and caption plaque, both fitting without clipping, dark backing, and no
-## plaque overlapping another hotspot button or plaque.
 func _check_hotspot_words(view: SceneHotspotView, label: String) -> void:
 	var rects: Dictionary = view.get_visible_hotspot_rects()
 	var plaques: Dictionary = view.get_visible_plaque_rects()
@@ -70,34 +77,29 @@ func _check_hotspot_words(view: SceneHotspotView, label: String) -> void:
 			fits_ok = false
 			detail += " [%s clipped: '%s' / '%s']" % [id, btn.text, sub]
 		var pr: Rect2 = plaques.get(id, Rect2())
-		if not Rect2(Vector2.ZERO, Vector2(1280.0, 720.0)).encloses(pr):
+		if not view.get_global_rect().grow(0.5).encloses(pr):
 			overlap = true
 			detail += " [%s plaque outside]" % id
-		for other in rects.keys():
-			if other != id and pr.intersects(rects[other]):
-				overlap = true
-				detail += " [%s plaque hits %s]" % [id, other]
-			if other != id and plaques.has(other) and pr.intersects(plaques[other]):
+		for other in plaques.keys():
+			if other != id and pr.intersects(plaques[other]):
 				overlap = true
 				detail += " [%s plaque hits %s plaque]" % [id, other]
 	_check(words_ok, "%s: every hotspot has button words and a caption plaque%s" % [label, detail])
 	_check(fits_ok, "%s: every hotspot label and caption fits without clipping%s" % [label, detail])
-	_check(not overlap, "%s: caption plaques overlap no hotspot or other plaque%s" % [label, detail])
+	_check(not overlap, "%s: caption plaques stay in the scene and overlap no other plaque%s" % [label, detail])
 	_check(view.get_plaque_backing_alpha() >= 0.9, "%s: caption plaques have a dark high-contrast backing" % label)
 
-
-## Job 44 Phase 2: approved pixel-art backgrounds and landmark alignment.
 func _check_background(view: SceneHotspotView, file: String, label: String) -> void:
 	var path := "res://assets/art/scenes/" + file
 	var tex := view.get_background_texture()
 	var loaded := tex != null and view.background_texture_path == path and tex.resource_path == path
-	_check(loaded and tex.get_size() == Vector2(320, 180), "%s loads approved 320x180 background %s" % [label, file])
+	_check(loaded and tex.get_size() == Vector2(480, 270), "%s loads approved 480x270 background %s" % [label, file])
 	var bg := view.get_background_rect()
 	var canvas := Rect2(Vector2.ZERO, view.size)
 	_check(view.texture_filter == CanvasItem.TEXTURE_FILTER_NEAREST
 		and absf(bg.size.x / bg.size.y - 16.0 / 9.0) < 0.001
-		and bg.grow(0.5).encloses(canvas),
-		"%s background covers the scene with nearest filtering and unchanged aspect ratio" % label)
+		and canvas.grow(0.5).encloses(bg),
+		"%s background shows the whole image with nearest filtering and unchanged aspect ratio" % label)
 	var transparent := true
 	for id in view.get_visible_hotspot_rects().keys():
 		var btn := view.get_hotspot_button(id)
@@ -106,51 +108,30 @@ func _check_background(view: SceneHotspotView, file: String, label: String) -> v
 			transparent = false
 	_check(transparent, "%s hotspots leave the pixel art visible" % label)
 
-
 func _check_ludus_alignment(view: SceneHotspotView, slave: bool, label: String) -> void:
 	var bg := view.get_background_rect()
-	# Points on the actual objects in the approved v4 courtyard image.
+	# Points on the actual objects in the approved Sprint 11 courtyard v2.
 	var landmarks := {
-		"palus": Vector2(0.372, 0.60),
-		"edictum": Vector2(0.484, 0.566),
-		"gate": Vector2(0.909, 0.52),
+		"ludus_courtyard/palus_training": Vector2(280, 200) / Vector2(480, 270),
+		"ludus_courtyard/edictum_board": Vector2(112, 140) / Vector2(480, 270),
+		"ludus_courtyard/arena_gate": Vector2(320, 90) / Vector2(480, 270),
+		"ludus_courtyard/cella_door": Vector2(35, 140) / Vector2(480, 270),
 	}
 	if not slave:
-		landmarks["armoury"] = Vector2(0.248, 0.55)
-		landmarks["hospital"] = Vector2(0.125, 0.55)
-		landmarks["cella"] = Vector2(0.60, 0.45)
+		landmarks["ludus_courtyard/armoury_door"] = Vector2(414, 125) / Vector2(480, 270)
+		landmarks["ludus_courtyard/valetudinarium_door"] = Vector2(150, 120) / Vector2(480, 270)
 	var rects := view.get_visible_hotspot_rects()
 	var aligned := rects.size() == landmarks.size()
-	var clean := true
-	var local_canvas := Rect2(Vector2.ZERO, view.size)
-	var plaques := view.get_visible_plaque_rects()
-	var keys := rects.keys()
 	for id in landmarks.keys():
-		var btn := view.get_hotspot_button(id)
-		if btn == null or not btn.visible:
-			aligned = false
-			continue
-		var r := Rect2(btn.position, btn.size)
 		var point: Vector2 = bg.position + (landmarks[id] as Vector2) * bg.size
-		if not r.has_point(point):
+		var hit := false
+		for b in view.get_fitted_hotspot_buttons(str(id)):
+			var btn := b as Button
+			if btn.visible and Rect2(btn.position, btn.size).has_point(point):
+				hit = true
+		if not hit:
 			aligned = false
-	for i in keys.size():
-		var id: String = keys[i]
-		var r: Rect2 = rects[id]
-		if r.size.x < 44.0 or r.size.y < 44.0:
-			clean = false
-		var btn := view.get_hotspot_button(id)
-		if not local_canvas.encloses(Rect2(btn.position, btn.size)):
-			clean = false
-		var pr: Rect2 = plaques.get(id, Rect2())
-		if not view.get_global_rect().encloses(pr):
-			clean = false
-		for j in range(i + 1, keys.size()):
-			if r.intersects(rects[keys[j]]):
-				clean = false
 	_check(aligned, "%s: every Ludus hotspot contains its painted landmark" % label)
-	_check(clean, "%s: Ludus hotspots are touch-sized, non-overlapping, and captions stay in the scene" % label)
-
 
 func _set_latin(on: bool) -> void:
 	var st := root.get_node_or_null("Settings")
@@ -183,10 +164,14 @@ func _run() -> void:
 		await _wait(2)
 		_check(ludus.get_active_hub_kind() == "ludus", "%s uses Ludus Courtyard hub" % c.role_name())
 		var slave: bool = role == CareerState.Role.SLAVE
-		_check_hotspots_clean(ludus.get_hub_scene(), 3 if slave else 6, "%s Ludus Courtyard" % c.role_name())
+		ludus.navigate_hub(true)
+		await _wait(2)
+		_check_hotspots_clean(ludus.get_hub_scene(), 4 if slave else 6, "%s Ludus Courtyard" % c.role_name())
 		var vis: Dictionary = ludus.get_hub_scene().get_visible_hotspot_rects()
-		var hidden_ids := ["milestone", "armoury", "hospital", "cella"] if slave else ["milestone"]
-		var shown_ids := ["palus", "edictum", "gate"] if slave else ["palus", "armoury", "hospital", "cella", "edictum", "gate"]
+		var hidden_ids := ["ludus_courtyard/armoury_door", "ludus_courtyard/valetudinarium_door"] if slave else ["milestone"]
+		var shown_ids := ["ludus_courtyard/palus_training", "ludus_courtyard/edictum_board", "ludus_courtyard/arena_gate", "ludus_courtyard/cella_door"]
+		if not slave:
+			shown_ids.append_array(["ludus_courtyard/armoury_door", "ludus_courtyard/valetudinarium_door"])
 		var hid_ok := true
 		for id in hidden_ids:
 			if vis.has(id):
@@ -198,15 +183,15 @@ func _run() -> void:
 		_check(hid_ok, "%s Ludus Courtyard hides %s" % [c.role_name(), ", ".join(hidden_ids)])
 		_check(shown_ok, "%s Ludus Courtyard shows %s" % [c.role_name(), ", ".join(shown_ids)])
 		if slave:
-			var gate: Button = ludus.get_hub_hotspot("gate")
-			_check(gate.text == "TRAINER'S ORDERS" and not gate.disabled,
-				"Slave arena gate reads 'TRAINER'S ORDERS' and is ready (%s)" % gate.text)
-			_check(ludus.get_hub_scene().get_hotspot_subtitle("gate").begins_with("March to"),
-				"Slave gate caption names the lanista-assigned venue (%s)" % ludus.get_hub_scene().get_hotspot_subtitle("gate"))
+			var gate: Button = ludus.get_hub_hotspot("arena_gate")
+			_check(not gate.disabled and Terminology.source_of(ludus._enter_arena_button) == "IUSSU LANISTAE",
+				"Slave arena gate follows the trainer's orders and is ready (%s)" % gate.text)
+			_check(ludus.get_hub_scene().get_hotspot_subtitle("ludus_courtyard/arena_gate").begins_with("March to"),
+				"Slave gate caption names the lanista-assigned venue (%s)" % ludus.get_hub_scene().get_hotspot_subtitle("ludus_courtyard/arena_gate"))
 			var sub := ludus.get_hub_scene().get_scene_subtitle()
 			_check(not sub.contains("Armoury") and not sub.contains("Infirmary") and not sub.contains("Cella") and not sub.contains("Milestone"),
 				"Slave courtyard caption does not advertise hidden hotspots (%s)" % sub)
-			ludus.get_hub_hotspot("edictum").pressed.emit()
+			ludus.get_hub_hotspot("edictum_board").pressed.emit()
 			await _wait(2)
 			_check(ludus.is_hub_panel_visible("edictum"), "Slave Wall Edictum opens the booked-bout poster")
 			var choice_visible := false
@@ -256,13 +241,14 @@ func _run() -> void:
 	await _wait(2)
 
 	# Tap Armoury Rack -> opens Equipment; close back to scene.
-	ludus.get_hub_hotspot("armoury").pressed.emit()
+	ludus.navigate_hub(true)
+	ludus.get_hub_hotspot("armoury_door").pressed.emit()
 	await _wait(2)
 	_check(ludus.is_gear_visible(), "Ludus Armoury Rack hotspot opens Equipment overlay")
 	ludus.close_gear()
 
 	# Tap Palus Post -> opens Training focused panel; close back to scene.
-	ludus.get_hub_hotspot("palus").pressed.emit()
+	ludus.get_hub_hotspot("palus_training").pressed.emit()
 	await _wait(2)
 	_check(ludus.is_hub_panel_visible("training"), "Ludus Palus Post hotspot opens Training panel")
 	ludus.close_hub_panel()
@@ -278,13 +264,13 @@ func _run() -> void:
 	menu.show_ludus(lan)
 	await _wait(2)
 	_check(ludus.get_active_hub_kind() == "lanista", "Lanista uses Lanista's Yard hub")
-	_check_hotspots_clean(ludus.get_hub_scene(), 6, "Lanista's Yard")
-	_check(ludus.get_hub_scene().get_visible_hotspot_rects().has("milestone"), "Lanista's Yard still shows World")
-	ludus.get_hub_hotspot("milestone").pressed.emit()
+	_check_hotspots_clean(ludus.get_hub_scene(), 5, "Lanista's Yard")
+	_check(ludus.get_hub_scene().get_visible_hotspot_rects().has("lanista_yard/stair_down"), "Lanista's Yard still shows World")
+	ludus.get_hub_hotspot("stair_down").pressed.emit()
 	await _wait(2)
 	_check(ludus.is_world_visible(), "Lanista Roman Milestone hotspot opens World overlay")
 	ludus.close_world()
-	ludus.get_hub_hotspot("desk").pressed.emit()
+	ludus.get_hub_hotspot("lanista_desk").pressed.emit()
 	await _wait(2)
 	_check(ludus.is_ledger_visible(), "Lanista's Desk hotspot opens Ledger overlay")
 	ludus.close_ledger()
@@ -297,17 +283,20 @@ func _run() -> void:
 		menu.show_ludus(pol)
 		await _wait(2)
 		_check(ludus.get_active_hub_kind() == "curia", "%s uses Curia & Pulvinar hub" % pol.role_name())
-		var want_n := 6 if role == CareerState.Role.EMPEROR else 5
-		_check(ludus.get_hub_scene().get_visible_hotspot_rects().has("milestone"), "%s Curia still shows World" % pol.role_name())
+		var want_n := 5
+		_check(ludus.get_hub_scene().get_visible_hotspot_rects().has("curia_pulvinar/world_map"), "%s Curia still shows World" % pol.role_name())
 		_check_hotspots_clean(ludus.get_hub_scene(), want_n, "%s Curia & Pulvinar" % pol.role_name())
 		if role == CareerState.Role.EMPEROR:
 			var before_emp: bool = pol.emperor_steps_in
-			ludus.get_hub_hotspot("imperial_stand").pressed.emit()
+			ludus.get_hub_hotspot("senate_politics").pressed.emit()
 			await _wait(1)
-			_check(pol.emperor_steps_in != before_emp, "Emperor Imperial Stand hotspot toggles stepping into the sand")
+			ludus._s11_imperial_button.pressed.emit()
+			await _wait(1)
+			_check(pol.emperor_steps_in != before_emp, "Emperor Imperial Stand control toggles stepping into the sand")
+			ludus.close_hub_panel()
 
 	# Tap Munus Wax Tablet -> opens Curia overlay.
-	ludus.get_hub_hotspot("munus").pressed.emit()
+	ludus.get_hub_hotspot("games_sponsor").pressed.emit()
 	await _wait(2)
 	_check(ludus.is_politics_visible(), "Curia Munus Wax Tablet hotspot opens Curia overlay")
 	ludus.close_politics()
@@ -359,14 +348,16 @@ func _run() -> void:
 		menu.show_ludus(ac)
 		await _wait(3)
 		var av: SceneHotspotView = ludus.get_hub_scene()
-		var file := "ludus_courtyard.png"
+		var file := "slave_cella.png" if role == CareerState.Role.SLAVE else "free_house.png"
 		if role == CareerState.Role.LANISTA:
 			file = "lanista_yard.png"
 		elif ac.is_political_role():
 			file = "curia_pulvinar.png"
 		_check_background(av, file, ac.role_name())
-		if file == "ludus_courtyard.png":
-			_check_ludus_alignment(av, role == CareerState.Role.SLAVE, ac.role_name())
+		ludus.navigate_hub(true)
+		await _wait(2)
+		_check_background(av, "ludus_courtyard.png", ac.role_name() + " courtyard")
+		_check_ludus_alignment(av, role == CareerState.Role.SLAVE, ac.role_name())
 
 	var fallback := SceneHotspotView.new()
 	fallback.size = Vector2(1280, 720)

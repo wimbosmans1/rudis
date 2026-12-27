@@ -356,7 +356,7 @@ func _run() -> void:
 	# A ludus action autosaves into the active slot.
 	var slot_now: int = _main.career.current_slot
 	_main.career.denarii = 77
-	ludus.get_action_button("rest").pressed.emit()
+	ludus._slave_rest_button.pressed.emit()
 	await _wait(2)
 	var autos := CareerState.new()
 	autos.load_from_slot(slot_now)

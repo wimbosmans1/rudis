@@ -149,6 +149,11 @@ func _ready() -> void:
 	_ludus_screen.retire_free_pressed.connect(func() -> void: career_retire_free_pressed.emit())
 	_ludus_screen.save_career_pressed.connect(_on_save_career_pressed)
 	_ludus_screen.amphitheatres_pressed.connect(func() -> void: ludus_amphitheatres_requested.emit())
+	_ludus_screen.empire_map_pressed.connect(func() -> void:
+		var c := _ludus_screen._current_hub_career()
+		if c != null and c.is_political_role():
+			show_amphitheatres(c, true)
+			_amphitheatres_screen.show_tab(AmphitheatresScreen.Tab.MAP))
 	_ludus_screen.cena_choice_requested.connect(func(c: String) -> void: cena_choice_requested.emit(c))
 	_ludus_screen.politics_changed.connect(func() -> void: politics_changed.emit())
 	_free_play_screen = _build_free_play_screen()
@@ -1013,12 +1018,37 @@ func _build_title_screen() -> Control:
 	_entry_scene.register_hotspot("tuning_lyre", _options_button, Rect2(840, 540, 270, 74),
 		"Tuning Lyre · Audio & Violence", "lyre")
 
-	# Job 44 Phase 2: anchor Entry Scene hotspots to the painted landmarks.
-	_entry_scene.anchor_hotspot_to_image("arena_arch", SceneHotspotView.image_bounds(0.383, 0.4, 0.617, 0.525))
-	_entry_scene.anchor_hotspot_to_image("recruitment_notice", SceneHotspotView.image_bounds(0.065, 0.35, 0.307, 0.48))
-	_entry_scene.anchor_hotspot_to_image("wax_tablets", SceneHotspotView.image_bounds(0.72, 0.32, 0.962, 0.45))
-	_entry_scene.anchor_hotspot_to_image("scholars_column", SceneHotspotView.image_bounds(0.03, 0.6, 0.242, 0.76))
-	_entry_scene.anchor_hotspot_to_image("tuning_lyre", SceneHotspotView.image_bounds(0.745, 0.58, 0.957, 0.76))
+	# Sprint 11 (Job 69): approved Option 3 Entry Forum and fitted hotspots.
+	_entry_scene.fitted_scene = true
+	_entry_scene.set_scene("entry", str(Sprint11Scenes.SCENES["entry_forum"]["path"]),
+		"ROMAN FORUM", "Tap a landmark in the Roman square to begin")
+	_entry_scene.show_fitted_hotspot("recruitment_notice", "entry_forum", "career", "Start New Career")
+	_entry_scene.show_fitted_hotspot("arena_arch", "entry_forum", "free_play", "Quick Bout")
+	_entry_scene.show_fitted_hotspot("scholars_column", "entry_forum", "about", "Atlas & Latin")
+	_entry_scene.show_fitted_hotspot("tuning_lyre", "entry_forum", "options", "Audio & Violence")
+
+	var arenas := UiArt.make_button("Arenas", Vector2(200, 96), 20)
+	arenas.name = "EntryArenas"
+	arenas.pressed.connect(func() -> void: show_amphitheatres())
+	_entry_scene.register_hotspot("arenas", arenas, Rect2(0, 0, 1, 1))
+	_entry_scene.show_fitted_hotspot("arenas", "entry_forum", "arenas", "Amphitheatre Atlas")
+
+	# The approved Entry art has no separate Load object; keep Load Career as a
+	# standalone control in the open upper-left sky.
+	_entry_scene.unregister_hotspot("wax_tablets")
+	screen.add_child(_load_career_button)
+	_load_career_button.visible = true
+	for state in ["normal", "hover", "pressed", "focus", "disabled", "hover_pressed"]:
+		_load_career_button.remove_theme_stylebox_override(state)
+	UiArt.style_button(_load_career_button, false)
+	_load_career_button.icon = UiArt.tex(UiArt.ICON_LOAD_CAREER)
+	_load_career_button.add_theme_font_size_override("font_size", 20)
+	_load_career_button.add_theme_constant_override("icon_max_width", 36)
+	_load_career_button.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_load_career_button.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	_load_career_button.position = Vector2(16, 14)
+	_load_career_button.custom_minimum_size = Vector2(210, 96)
+	_load_career_button.size = Vector2(210, 96)
 
 	_start_button = _free_play_button
 

@@ -36,6 +36,7 @@ var _upper_tex: Texture2D = null
 var _stands_tex: Texture2D = null
 var _podium_tex: Texture2D = null
 var _hovered_id: String = ""
+var fitted_scene: bool = false
 
 ## Job 52: high-contrast caption plaque colours (dark Roman stone backing).
 const PLAQUE_BG := Color(0.05, 0.03, 0.02, 0.94)
@@ -67,6 +68,11 @@ func get_background_rect() -> Rect2:
 	var ts := _custom_bg.get_size()
 	if ts.x <= 0.0 or ts.y <= 0.0:
 		return Rect2(Vector2.ZERO, canvas)
+	if fitted_scene:
+		# Sprint 11, as in Armoury v3: show the whole approved composition.
+		var fit := minf(canvas.x / ts.x, canvas.y / ts.y)
+		var whole := ts * fit
+		return Rect2((canvas - whole) * 0.5, whole)
 	var factor := maxf(canvas.x / ts.x, canvas.y / ts.y)
 	var drawn := ts * factor
 	return Rect2((canvas - drawn) * Vector2(0.5, 0.35), drawn)
@@ -94,6 +100,107 @@ func anchor_hotspot_to_image(id: String, normalized: Rect2) -> void:
 	queue_redraw()
 
 
+## Sprint 11: bind a button to every approved region of one painted object.
+## Captions are drawn separately so text never changes the fitted hit areas.
+func show_fitted_hotspot(id: String, scene: String, hotspot: String, subtitle: String = "", label_en: String = "", label_la: String = "") -> void:
+	if not _hotspots.has(id):
+		return
+	var spec: Dictionary = Sprint11Scenes.SCENES[scene]["hotspots"][hotspot]
+	var entry: Dictionary = _hotspots[id]
+	var btn: Button = entry["button"]
+	var rects: Array = spec["rects"]
+	entry["fitted_spec"] = spec
+	entry["fitted_id"] = hotspot
+	entry["fitted_scene"] = scene
+	entry["label_en"] = label_en if not label_en.is_empty() else str(spec["en"])
+	entry["label_la"] = label_la if not label_la.is_empty() else str(spec["la"])
+	entry["subtitle"] = subtitle
+	btn.visible = true
+	btn.icon = null
+	btn.clip_text = true
+	btn.mouse_filter = Control.MOUSE_FILTER_STOP
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_apply_fitted_style(btn)
+	var secondary: Array = entry.get("secondary", [])
+	while secondary.size() < rects.size() - 1:
+		var sb := Button.new()
+		sb.name = "Secondary_%s_%d" % [id.replace("/", "_"), secondary.size() + 1]
+		sb.clip_text = true
+		sb.focus_mode = Control.FOCUS_NONE
+		sb.mouse_filter = Control.MOUSE_FILTER_STOP
+		sb.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		sb.set_meta("secondary_of", id)
+		_apply_fitted_style(sb)
+		sb.pressed.connect(_forward_secondary.bind(id))
+		sb.mouse_entered.connect(_on_hotspot_hover.bind(id, true))
+		sb.mouse_exited.connect(_on_hotspot_hover.bind(id, false))
+		add_child(sb)
+		secondary.append(sb)
+	entry["secondary"] = secondary
+	if not entry.has("fitted_connected"):
+		entry["fitted_connected"] = true
+		btn.visibility_changed.connect(_sync_fitted.bind(id))
+	btn.text = str(entry["label_la"])
+	Terminology.set_bilingual(btn, str(entry["label_la"]), str(entry["label_en"]))
+	anchor_hotspot_to_image(id, rects[0])
+
+
+func _apply_fitted_style(btn: Button) -> void:
+	btn.flat = true
+	for state in ["normal", "hover", "pressed", "focus", "disabled", "hover_pressed"]:
+		var box := StyleBoxFlat.new()
+		box.bg_color = Color(0, 0, 0, 0)
+		box.set_content_margin_all(0)
+		if state in ["hover", "pressed", "hover_pressed", "focus"]:
+			box.bg_color = Color(1.0, 0.85, 0.45, 0.12)
+		btn.add_theme_stylebox_override(state, box)
+	for color_name in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_disabled_color", "font_hover_pressed_color", "font_outline_color"]:
+		btn.add_theme_color_override(color_name, Color(0, 0, 0, 0))
+	btn.add_theme_constant_override("outline_size", 0)
+	btn.add_theme_font_size_override("font_size", 1)
+	btn.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+
+
+func _forward_secondary(id: String) -> void:
+	var btn := get_hotspot_button(id)
+	if btn != null and btn.visible and not btn.disabled:
+		btn.pressed.emit()
+
+
+func _sync_fitted(id: String) -> void:
+	if not _hotspots.has(id):
+		return
+	var entry: Dictionary = _hotspots[id]
+	var btn: Button = entry["button"]
+	if not is_instance_valid(btn):
+		return
+	var count := 0
+	if entry.has("fitted_spec"):
+		count = (entry["fitted_spec"]["rects"] as Array).size() - 1
+	var secondary: Array = entry.get("secondary", [])
+	for i in secondary.size():
+		var sb: Button = secondary[i]
+		if is_instance_valid(sb):
+			sb.visible = btn.visible and i < count
+			sb.disabled = btn.disabled
+			sb.tooltip_text = btn.tooltip_text
+
+
+func get_fitted_hotspot_buttons(id: String) -> Array:
+	if not _hotspots.has(id):
+		return []
+	var entry: Dictionary = _hotspots[id]
+	var out: Array = [entry["button"]]
+	out.append_array(entry.get("secondary", []))
+	return out
+
+
+func get_fitted_hotspot_id(id: String) -> String:
+	if not _hotspots.has(id):
+		return ""
+	return str(_hotspots[id].get("fitted_id", ""))
+
+
 func update_image_hotspot(id: String, normalized: Rect2, subtitle: String = "", motif: String = "", visible_flag: bool = true) -> void:
 	update_hotspot(id, image_to_local(normalized), subtitle, motif, visible_flag)
 	anchor_hotspot_to_image(id, normalized)
@@ -109,6 +216,17 @@ func _place_image_hotspot(id: String) -> void:
 	btn.position = r.position
 	btn.custom_minimum_size = r.size
 	btn.size = r.size
+	if entry.has("fitted_spec"):
+		var spec: Dictionary = entry["fitted_spec"]
+		var rects: Array = spec["rects"]
+		var secondary: Array = entry.get("secondary", [])
+		for i in secondary.size():
+			var sb: Button = secondary[i]
+			var sr := image_to_local(rects[i + 1])
+			sb.position = sr.position
+			sb.custom_minimum_size = sr.size
+			sb.size = sr.size
+		_sync_fitted(id)
 	_fit_button_text(btn)
 
 
@@ -166,6 +284,9 @@ func _apply_all_hotspot_styles() -> void:
 func _apply_hotspot_style(id: String) -> void:
 	var entry: Dictionary = _hotspots[id]
 	var btn: Button = entry["button"]
+	if entry.has("fitted_spec"):
+		_apply_fitted_style(btn)
+		return
 	var art := _custom_bg != null
 	if entry.has("styled_art") and bool(entry["styled_art"]) == art:
 		return
@@ -272,6 +393,19 @@ func set_hotspot_visible(id: String, visible_flag: bool) -> void:
 		return
 	var btn: Button = _hotspots[id]["button"]
 	btn.visible = visible_flag
+	_sync_fitted(id)
+	queue_redraw()
+
+
+## Detach a former hotspot so its button can be used as a standalone control.
+func unregister_hotspot(id: String) -> void:
+	if not _hotspots.has(id):
+		return
+	var btn: Button = _hotspots[id]["button"]
+	if btn.get_parent() == self:
+		remove_child(btn)
+	_hotspots.erase(id)
+	_hotspot_order.erase(id)
 	queue_redraw()
 
 
@@ -308,6 +442,8 @@ func _draw() -> void:
 	var full := Rect2(Vector2.ZERO, Vector2(w, h))
 
 	if _custom_bg != null:
+		if fitted_scene:
+			draw_rect(full, Color(0.04, 0.025, 0.015, 1.0))
 		draw_texture_rect(_custom_bg, get_background_rect(), false)
 	else:
 		_draw_architectural_backdrop(w, h)
@@ -322,6 +458,14 @@ func _draw() -> void:
 		_fit_button_text(btn)  # Job 52: keep long / translated labels unclipped.
 		var r := Rect2(btn.position, btn.size)
 		var hovered := (_hovered_id == id) or btn.has_focus()
+		if entry.has("fitted_spec"):
+			_sync_fitted(id)
+			if hovered or btn.is_pressed():
+				for hb in get_fitted_hotspot_buttons(id):
+					var b := hb as Button
+					if b.visible:
+						draw_rect(Rect2(b.position, b.size), Color(1.0, 0.86, 0.48, 0.85), false, 2.0)
+			continue
 		var accent := bool(entry.get("accent", false))
 		if _custom_bg != null:
 			var active := hovered or btn.is_pressed()
@@ -345,6 +489,9 @@ func _draw() -> void:
 		var entry2: Dictionary = _hotspots[id]
 		var btn2: Button = entry2["button"]
 		if btn2 == null or not btn2.visible:
+			continue
+		if entry2.has("fitted_spec"):
+			_draw_fitted_caption(id)
 			continue
 		var sub := Terminology.display(str(entry2.get("subtitle", "")))
 		if sub.is_empty():
@@ -534,6 +681,13 @@ static func _fit_font_size(font: Font, text: String, max_w: float, start: int, m
 func _fit_button_text(btn: Button) -> void:
 	if btn == null:
 		return
+	for id in _hotspot_order:
+		var e: Dictionary = _hotspots[id]
+		if e.has("fitted_spec") and e["button"] == btn:
+			btn.autowrap_mode = TextServer.AUTOWRAP_OFF
+			if btn.get_theme_font_size("font_size") != 1:
+				btn.add_theme_font_size_override("font_size", 1)
+			return
 	var base := int(btn.get_meta("hotspot_base_font", btn.get_theme_font_size("font_size")))
 	var font := btn.get_theme_font("font")
 	if font == null:
@@ -592,8 +746,66 @@ func configure_art_caption(id: String, above: bool = false, min_width: float = 0
 
 
 ## Job 52: caption plaque rect of a hotspot in local scene coordinates.
+func _fitted_caption_lines(id: String) -> Array[String]:
+	var entry: Dictionary = _hotspots[id]
+	var lines: Array[String] = []
+	lines.append(str(entry["label_la"]) if Terminology.use_latin() else str(entry["label_en"]))
+	var sub := Terminology.display(str(entry.get("subtitle", "")))
+	if not sub.is_empty():
+		lines.append(sub)
+	return lines
+
+
+func _fitted_plaque_rect(id: String) -> Rect2:
+	var entry: Dictionary = _hotspots[id]
+	var img := get_background_rect()
+	var scale_f := clampf(img.size.x / 1280.0, 0.72, 1.25)
+	var font := ThemeDB.fallback_font
+	var lines := _fitted_caption_lines(id)
+	var fs := maxi(12, int(round(17.0 * scale_f)))
+	var sub_fs := maxi(11, fs - 3)
+	var width := 0.0
+	for i in lines.size():
+		width = maxf(width, font.get_string_size(lines[i], HORIZONTAL_ALIGNMENT_LEFT, -1, fs if i == 0 else sub_fs).x)
+	width = minf(width + 16.0, minf(img.size.x, 250.0 * scale_f))
+	var height := (46.0 if lines.size() > 1 else 28.0) * scale_f
+	var c: Vector2 = entry["fitted_spec"]["caption"]
+	var centre := img.position + c / Vector2(480, 270) * img.size
+	var pos := centre - Vector2(width, height) * 0.5
+	pos.x = clampf(pos.x, img.position.x + 2.0, maxf(img.position.x + 2.0, img.end.x - width - 2.0))
+	var bottom := img.end.y - 2.0
+	if not scene_subtitle.is_empty():
+		bottom = minf(bottom, size.y - 36.0)
+	pos.y = clampf(pos.y, img.position.y + 2.0, maxf(img.position.y + 2.0, bottom - height))
+	return Rect2(pos, Vector2(width, height))
+
+
+func _draw_fitted_caption(id: String) -> void:
+	var entry: Dictionary = _hotspots[id]
+	var btn: Button = entry["button"]
+	var pill := _fitted_plaque_rect(id)
+	var lines := _fitted_caption_lines(id)
+	var font := ThemeDB.fallback_font
+	var img := get_background_rect()
+	var scale_f := clampf(img.size.x / 1280.0, 0.72, 1.25)
+	var active := _hovered_id == id or btn.has_focus()
+	draw_rect(pill.grow(2.0), Color(0.0, 0.0, 0.0, 0.55))
+	draw_rect(pill, PLAQUE_BG)
+	draw_rect(pill, Color(1.0, 0.92, 0.45) if active else PLAQUE_BORDER, false, 2.0 if active else 1.0)
+	var line_h := pill.size.y / float(lines.size())
+	for i in lines.size():
+		var start := maxi(12, int(round(17.0 * scale_f))) - (0 if i == 0 else 3)
+		var fs := _fit_font_size(font, lines[i], pill.size.x - 10.0, start, 10)
+		var base_y := pill.position.y + line_h * float(i) + (line_h + font.get_ascent(fs) - font.get_descent(fs)) * 0.5
+		var col := PLAQUE_TEXT if not btn.disabled else Color(0.72, 0.68, 0.60)
+		draw_string(font, Vector2(pill.position.x + 5.0, base_y), lines[i],
+			HORIZONTAL_ALIGNMENT_CENTER, pill.size.x - 10.0, fs, col)
+
+
 func _plaque_rect(id: String) -> Rect2:
 	var entry: Dictionary = _hotspots[id]
+	if entry.has("fitted_spec"):
+		return _fitted_plaque_rect(id)
 	var btn: Button = entry["button"]
 	var r := Rect2(btn.position, btn.size)
 	var pill := Rect2(r.position.x + 4.0, r.end.y + 5.0, r.size.x - 8.0, PLAQUE_H)
@@ -633,6 +845,8 @@ func get_plaque_backing_alpha() -> float:
 func hotspot_label_fits(id: String) -> bool:
 	if not _hotspots.has(id):
 		return false
+	if _hotspots[id].has("fitted_spec"):
+		return _fitted_caption_fits(id)
 	var btn: Button = _hotspots[id]["button"]
 	var font := btn.get_theme_font("font")
 	if font == null:
@@ -657,8 +871,23 @@ func hotspot_label_fits(id: String) -> bool:
 func hotspot_plaque_fits(id: String) -> bool:
 	if not _hotspots.has(id):
 		return false
+	if _hotspots[id].has("fitted_spec"):
+		return _fitted_caption_fits(id)
 	var sub := Terminology.display(str(_hotspots[id]["subtitle"]))
 	var pill := _plaque_rect(id)
 	var font := ThemeDB.fallback_font
 	var fs := _fit_font_size(font, sub, pill.size.x - 10.0, PLAQUE_FONT, 12)
 	return font.get_string_size(sub, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x <= pill.size.x - 10.0 + 0.5
+
+
+func _fitted_caption_fits(id: String) -> bool:
+	var pill := _fitted_plaque_rect(id)
+	var font := ThemeDB.fallback_font
+	var scale_f := clampf(get_background_rect().size.x / 1280.0, 0.72, 1.25)
+	var lines := _fitted_caption_lines(id)
+	for i in lines.size():
+		var start := maxi(12, int(round(17.0 * scale_f))) - (0 if i == 0 else 3)
+		var fs := _fit_font_size(font, lines[i], pill.size.x - 10.0, start, 10)
+		if font.get_string_size(lines[i], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > pill.size.x - 10.0 + 0.5:
+			return false
+	return true

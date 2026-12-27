@@ -151,9 +151,9 @@ func _run() -> void:
 	_check(sl.slave_cell_status_label(false).contains("Courtyard Cell"),
 		"Job 51: Veteranus Slave earns freer Courtyard Cell (%s)" % sl.slave_cell_status_label(false))
 	var sl_vis: Dictionary = ludus.get_hub_scene().get_visible_hotspot_rects()
-	_check(sl_vis.size() == 4 and sl_vis.has("cella") and sl_vis.has("palus") and sl_vis.has("edictum") and sl_vis.has("gate")
-			and not sl_vis.has("hospital") and not sl_vis.has("armoury"),
-		"Job 51/77: Slave Cella hub exposes Cella, Palus, Edictum & Gate only (got %d: %s)" % [sl_vis.size(), str(sl_vis.keys())])
+	_check(sl_vis.size() == 4 and sl_vis.has("slave_cella/cella_rest") and sl_vis.has("slave_cella/palus_training") and sl_vis.has("slave_cella/edictum_bout") and sl_vis.has("slave_cella/career_info")
+			and not sl_vis.has("ludus_courtyard/valetudinarium_door") and not sl_vis.has("ludus_courtyard/armoury_door"),
+		"Job 51/77: Slave Cella hub exposes Cella, Training, Edictum & Career only (got %d: %s)" % [sl_vis.size(), str(sl_vis.keys())])
 
 	# Check English & Latin readable nameplates on Slave hub
 	Terminology.set_use_latin(false)
@@ -217,10 +217,12 @@ func _run() -> void:
 	_main.career = fg
 	menu.show_ludus(fg)
 	await _wait(2)
-	_check(ludus.get_hub_scene().get_hotspot_subtitle("palus").contains("Contracted"),
+	_check(ludus.get_hub_scene().get_hotspot_subtitle("free_house/ludus_commute").contains("Contracted"),
 		"Job 51: Free Gladiator hub frames Palus as commuting to Contracted Ludus")
-	_check(ludus.get_hub_scene().get_hotspot_subtitle("hospital").contains("Contracted"),
+	ludus.navigate_hub(true)
+	_check(ludus.get_hub_scene().get_hotspot_subtitle("ludus_courtyard/valetudinarium_door").contains("Contracted"),
 		"Job 51: Free Gladiator hub frames Infirmary as commuting to Contracted Ludus")
+	ludus.navigate_hub(false)
 
 	# 3c. Lanista Compound 5-Facility Live Strip
 	var lan := CareerState.new()
@@ -465,8 +467,13 @@ func _run() -> void:
 	var s77_vis: Dictionary = ludus.get_hub_scene().get_visible_hotspot_rects()
 	_check(not s77_vis.has("hospital") and not s77_vis.has("armoury") and not s77_vis.has("milestone") and not s77_vis.has("recruiting"),
 		"Job 77: Slave hub has no Infirmary, Armoury, World or Market hotspot (%s)" % str(s77_vis.keys()))
-	_check(s77_vis.has("cella") and s77_vis.has("palus") and s77_vis.has("edictum") and s77_vis.has("gate"),
+	ludus.navigate_hub(true)
+	var s77_court: Dictionary = ludus.get_hub_scene().get_visible_hotspot_rects()
+	_check(s77_vis.has("slave_cella/cella_rest") and s77_vis.has("slave_cella/palus_training") and s77_vis.has("slave_cella/edictum_bout")
+			and s77_court.has("ludus_courtyard/arena_gate") and s77_court.has("ludus_courtyard/palus_training")
+			and not s77_court.has("ludus_courtyard/valetudinarium_door") and not s77_court.has("ludus_courtyard/armoury_door"),
 		"Job 77: Slave keeps Cella, Palus, Edictum and the arena gate")
+	ludus.navigate_hub(false)
 	var s77_sub := ludus.get_hub_scene().get_scene_subtitle()
 	_check(not s77_sub.contains("Valetudinarium") and not s77_sub.contains("Armamentarium"),
 		"Job 77: Slave hub caption does not advertise Infirmary or Armoury (%s)" % s77_sub)
@@ -538,8 +545,11 @@ func _run() -> void:
 	menu.show_ludus(f77)
 	await _wait(2)
 	var f77_vis: Dictionary = ludus.get_hub_scene().get_visible_hotspot_rects()
-	_check(f77_vis.has("hospital") and f77_vis.has("armoury") and f77_vis.has("cella"),
+	ludus.navigate_hub(true)
+	var f77_court: Dictionary = ludus.get_hub_scene().get_visible_hotspot_rects()
+	_check(f77_court.has("ludus_courtyard/valetudinarium_door") and f77_vis.has("free_house/armoury_gear") and f77_vis.has("free_house/housing_desk"),
 		"Job 77: Free Gladiator still sees Infirmary, Armoury and housing (%s)" % str(f77_vis.keys()))
+	ludus.navigate_hub(false)
 	ludus.open_hub_panel("hospital")
 	await _wait(1)
 	_check(ludus.is_hub_panel_visible("hospital"), "Job 77: Free Gladiator can still open the Infirmary")
@@ -653,14 +663,21 @@ func _j78_on_screen(c: Control, bounds: Rect2) -> bool:
 
 func _j78_open(ludus: LudusScreen, role: int, mode: String, tag: String) -> void:
 	if role == CareerState.Role.LANISTA:
-		await _j78_press(ludus._cella_hotspot_button, mode)
+		ludus.navigate_hub(false)
+		await _wait(2)
+		await _j78_press(ludus.get_hub_hotspot("private_quarters"), mode)
 		_check(ludus.is_hub_panel_visible("cella"), tag + ": Lanista opens Yard Roster")
 		var train_btn := ludus._cella_gear_btn.get_parent().get_child(1) as Button
 		ludus._hub_panel_scroll.ensure_control_visible(train_btn)
 		await _wait(2)
 		await _j78_press(train_btn, mode)
 	else:
-		await _j78_press(ludus._palus_hotspot_button, mode)
+		if ludus.get_active_hub_scene_name() != "ludus_courtyard":
+			var door := "palus_training" if role == CareerState.Role.SLAVE else "ludus_commute"
+			await _j78_press(ludus.get_hub_hotspot(door), mode)
+			_check(ludus.get_active_hub_scene_name() == "ludus_courtyard", tag + ": pointer walks from home to Ludus Courtyard")
+		var parts := ludus.get_hub_scene().get_fitted_hotspot_buttons("ludus_courtyard/palus_training")
+		await _j78_press(parts[parts.size() - 1] as Button, mode)
 	await _wait(2)
 	_check(ludus.is_hub_panel_visible("training"), tag + ": pointer opens Training (" + mode + ")")
 

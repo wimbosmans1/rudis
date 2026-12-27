@@ -79,10 +79,10 @@ func _run() -> void:
 
 	# 3. Hubs: default English captions, toggle to Latin and back.
 	var roles := [
-		[CareerState.Role.SLAVE, "ludus", "palus", "Wooden Training Post", "Palus Post"],
-		[CareerState.Role.FREE_GLADIATOR, "ludus", "cella", "Gladiator Quarters", "Cella Barracks"],
-		[CareerState.Role.LANISTA, "lanista", "desk", "Ledger", "Ledger"],
-		[CareerState.Role.EDITOR, "curia", "munus", "Senate House", "Curia"],
+		[CareerState.Role.SLAVE, "ludus", "palus_training", "Training", "Palus"],
+		[CareerState.Role.FREE_GLADIATOR, "ludus", "housing_desk", "Housing", "Domus"],
+		[CareerState.Role.LANISTA, "lanista", "lanista_desk", "Lanista's desk", "Rationes"],
+		[CareerState.Role.EDITOR, "curia", "games_sponsor", "Sponsor games", "Munera"],
 	]
 	for spec in roles:
 		var c := CareerState.new()
@@ -94,9 +94,13 @@ func _run() -> void:
 		_check(ludus.get_active_hub_kind() == str(spec[1]), "%s hub active" % c.role_name())
 		var hb: Button = ludus.get_terms_button()
 		_check_toggle(hb, hub.get_visible_hotspot_rects(), "%s hub" % str(spec[1]))
-		var title_btn: Button = ludus.get_hub_hotspot("milestone")
-		_check(hb != null and title_btn != null and not hb.get_global_rect().intersects(title_btn.get_global_rect()),
-			"%s hub: Terms toggle clear of hotspot buttons" % str(spec[1]))
+		var clear := hb != null
+		for id in hub.get_visible_hotspot_rects().keys():
+			for part in hub.get_fitted_hotspot_buttons(str(id)):
+				var pb := part as Button
+				if pb.visible and hb != null and hb.get_global_rect().intersects(pb.get_global_rect()):
+					clear = false
+		_check(clear, "%s hub: Terms toggle clear of hotspot buttons" % str(spec[1]))
 		var spot: Button = ludus.get_hub_hotspot(str(spec[2]))
 		_check(spot.text == str(spec[3]), "%s hub: '%s' hotspot reads plain English by default (%s)" % [str(spec[1]), str(spec[2]), spot.text])
 		var sub_en := hub.get_hotspot_subtitle(str(spec[2]))
@@ -124,8 +128,8 @@ func _run() -> void:
 	await _wait(3)
 	var hub2: SceneHotspotView = ludus.get_hub_scene()
 	_check(Terminology.display(hub2.scene_title) == "TRAINER'S YARD & OFFICE", "Lanista hub title in English (%s)" % Terminology.display(hub2.scene_title))
-	_check(hub2.get_hotspot_subtitle("desk").contains("Accounting Desk"), "Lanista desk caption in English (%s)" % hub2.get_hotspot_subtitle("desk"))
-	_check(hub2.get_hotspot_subtitle("edictum").contains("Pre-Fight Feast"), "Edictum caption in English (%s)" % hub2.get_hotspot_subtitle("edictum"))
+	_check(hub2.get_hotspot_subtitle("lanista_yard/lanista_desk").contains("Coins"), "Lanista desk caption in English (%s)" % hub2.get_hotspot_subtitle("desk"))
+	_check(hub2.get_hotspot_subtitle("lanista_yard/edictum_scrolls").contains("Pre-Fight Feast"), "Edictum caption in English (%s)" % hub2.get_hotspot_subtitle("edictum"))
 	ludus.open_hub_panel("edictum")
 	await _wait(3)
 	var panel_title: Label = ludus._hub_panel_title
@@ -135,7 +139,7 @@ func _run() -> void:
 	await _wait(3)
 	_check(panel_title.text.contains("WALL EDICTUM") and panel_title.text.contains("CENA LIBERA"),
 		"Edictum modal title in Latin after switching (%s)" % panel_title.text)
-	_check(hub2.get_hotspot_subtitle("desk").contains("Lanista's Desk"), "Lanista desk caption in Latin (%s)" % hub2.get_hotspot_subtitle("desk"))
+	_check(hub2.get_hotspot_subtitle("lanista_yard/lanista_desk").contains("Denarii"), "Lanista desk caption in Latin (%s)" % hub2.get_hotspot_subtitle("desk"))
 	Terminology.set_use_latin(false)
 	await _wait(3)
 	_check(panel_title.text.contains("ARENA FIGHT POSTER"), "Edictum modal title back to English (%s)" % panel_title.text)
@@ -188,7 +192,8 @@ func _run() -> void:
 	menu.show_ludus(sc)
 	await _wait(3)
 	var sh: SceneHotspotView = ludus.get_hub_scene()
-	var sg: Button = ludus.get_hub_hotspot("gate")
+	ludus.navigate_hub(true)
+	var sg: Button = ludus._enter_arena_button
 	_check(sg.text == "TRAINER'S ORDERS", "Slave gate reads 'TRAINER'S ORDERS' in English (%s)" % sg.text)
 	_check(sh.get_scene_subtitle().contains("lanista's orders") or sh.get_scene_subtitle().contains("trainer's orders"),
 		"Slave courtyard caption mentions the orders in English (%s)" % sh.get_scene_subtitle())
@@ -197,20 +202,22 @@ func _run() -> void:
 	_main.career = fc
 	menu.show_ludus(fc)
 	await _wait(3)
-	_check(ludus.get_hub_hotspot("gate").text.begins_with("ENTER ARENA"), "Free Gladiator gate reads 'ENTER ARENA' (%s)" % ludus.get_hub_hotspot("gate").text)
-	_check(ludus.get_hub_hotspot("armoury").text == "Equipment" and ludus.get_hub_hotspot("hospital").text == "Infirmary",
+	ludus.navigate_hub(true)
+	_check(ludus.get_hub_scene().get_hotspot_subtitle("ludus_courtyard/arena_gate").begins_with("Enter Arena"), "Free Gladiator gate reads 'Enter Arena' (%s)" % ludus.get_hub_scene().get_hotspot_subtitle("ludus_courtyard/arena_gate"))
+	_check(ludus.get_hub_hotspot("armoury_door").text == "Armoury" and ludus.get_hub_hotspot("valetudinarium_door").text == "Infirmary",
 		"Free Gladiator shows Equipment and Infirmary in English")
 	Terminology.set_use_latin(true)
 	await _wait(3)
 	_main.career = sc
 	menu.show_ludus(sc)
+	ludus.navigate_hub(true)
 	await _wait(3)
 	_check(sg.text == "IUSSU LANISTAE", "Slave gate reads 'IUSSU LANISTAE' in Latin (%s)" % sg.text)
 	_check(sh.get_scene_subtitle().contains("lanista"), "Slave courtyard caption mentions the lanista in Latin (%s)" % sh.get_scene_subtitle())
 	_main.career = fc
 	menu.show_ludus(fc)
 	await _wait(3)
-	_check(ludus.get_hub_hotspot("cella").text == "Cella Barracks", "Free Gladiator quarters read 'Cella Barracks' in Latin (%s)" % ludus.get_hub_hotspot("cella").text)
+	_check(ludus.get_hub_hotspot("housing_desk").text == "Domus", "Free Gladiator quarters read 'Domus' in Latin (%s)" % ludus.get_hub_hotspot("housing_desk").text)
 	Terminology.set_use_latin(false)
 	await _wait(2)
 
