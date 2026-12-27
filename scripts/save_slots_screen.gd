@@ -144,11 +144,15 @@ func refresh() -> void:
 			linked = occupied
 		if occupied:
 			# Two compact lines keep every row the same height, so all 10 slots stay on screen.
+			var identity := str(e.get("identity_name", ""))
+			var summary_text := str(e["fighter_summary"])
+			if not identity.is_empty():
+				summary_text = "%s · %s" % [identity, summary_text]
 			btn.text = "Slot %d%s · %s · %s\nWk %d / Bout %d · %d Denarii · Fame %d" % [
 				slot,
 				" (current)" if linked else "",
 				str(e["role_name"]),
-				str(e["fighter_summary"]),
+				summary_text,
 				int(e["week"]),
 				int(e["bout"]),
 				int(e["denarii"]),

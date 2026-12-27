@@ -175,7 +175,7 @@ func show_career_result(career: CareerState, outcome: Dictionary) -> void:
 	_result_view.visible = true
 	_refresh_status_bar(career)
 	_last_outcome = str(outcome.get("outcome", "win"))
-	var opp_name := str(outcome.get("opponent_name", "Opponent"))
+	var opp_name := str(outcome.get("opponent_name", career.opponent_display_name()))
 	_res_alt_button.visible = false
 	_res_retire_button.visible = false
 
@@ -184,7 +184,7 @@ func show_career_result(career: CareerState, outcome: Dictionary) -> void:
 			_res_title_label.text = "VICTORY IN CAPUA"
 			_res_title_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35))
 			var clean_note := " (Clean +5 Fame)" if bool(outcome.get("clean_win", false)) else ""
-			var who := str(outcome.get("fighter_name", "You"))
+			var who := str(outcome.get("fighter_name", career.active_fighter_display_name()))
 			var share_pct := int(outcome.get("bonus_share_pct", 0))
 			var share_note := (" (incl. +%d%% share)" % share_pct) if share_pct > 0 else ""
 			var xp_gain := int(outcome.get("xp_gain", 0))
@@ -228,7 +228,7 @@ func show_career_result(career: CareerState, outcome: Dictionary) -> void:
 		"missio":
 			_res_title_label.text = "DEFEATED — MISSIO GRANTED"
 			_res_title_label.add_theme_color_override("font_color", Color(0.92, 0.72, 0.35))
-			var who_m := str(outcome.get("fighter_name", "You"))
+			var who_m := str(outcome.get("fighter_name", career.active_fighter_display_name()))
 			_res_body_label.text = (
 				"%s fell to %s, but the crowd called for mercy.\n\n" +
 				"Missio survival chance: %d%%\n" +
@@ -250,7 +250,7 @@ func show_career_result(career: CareerState, outcome: Dictionary) -> void:
 			var ovation := bool(outcome.get("ovation", false))
 			_res_title_label.text = "STANTES MISSI — DRAW" if ovation else "BOUT DRAWN"
 			_res_title_label.add_theme_color_override("font_color", Color(0.94, 0.84, 0.48))
-			var who_d := str(outcome.get("fighter_name", "You"))
+			var who_d := str(outcome.get("fighter_name", career.active_fighter_display_name()))
 			var note_d := "The crowd rose in an ovation and both left the sand standing." if ovation else "Time ran out and both fighters left the sand without a verdict."
 			_res_body_label.text = (
 				"%s fought %s to a standstill.\n\n%s\n\n" +
@@ -464,7 +464,9 @@ func _refresh_sprint3(career: CareerState) -> void:
 	var arena_name := str(career.current_arena_data().get("name", "the arena"))
 	_edictum_label.text = FactionsRituals.edictum_text(arena_name, career.current_date_label(),
 		career.active_fighter_display_name(), career.player_kind, career.opponent_rank,
-		career.opponent_kind, career.crowd_scutarii_share(), career.editor_poster_name())
+		career.opponent_kind, career.crowd_scutarii_share(), career.editor_poster_name(),
+		career.opponent_name,
+		"%s (%s) vs. %s (%s)" % [career.school_name, career.lanista_name, career.opponent_school, career.opponent_lanista])
 	if _cena_button != null:
 		_cena_button.text = "CENA LIBERA: %s" % FactionsRituals.cena_label(career.cena_choice).to_upper() 			if career.cena_choice != "" else "CENA LIBERA (eve banquet)"
 		_cena_button.disabled = not career.can_enter_arena()
@@ -798,6 +800,44 @@ func refresh(career: CareerState) -> void:
 	else:
 		_header_label.text = "CAPUA LUDUS · %s · BOUT %d/%d" % [
 			arena_short, career.bout_number, career.stage_total_bouts()]
+	if career.role == CareerState.Role.SLAVE:
+		_header_label.text = "SLAVE · %s · BOUT %d/%d" % [
+			arena_short, career.bout_number, career.stage_total_bouts()]
+	var owner_text := "Lanista: %s" % career.lanista_name
+	if career.manages_roster():
+		owner_text = "%s %s" % [career.role_name(), career.lanista_name]
+	var school_text := career.school_name
+	# The first header line already names the arena; omit a repeated city only here.
+	var school_parts := school_text.split(" — ")
+	if school_parts.size() == 2 and school_parts[1].to_upper() == arena_short:
+		school_text = school_parts[0]
+	var fighter_text := career.active_fighter_display_name()
+	var base_text := _header_label.text
+	_header_label.tooltip_text = career.identity_summary()
+	var header_font := _header_label.get_theme_font("font")
+	var header_size := 16
+	var header_width := maxf(400.0, _header_label.size.x if _header_label.size.x > 0.0 else 820.0)
+	var arrangements: Array[String] = [
+		base_text + " · " + fighter_text + "\n" + school_text + " · " + owner_text,
+		base_text + " · " + school_text + "\n" + fighter_text + " · " + owner_text,
+		base_text + " · " + owner_text + "\n" + fighter_text + " · " + school_text,
+	]
+	var best_width := INF
+	for arrangement in arrangements:
+		var width := 0.0
+		for line in arrangement.split("\n"):
+			width = maxf(width, header_font.get_string_size(Terminology.display(line), HORIZONTAL_ALIGNMENT_LEFT, -1, header_size).x)
+		if width < best_width:
+			best_width = width
+			_header_label.text = arrangement
+	while header_size > 11:
+		var widest := 0.0
+		for line in _header_label.text.split("\n"):
+			widest = maxf(widest, header_font.get_string_size(Terminology.display(line), HORIZONTAL_ALIGNMENT_LEFT, -1, header_size).x)
+		if widest <= header_width:
+			break
+		header_size -= 1
+	_header_label.add_theme_font_size_override("font_size", header_size)
 
 	# Roster panel (Lanista only).
 	_roster_panel.visible = is_lanista
@@ -807,7 +847,7 @@ func refresh(career: CareerState) -> void:
 			if i < career.roster.size():
 				var rf: Dictionary = career.roster[i]
 				var alive := bool(rf.get("alive", false))
-				var rname := str(rf.get("name", "Fighter"))
+				var rname := str(rf.get("name", career.player_name))
 				var rclass := Fighter.class_name_of(int(rf.get("kind", 0)))
 				var rlv := maxi(1, int(rf.get("level", 1)))
 				if alive:
@@ -894,25 +934,23 @@ func refresh(career: CareerState) -> void:
 				var cbtn: Button = _contract_buttons[i]
 				if i < career.contracts.size():
 					var c: Dictionary = career.contracts[i]
-					var opp_c := "%s %s" % [str(c["rank"]), Fighter.class_name_of(int(c["opponent_kind"]))]
+					var opp_c := career.contract_opponent_display_name(c)
 					cbtn.text = "%s\n%s · %dd (+25%%)" % [
 						str(c["label"]), opp_c, int(c["purse"])]
 					var sel := i == career.selected_contract_index
 					cbtn.modulate = Color(1.0, 0.88, 0.42) if sel else Color(0.80, 0.80, 0.84)
-			_bout_label.text = "Opponent: %s %s  |  Missio: %d%%  |  Arena: %s" % [
-				career.opponent_rank,
-				Fighter.class_name_of(career.opponent_kind),
+			_bout_label.text = "Opponent: %s  |  Missio: %d%%  |  Arena: %s" % [
+				career.opponent_display_name(),
 				int(round(career.missio_survival_chance() * 100.0)),
 				str(arena_info["name"]),
 			]
 	else:
 		_bout_header_label.text = "SCHEDULED BOUT (REALISTIC PAIRING)"
 		_bout_label.text = (
-			"NEXT BOUT: %s %s   |   Arena: %s\n" +
+			"NEXT BOUT: %s   |   Arena: %s\n" +
 			"Base Purse: %dd   |   Fame: +%d   |   Missio: %d%%   |   Era: %s"
 		) % [
-			career.opponent_rank,
-			Fighter.class_name_of(career.opponent_kind),
+			career.opponent_display_name(),
 			str(arena_info["name"]),
 			int(spec["purse"]),
 			int(spec["fame"]),
@@ -2014,7 +2052,7 @@ func _build_politics_overlay() -> Control:
 	grid.add_theme_constant_override("v_separation", 6)
 	col.add_child(grid)
 	for i in 6:
-		var b := _make_styled_button("Fighter %d" % (i + 1), Vector2(540, 50), 17)
+		var b := _make_styled_button("", Vector2(540, 50), 17)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var idx := i
 		b.pressed.connect(func() -> void: _on_card_slot(idx))
@@ -2165,7 +2203,9 @@ func _refresh_politics() -> void:
 	for i in _pol_card_buttons.size():
 		if i < c.last_card_tiers.size():
 			var t := int(c.last_card_tiers[i])
-			_pol_card_buttons[i].text = "Pair %d%s: %s (%dd)" % [i / 2 + 1, "A" if i % 2 == 0 else "B", PoliticsDecree.tier_name(t), PoliticsDecree.tier_price_denarii(t)]
+			var card_names: Array = c.munus_card_fighter_names()
+			var card_name := str(card_names[i]) if i < card_names.size() else c.player_name
+			_pol_card_buttons[i].text = "Pair %d%s: %s — %s (%dd)" % [i / 2 + 1, "A" if i % 2 == 0 else "B", card_name, PoliticsDecree.tier_name(t), PoliticsDecree.tier_price_denarii(t)]
 			_pol_card_buttons[i].tooltip_text = PoliticsDecree.tier_tooltip(t)
 			_pol_card_buttons[i].visible = true
 		else:
@@ -2714,8 +2754,11 @@ func _refresh_world() -> void:
 		var shown := mini(munera.size(), 3)
 		for i in shown:
 			var m: Dictionary = munera[i]
-			m_parts.append("%s (%s — %s, %s)" % [
-				str(m["arena_name"]), str(m["region"]), str(m["festival"]), str(m["organizer"])])
+			var supplier := ""
+			if m.has("school_name"):
+				supplier = "; fighters from %s, %s" % [str(m["school_name"]), str(m.get("lanista", ""))]
+			m_parts.append("%s (%s — %s, %s%s)" % [
+				str(m["arena_name"]), str(m["region"]), str(m["festival"]), str(m["organizer"]), supplier])
 		_wld_munera_label.text = "Active Regional Munera (%d venues): %s" % [munera.size(), "  |  ".join(m_parts)]
 
 	var chron := c.world_chronicle()
@@ -2729,8 +2772,8 @@ func _refresh_world() -> void:
 
 	var r_parts: Array[String] = []
 	for r in c.rival_ludi():
-		r_parts.append("%s (%s, renown %d)" % [str(r["name"]), str(r["region"]), int(r["renown"])])
-	_wld_rivals_label.text = "Rival Ludi: " + " · ".join(r_parts)
+		r_parts.append("%s — %s (renown %d)" % [str(r["name"]), str(r.get("lanista", "")), int(r["renown"])])
+	_wld_rivals_label.text = "Your Ludus: %s — %s\nRival Ludi: " % [c.school_name, c.lanista_name] + " · ".join(r_parts)
 
 	var can_manage := c.manages_roster()
 	if can_manage:
@@ -2750,10 +2793,10 @@ func _refresh_world() -> void:
 			var ai_id := int(af.get("id", -1))
 			slot["ai_id"] = ai_id
 			var cost := int(af.get("cost", 35))
-			lbl.text = "%s (%s) · Age %d · %dW-%dL · T%d · %dd" % [
+			lbl.text = "%s (%s) · Age %d · %dW-%dL · T%d · %dd\n%s" % [
 				str(af["name"]), Fighter.class_name_of(int(af["kind"])),
 				int(af["age"]), int(af["wins"]), int(af["losses"]),
-				int(af["tier"]), cost]
+				int(af["tier"]), cost, str(af.get("ludus", ""))]
 			btn.text = "Hire %dd" % cost
 			btn.disabled = not c.can_recruit_market_gladiator(ai_id)
 			row_ctl.visible = true

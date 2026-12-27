@@ -1,4 +1,5 @@
 extends Node2D
+const RN = preload("res://scripts/roman_names.gd")
 ## The "director" of the game. It connects all parts of the scene and runs
 ## both Quick Duel (title -> fight -> Victory / Defeat -> restart) and
 ## Phase 1 & 2 Career (Slave -> Free Gladiator -> Lanista + Legacy unlocks).
@@ -157,7 +158,7 @@ func start_round() -> void:
 	_set_controls_enabled(true)
 	sfx.set_fight_active(true)
 	_begin_bout_presentation(menu.get_player_kind(), menu.get_opponent_kind(),
-		menu.get_selected_arena_id(), "Quick Duel", "You", "", HistoricalData.DEFAULT_ARENA_ID)
+		menu.get_selected_arena_id(), "Quick Duel", player.display_name.trim_prefix("You - "), "", HistoricalData.DEFAULT_ARENA_ID)
 
 
 ## Opens the Capua Ludus career screen (loads active save unless force_new).
@@ -246,7 +247,7 @@ func start_career_bout() -> void:
 	ai_controller.reaction_time = float(ai_prof["reaction_time"])
 	ai_controller.correct_block_chance = float(ai_prof["correct_block_chance"])
 	player.display_name = "You - " + career.active_fighter_display_name()
-	opponent.display_name = "%s %s" % [career.opponent_rank, _class_name(career.opponent_kind)]
+	opponent.display_name = career.opponent_display_name()
 	hud.refresh_names()
 	touch_controls.configure_for_fighter(player)
 	menu.hide_all()
@@ -274,7 +275,11 @@ func _begin_bout_presentation(pk: int, ok: int, arena_id: String, _date: String,
 		faction_hud.show_matchup(FactionsRituals.matchup_banner(pk, ok),
 			"Scutarii %d%% / Parmularii %d%%" % [share_pct, 100 - share_pct])
 	if arena_ritual != null:
-		arena_ritual.start(FactionsRituals.ritual_steps(career.editor_poster_name() if in_career_mode else "the editor", venue, player_name, pk, opp_rank, ok))
+		var opp_n := career.opponent_name if in_career_mode else str(menu.free_play_names()[1])
+		var editor_n := career.editor_poster_name()
+		if not in_career_mode:
+			editor_n = str(RN.lanista("freeplay:editor:%d:%d" % [pk, ok]))
+		arena_ritual.start(FactionsRituals.ritual_steps(editor_n, venue, player_name, pk, opp_rank, ok, opp_n))
 
 
 func _end_bout_presentation() -> void:
@@ -415,7 +420,7 @@ func _on_slot_load(slot_index: int) -> void:
 	# returns to its promotion choice.
 	if career.status == "freed" or career.status == "free_champion" or career.status == "retired":
 		career.active = false
-		menu.show_career_result(career, {"outcome": career.status, "opponent_name": "your rival"})
+		menu.show_career_result(career, {"outcome": career.status, "opponent_name": career.opponent_display_name()})
 		return
 	menu.show_ludus(career)
 
@@ -572,7 +577,7 @@ func _preview_career_fighters() -> void:
 	player.apply_career_modifiers(career.player_modifiers())
 	opponent.apply_career_modifiers(career.opponent_modifiers())
 	player.display_name = "You - " + career.active_fighter_display_name()
-	opponent.display_name = "%s %s" % [career.opponent_rank, _class_name(career.opponent_kind)]
+	opponent.display_name = career.opponent_display_name()
 	hud.refresh_names()
 
 
@@ -583,8 +588,9 @@ func _apply_chosen_types() -> void:
 	var opponent_kind: int = menu.get_opponent_kind()
 	player.apply_class(player_kind)
 	opponent.apply_class(opponent_kind)
-	player.display_name = "You - " + _class_name(player_kind)
-	opponent.display_name = _class_name(opponent_kind)
+	var fp: Array = menu.free_play_names()
+	player.display_name = "You - %s (%s)" % [str(fp[0]), _class_name(player_kind)]
+	opponent.display_name = "%s (%s)" % [str(fp[1]), _class_name(opponent_kind)]
 	hud.refresh_names()
 	# Attack buttons follow the player's gladiator type (job 20).
 	touch_controls.configure_for_fighter(player)
@@ -646,6 +652,7 @@ func _violence_level() -> int:
 func _play_verdict(kind: String, defeated: Fighter, winner: Fighter, note: String = "", player_is_victor: bool = true) -> void:
 	last_verdict = kind
 	_end_bout_presentation()
+	verdict_scene.draw_names = "%s and %s" % [RN.short_name(player.display_name), RN.short_name(opponent.display_name)]
 	verdict_scene.start(kind, defeated, winner, _violence_level(), note, player_is_victor)
 	await verdict_scene.finished
 	verdict_scene.stop()

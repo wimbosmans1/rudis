@@ -1,5 +1,6 @@
 class_name CareerState
 extends RefCounted
+const RN = preload("res://scripts/roman_names.gd")
 ## Phase 1 & 2 (Jobs 9, 10, 18): Capua Career Progression & Legacy Unlocks
 ## (Slave -> Free Gladiator -> Lanista) with realistic Roman pairings,
 ## Layer 1 training, Layer 2 gear durability & upgrades, contracts,
@@ -133,10 +134,7 @@ const CLEAN_WIN_FAME_BONUS := 5      ## ASSUMED: extra fame for a clean victory.
 const MISSIO_CONSOLATION_FAME := 2   ## ASSUMED: small fame for surviving defeat.
 
 ## Common period-authentic Roman/Campanian gladiator names for Lanista recruits.
-const ROSTER_NAMES := [
-	"Marcus", "Titus", "Cassius", "Valerius", "Quintus",
-	"Sextus", "Drusus", "Rufus", "Gaius", "Decimus",
-]
+const ROSTER_NAMES: Array[String] = RN.GLADIATORS
 
 ## Scheduled Capua Slave bout ladder (all numeric tuning ASSUMED).
 const BOUT_LADDER := [
@@ -204,6 +202,14 @@ var actions_left := ACTIONS_PER_WEEK
 
 var opponent_kind: int = Fighter.GladiatorClass.THRAEX
 var opponent_rank := "Novice"
+## Job 47: persistent Roman identities.
+var player_name := ""
+var lanista_name := ""
+var school_name := ""
+var opponent_name := ""
+var opponent_school := ""
+var opponent_lanista := ""
+var name_seed := 0
 var status := "active"               ## "active", "dead", "freed", "free_champion", "retired", "bankrupt"
 var last_log := ""
 var cause_of_death := ""
@@ -340,7 +346,9 @@ func advance_quarter() -> void:
 				if bool(roster[i].get("alive", false)):
 					roster[i]["age"] = int(roster[i].get("age", RomanUniverse.DEFAULT_FIGHTER_AGE)) + 1
 	ensure_world_state()
+	_sync_reserved_names()
 	var tick := RomanUniverse.tick_world(world_state, year, quarter, seen_historical_events, _rng)
+	_reconcile_fighter_names()
 	var evs: Array = tick.get("historical_events", [])
 	if not evs.is_empty():
 		last_world_note = "%s — %s" % [str(evs[0]["title"]), str(evs[0]["summary"])]
@@ -523,6 +531,13 @@ func start_role(new_role: int, kind: int, rng_seed: int = 0, era_id: String = ""
 	world_state = {}
 	seen_historical_events.clear()
 	last_world_note = ""
+	name_seed = rng_seed if rng_seed != 0 else int(posmod(_rng.seed, 2147483647))
+	player_name = RN.gladiator("%d:player" % name_seed)
+	lanista_name = ""
+	school_name = ""
+	opponent_name = ""
+	opponent_school = ""
+	opponent_lanista = ""
 
 	match role:
 		Role.SLAVE:
@@ -582,6 +597,22 @@ func start_role(new_role: int, kind: int, rng_seed: int = 0, era_id: String = ""
 	if role == Role.SLAVE:
 		assign_slave_bout_by_lanista()  # Job 46: era year decides which munera are active.
 	world_state = RomanUniverse.create_initial_world(year, quarter, _rng)
+	_assign_starting_school()
+	_resolve_rival_school_collisions()
+	_reconcile_fighter_names()
+	match role:
+		Role.SLAVE:
+			last_log = "%s was bought into %s, run by %s, as a %s. Prepare for Bout 1." % [
+				player_name, school_name, lanista_name, Fighter.class_name_of(player_kind)]
+		Role.FREE_GLADIATOR:
+			last_log = "%s, free %s of %s, %s, trains under %s. Sign an auctoramentum contract (25%% bonus share) to begin." % [
+				player_name, Fighter.class_name_of(player_kind), school_name, current_date_label(), lanista_name]
+		Role.LANISTA:
+			last_log = "%s founded %s with %s and %s. Manage your roster and enter the arena." % [
+				lanista_name, school_name, str(roster[0]["name"]), str(roster[1]["name"])]
+		Role.EDITOR, Role.SENATOR, Role.EMPEROR:
+			last_log = "%s %s in %s, with %s. Assemble a munus card and host the headline bout." % [
+				role_name(), lanista_name, current_date_label(), school_name]
 	_record_initial_historical_events()
 
 
@@ -679,6 +710,7 @@ func promote_to_lanista() -> bool:
 	role = Role.LANISTA
 	active = true
 	status = "active"
+	_found_own_school()
 	advance_quarter()
 	bout_number = 1
 	lanista_wins = 0
@@ -694,8 +726,8 @@ func promote_to_lanista() -> bool:
 	selected_fighter_index = 0
 	_sync_from_selected_fighter()
 	schedule_next_bout()
-	last_log = "Founded your Capua ludus (+%dd capital)! %s leads your roster alongside rookie %s." % [
-		founding_bonus, champ_name, str(rookie["name"])]
+	last_log = "%s founded %s (+%dd capital)! %s leads your roster alongside rookie %s." % [
+		lanista_name, school_name, founding_bonus, champ_name, str(rookie["name"])]
 	save_to_disk()
 	return true
 
@@ -726,6 +758,7 @@ func schedule_next_bout() -> void:
 	else:
 		opponent_kind = int(allowed[_rng.randi_range(0, allowed.size() - 1)])
 	opponent_rank = str(current_bout_spec()["rank"])
+	_assign_opponent_name()
 	if role == Role.SLAVE:
 		assign_slave_bout_by_lanista()
 
@@ -901,6 +934,7 @@ func generate_contracts() -> void:
 	}
 	contracts = [std_contract, high_contract]
 	selected_contract_index = 0
+	_assign_contract_names()
 	_apply_selected_contract()
 
 
@@ -910,8 +944,8 @@ func select_contract(index: int) -> bool:
 	selected_contract_index = index
 	_apply_selected_contract()
 	var c := current_contract()
-	last_log = "Selected %s: vs %s %s (%dd, +%d Fame)." % [
-		str(c["label"]), str(c["rank"]), Fighter.class_name_of(int(c["opponent_kind"])),
+	last_log = "Selected %s: vs %s (%dd, +%d Fame)." % [
+		str(c["label"]), opponent_display_name(),
 		int(c["purse"]), int(c["fame"])]
 	return true
 
@@ -929,6 +963,10 @@ func _apply_selected_contract() -> void:
 		return
 	opponent_kind = int(c["opponent_kind"])
 	opponent_rank = str(c["rank"])
+	if c.has("opponent_name"):
+		opponent_name = RN.clean(c.get("opponent_name", ""))
+		opponent_school = RN.clean(c.get("opponent_school", ""))
+		opponent_lanista = RN.clean(c.get("opponent_lanista", ""))
 
 
 func current_bout_spec() -> Dictionary:
@@ -968,12 +1006,15 @@ func gear_tier_name() -> String:
 
 func active_fighter_display_name() -> String:
 	if emperor_fights_personally():
-		return "the Emperor (%s)" % Fighter.class_name_of(player_kind)
+		return "the Emperor %s (%s)" % [lanista_name, Fighter.class_name_of(player_kind)]
 	if manages_roster():
 		var f := selected_fighter()
 		if not f.is_empty():
-			return "%s (%s)" % [str(f["name"]), Fighter.class_name_of(int(f["kind"]))]
-	return Fighter.class_name_of(player_kind)
+			return "%s (%s)" % [str(f.get("name", player_name)), Fighter.class_name_of(int(f["kind"]))]
+	var n := player_name
+	if RN.is_generic_fighter(n):
+		n = RN.gladiator("%d:player" % name_seed)
+	return "%s (%s)" % [n, Fighter.class_name_of(player_kind)]
 
 
 func can_enter_arena() -> bool:
@@ -1041,6 +1082,8 @@ func _make_roster_fighter(
 	end_b: float,
 	skl_b: float
 ) -> Dictionary:
+	if RN.is_generic_fighter(f_name):
+		f_name = RN.gladiator("%d:new:%d:%d" % [name_seed, week, roster.size()], _career_fighter_names(true))
 	return {
 		"name": f_name,
 		"kind": kind,
@@ -1064,14 +1107,13 @@ func _make_roster_fighter(
 
 func _pick_unused_name(extra_used: Array = []) -> String:
 	var used: Array = extra_used.duplicate()
-	for f in roster:
-		used.append(str(f.get("name", "")))
+	used.append_array(_career_fighter_names(true))
 	var pool: Array = []
 	for n in ROSTER_NAMES:
-		if n not in used:
+		if not RN.contains_name(used, n):
 			pool.append(n)
 	if pool.is_empty():
-		return "Gladiator %d" % (roster.size() + 1)
+		return RN.gladiator("%d:roster:%d:%d" % [name_seed, week, roster.size()], used)
 	return str(pool[_rng.randi_range(0, pool.size() - 1)])
 
 
@@ -1193,8 +1235,8 @@ func recruit_gladiator(preferred_kind: int = -1) -> Dictionary:
 		_sync_from_selected_fighter()
 		if not Fighter.is_realistic_pairing(player_kind, opponent_kind):
 			schedule_next_bout()
-	last_log = "Recruited %s (%s) to your ludus (-%dd)." % [
-		new_name, Fighter.class_name_of(kind), RECRUIT_COST]
+	last_log = "Recruited %s (%s) to %s (-%dd)." % [
+		new_name, Fighter.class_name_of(kind), school_name, RECRUIT_COST]
 	return {"ok": true, "message": last_log, "index": placed_idx}
 
 
@@ -1537,7 +1579,12 @@ func record_bout_result(player_won: bool, remaining_health: float) -> Dictionary
 	var pk := player_kind
 	var ok_ := opponent_kind
 	var brav := last_loser_bravery() if not player_won else -1.0
+	var fought_as := active_fighter_display_name()
+	var fought_school := opponent_school
 	var res := _record_bout_result_core(player_won, remaining_health)
+	if not res.has("fighter_name"):
+		res["fighter_name"] = fought_as
+	res["opponent_school"] = fought_school
 	var oc := str(res.get("outcome", ""))
 	var fo := "win" if player_won else ("missio" if oc == "missio" or oc == "missus_periit" else "iugula")
 	# Use the pairing of the bout just fought (the next bout is already scheduled).
@@ -1553,7 +1600,7 @@ func record_bout_result(player_won: bool, remaining_health: float) -> Dictionary
 		forced_periit_roll = saved_periit
 	if player_won and int(res.get("purse", 0)) > 0:
 		var purse_kind := "rental" if manages_roster() else "purse"
-		record_ledger(purse_kind, int(res["purse"]), "Bout purse vs %s" % str(res.get("opponent_name", "opponent")))
+		record_ledger(purse_kind, int(res["purse"]), "Bout purse vs %s" % str(res.get("opponent_name", opponent_display_name())))
 	if political:
 		apply_politics_after_bout(fo, res)
 	_settle_active_wager("win" if player_won else "loss", res)
@@ -1566,7 +1613,7 @@ func _record_bout_result_core(player_won: bool, remaining_health: float) -> Dict
 	var spec := current_bout_spec()
 	var wear := _rng.randf_range(BOUT_WEAR_MIN, BOUT_WEAR_MAX)
 	gear_condition = maxf(0.0, gear_condition - wear)
-	var opp_name := "%s %s" % [opponent_rank, Fighter.class_name_of(opponent_kind)]
+	var opp_name := opponent_display_name()
 
 	if player_won:
 		wins += 1
@@ -1797,7 +1844,7 @@ func _record_bout_result_core(player_won: bool, remaining_health: float) -> Dict
 			advance_quarter()
 			actions_left = ACTIONS_PER_WEEK
 			schedule_next_bout()
-			cause_of_death = "%s was slain by a %s (Week %d)" % [fallen_name, opp_name, week - 1]
+			cause_of_death = "%s was slain by %s (Week %d)" % [fallen_name, opp_name, week - 1]
 			last_log = "%s fell in the sand. Your ludus endures." % fallen_name
 			if not str(dc["note"]).is_empty():
 				last_log += " " + str(dc["note"])
@@ -1817,8 +1864,8 @@ func _record_bout_result_core(player_won: bool, remaining_health: float) -> Dict
 		# Bankruptcy: 0 living fighters and cannot afford a recruit.
 		status = "bankrupt"
 		active = false
-		cause_of_death = "%s fell to %s; with %dd left, your Capua ludus closed its doors." % [
-			fallen_name, opp_name, denarii]
+		cause_of_death = "%s fell to %s; with %dd left, %s closed its doors." % [
+			fallen_name, opp_name, denarii, school_name]
 		last_log = cause_of_death
 		clear_save()
 		return {
@@ -1834,7 +1881,7 @@ func _record_bout_result_core(player_won: bool, remaining_health: float) -> Dict
 	# Slave or Free Gladiator permadeath (Legacy unlocks remain intact!).
 	status = "dead"
 	active = false
-	cause_of_death = "Slain in Capua by a %s (Bout %d, Week %d)" % [opp_name, bout_number, week]
+	cause_of_death = "Slain in Capua by %s (Bout %d, Week %d)" % [opp_name, bout_number, week]
 	last_log = cause_of_death
 	clear_save()
 	return {
@@ -1877,7 +1924,7 @@ func _record_missus_periit(opp_name: String, chance: float, wear: float) -> Dict
 				"death_compensation": int(dc["received"]), "death_compensation_paid": int(dc["paid"])}
 		status = "bankrupt"
 		active = false
-		cause_of_death = "%s was spared, but died of his wounds; with %dd left, your Capua ludus closed its doors." % [fallen_name, denarii]
+		cause_of_death = "%s was spared, but died of his wounds; with %dd left, %s closed its doors." % [fallen_name, denarii, school_name]
 		last_log = cause_of_death
 		clear_save()
 		return {"outcome": "missus_periit", "periit_ends_career": true, "opponent_name": opp_name,
@@ -1919,7 +1966,7 @@ func record_draw(ovation: bool) -> Dictionary:
 
 
 func _record_draw_core(ovation: bool) -> Dictionary:
-	var opp_name := "%s %s" % [opponent_rank, Fighter.class_name_of(opponent_kind)]
+	var opp_name := opponent_display_name()
 	var wear := _rng.randf_range(BOUT_WEAR_MIN, BOUT_WEAR_MAX)
 	gear_condition = maxf(0.0, gear_condition - wear)
 	var fame_gain := DRAW_FAME if ovation else 0
@@ -1973,6 +2020,14 @@ func save_to_disk(path: String = SAVE_PATH) -> bool:
 	cfg.set_value("career", "actions_left", actions_left)
 	cfg.set_value("career", "opponent_kind", opponent_kind)
 	cfg.set_value("career", "opponent_rank", opponent_rank)
+	cfg.set_value("career", "names_version", 1)
+	cfg.set_value("career", "name_seed", name_seed)
+	cfg.set_value("career", "player_name", player_name)
+	cfg.set_value("career", "lanista_name", lanista_name)
+	cfg.set_value("career", "school_name", school_name)
+	cfg.set_value("career", "opponent_name", opponent_name)
+	cfg.set_value("career", "opponent_school", opponent_school)
+	cfg.set_value("career", "opponent_lanista", opponent_lanista)
 	cfg.set_value("career", "last_log", last_log)
 	cfg.set_value("career", "selected_contract_index", selected_contract_index)
 	cfg.set_value("career", "contracts", contracts)
@@ -2148,9 +2203,19 @@ func load_from_disk(path: String = SAVE_PATH) -> bool:
 		for ev_id in raw_seen:
 			seen_historical_events.append(str(ev_id))
 	last_world_note = ""
+	var legacy_names := not cfg.has_section_key("career", "names_version")
+	name_seed = int(cfg.get_value("career", "name_seed", 0)) if not legacy_names else RN.stable_hash(
+		"legacy:%d:%d:%s" % [role, player_kind, starting_era_id])
+	player_name = RN.clean(cfg.get_value("career", "player_name", ""))
+	lanista_name = RN.clean(cfg.get_value("career", "lanista_name", ""))
+	school_name = RN.clean(cfg.get_value("career", "school_name", ""))
+	opponent_name = RN.clean(cfg.get_value("career", "opponent_name", ""))
+	opponent_school = RN.clean(cfg.get_value("career", "opponent_school", ""))
+	opponent_lanista = RN.clean(cfg.get_value("career", "opponent_lanista", ""))
 	if is_political_role() and roster.is_empty():
 		_setup_political_roster(player_kind)
 	ensure_world_state()
+	_backfill_names(legacy_names)
 	return true
 
 
@@ -2209,6 +2274,8 @@ func save_to_slot(slot_index: int) -> bool:
 	cfg.set_value("meta", "slot", slot_index)
 	cfg.set_value("meta", "role_name", role_name())
 	cfg.set_value("meta", "fighter_summary", fighter_summary())
+	cfg.set_value("meta", "identity_name", lanista_name if manages_roster() else player_name)
+	cfg.set_value("meta", "school_name", school_name)
 	cfg.set_value("meta", "week", week)
 	cfg.set_value("meta", "bout", bout_number)
 	cfg.set_value("meta", "denarii", denarii)
@@ -2489,6 +2556,8 @@ static func list_slots() -> Array[Dictionary]:
 			if summary.is_empty():
 				summary = Fighter.class_name_of(int(cfg.get_value("career", "player_kind", 0)))
 			entry["fighter_summary"] = summary
+			entry["identity_name"] = RN.clean(cfg.get_value("meta", "identity_name", ""))
+			entry["school_name"] = RN.clean(cfg.get_value("meta", "school_name", ""))
 			entry["week"] = int(cfg.get_value("meta", "week", cfg.get_value("career", "week", 1)))
 			entry["bout"] = int(cfg.get_value("meta", "bout", cfg.get_value("career", "bout_number", 1)))
 			entry["denarii"] = int(cfg.get_value("meta", "denarii", cfg.get_value("career", "denarii", 0)))
@@ -2588,12 +2657,14 @@ func _setup_political_start(kind: int) -> void:
 func editor_poster_name() -> String:
 	if not is_political_role():
 		return "the sponsor of the munus"
-	var who := ""
-	var f := selected_fighter()
-	if not roster.is_empty():
-		who = str(roster[0].get("name", ""))
-	elif not f.is_empty():
-		who = str(f.get("name", ""))
+	var who := lanista_name
+	if RN.is_generic_lanista(who):
+		who = ""
+		var f := selected_fighter()
+		if not roster.is_empty():
+			who = str(roster[0].get("name", ""))
+		elif not f.is_empty():
+			who = str(f.get("name", ""))
 	match role:
 		Role.EDITOR:
 			return "Editor %s" % who if who != "" else "the Editor"
@@ -2949,7 +3020,7 @@ func place_wager(amount: int, pick: String = "win") -> Dictionary:
 		"stake": amount,
 		"pick": pick,
 		"multiplier": mult,
-		"opponent": "%s %s" % [opponent_rank, Fighter.class_name_of(opponent_kind)],
+		"opponent": opponent_display_name(),
 	}
 	record_ledger("wager_stake", -amount, "Sponsio stake on %s (%.2fx)" % [pick, mult])
 	last_log = "Placed %dd sponsio on %s at %.2fx." % [amount, pick, mult]
@@ -2997,6 +3068,9 @@ func _settle_active_wager(bout_outcome: String, res: Dictionary) -> void:
 func ensure_world_state() -> void:
 	if world_state.is_empty() or not world_state.has("ai_gladiators"):
 		world_state = RomanUniverse.create_initial_world(year, quarter, _rng)
+		if not school_name.is_empty():
+			_resolve_rival_school_collisions()
+			_reconcile_fighter_names()
 
 
 func _record_initial_historical_events() -> void:
@@ -3021,7 +3095,14 @@ func _record_initial_historical_events() -> void:
 
 
 func active_regional_munera() -> Array[Dictionary]:
-	return RomanUniverse.active_munera_for_quarter(year, quarter)
+	var out := RomanUniverse.active_munera_for_quarter(year, quarter)
+	var ludi = world_state.get("rival_ludi", [])
+	if ludi is Array and not (ludi as Array).is_empty():
+		for i in out.size():
+			var supplier := RomanUniverse.supplier_for_munus(out[i], ludi, i)
+			out[i]["school_name"] = str(supplier.get("name", ""))
+			out[i]["lanista"] = str(supplier.get("lanista", ""))
+	return out
 
 
 func world_chronicle() -> Array:
@@ -3079,7 +3160,12 @@ func recruit_market_gladiator(ai_id: int) -> Dictionary:
 	var g_tier: int = GearTier.WORN if tier_i == 0 else (GearTier.STANDARD if tier_i <= 2 else GearTier.FINE_FORGED)
 	var stat_b := -0.02 + float(tier_i) * 0.025
 	var kind_i := int(af.get("kind", Fighter.GladiatorClass.MURMILLO))
-	var f_name := str(af.get("name", "Gladiator"))
+	var f_name := RN.clean(af.get("name", ""))
+	var own_names: Array = []
+	for rf in roster:
+		own_names.append(RN.clean(rf.get("name", "")))
+	if RN.is_generic_fighter(f_name) or RN.contains_name(own_names, f_name):
+		f_name = RN.gladiator("%d:hire:%d" % [name_seed, ai_id], _career_fighter_names(true))
 	var recruit := _make_roster_fighter(f_name, kind_i, g_tier, stat_b, stat_b, stat_b)
 	recruit["age"] = int(af.get("age", RomanUniverse.DEFAULT_FIGHTER_AGE))
 	recruit["wins"] = int(af.get("wins", 0))
@@ -3113,3 +3199,411 @@ func recruit_market_gladiator(ai_id: int) -> Dictionary:
 		f_name, Fighter.class_name_of(kind_i), int(recruit["age"]), cost]
 	save_to_disk()
 	return {"ok": true, "reason": last_log, "index": placed_idx, "cost": cost, "name": f_name}
+
+
+# ---------------------------------------------------------------------------
+# Job 47: Roman names, uniqueness and save migration
+# ---------------------------------------------------------------------------
+
+func opponent_display_name() -> String:
+	var n := opponent_name
+	if RN.is_generic_fighter(n):
+		n = RN.gladiator("%d:opponent:%d:%d" % [name_seed, week, bout_number], [player_name])
+	return "%s (%s %s)" % [n, opponent_rank, Fighter.class_name_of(opponent_kind)]
+
+
+func contract_opponent_display_name(c: Dictionary) -> String:
+	var n := RN.clean(c.get("opponent_name", ""))
+	if RN.is_generic_fighter(n):
+		n = RN.gladiator("%d:contract" % name_seed, [player_name])
+	return "%s (%s %s)" % [n, str(c.get("rank", "")), Fighter.class_name_of(int(c.get("opponent_kind", opponent_kind)))]
+
+
+## One-line identity shown in the career hub.
+func identity_summary() -> String:
+	if manages_roster():
+		var title := "Lanista" if role == Role.LANISTA else role_name()
+		return "%s %s · %s · Fighter: %s" % [title, lanista_name, school_name, active_fighter_display_name()]
+	return "%s · %s · Lanista: %s" % [active_fighter_display_name(), school_name, lanista_name]
+
+
+func _rival_list() -> Array:
+	var l = world_state.get("rival_ludi", [])
+	return l if l is Array else []
+
+
+func _assign_starting_school() -> void:
+	if manages_roster():
+		_found_own_school()
+	else:
+		var e: Dictionary = RN.employer_school(starting_era_id, year, role == Role.FREE_GLADIATOR)
+		school_name = str(e["name"])
+		lanista_name = str(e["lanista"])
+
+
+func _found_own_school() -> void:
+	var used_l: Array = []
+	var used_s: Array = []
+	if not lanista_name.is_empty():
+		used_l.append(lanista_name)
+	if not school_name.is_empty():
+		used_s.append(school_name)
+	for r in _rival_list():
+		if r is Dictionary:
+			used_l.append(RN.clean(r.get("lanista", "")))
+			used_s.append(RN.clean(r.get("name", "")))
+	var city: String = RN.city_for_era(starting_era_id, year)
+	var owner: String = RN.lanista("%d:owner" % name_seed, used_l)
+	var sn: String = RN.school_for_lanista(owner, city)
+	var tries := 0
+	while RN.contains_name(used_s, sn) and tries < 30:
+		used_l.append(owner)
+		owner = RN.lanista("%d:owner:%d" % [name_seed, tries], used_l)
+		sn = RN.school_for_lanista(owner, city)
+		tries += 1
+	lanista_name = owner
+	school_name = sn
+
+
+func _resolve_rival_school_collisions() -> Dictionary:
+	var renamed := {}
+	var ludi := _rival_list()
+	if ludi.is_empty():
+		return renamed
+	var all_s: Array = [school_name]
+	var all_l: Array = [lanista_name]
+	for r in ludi:
+		if r is Dictionary:
+			all_s.append(RN.clean(r.get("name", "")))
+			all_l.append(RN.clean(r.get("lanista", "")))
+	var seen_s: Array = [school_name]
+	var seen_l: Array = [lanista_name]
+	for r in ludi:
+		if not (r is Dictionary):
+			continue
+		var sn := RN.clean(r.get("name", ""))
+		var ln := RN.clean(r.get("lanista", ""))
+		if RN.contains_name(seen_s, sn) or RN.contains_name(seen_l, ln):
+			var alt: Dictionary = RN.alternative_school(year, all_s, all_l, RN.clean(r.get("region", "")))
+			r["name"] = str(alt["name"])
+			r["lanista"] = str(alt["lanista"])
+			r["city"] = str(alt["city"])
+			all_s.append(str(r["name"]))
+			all_l.append(str(r["lanista"]))
+			if not sn.is_empty():
+				renamed[sn] = str(r["name"])
+			sn = str(r["name"])
+			ln = str(r["lanista"])
+		seen_s.append(sn)
+		seen_l.append(ln)
+	if not renamed.is_empty():
+		_apply_school_renames(renamed)
+	return renamed
+
+
+func _school_owner(sn: String) -> String:
+	for r in _rival_list():
+		if r is Dictionary and RN.clean(r.get("name", "")) == sn:
+			return RN.clean(r.get("lanista", ""))
+	return ""
+
+
+func _apply_school_renames(renamed: Dictionary) -> void:
+	var pool = world_state.get("ai_gladiators", [])
+	if pool is Array:
+		for f in pool:
+			if f is Dictionary:
+				var old := RN.clean(f.get("ludus", ""))
+				if renamed.has(old):
+					f["ludus"] = str(renamed[old])
+					f["lanista"] = _school_owner(str(f["ludus"]))
+	for c in contracts:
+		var old_c := RN.clean(c.get("opponent_school", ""))
+		if renamed.has(old_c):
+			c["opponent_school"] = str(renamed[old_c])
+			c["opponent_lanista"] = _school_owner(str(c["opponent_school"]))
+	if renamed.has(opponent_school):
+		opponent_school = str(renamed[opponent_school])
+		opponent_lanista = _school_owner(opponent_school)
+
+
+func _opponent_house(key: String) -> Dictionary:
+	var ludi := _rival_list()
+	if ludi.is_empty():
+		ludi = RN.rival_schools(year)
+		var filtered: Array = []
+		for r in ludi:
+			if str(r["name"]) != school_name and str(r["lanista"]) != lanista_name:
+				filtered.append(r)
+		if not filtered.is_empty():
+			ludi = filtered
+	return ludi[posmod(RN.stable_hash(key), ludi.size())]
+
+
+func _own_fighter_names() -> Array:
+	var used: Array = []
+	if not player_name.is_empty():
+		used.append(player_name)
+	for f in roster:
+		var n := RN.clean(f.get("name", ""))
+		if not n.is_empty():
+			used.append(n)
+	return used
+
+
+func _market_names() -> Array:
+	var used: Array = []
+	var pool = world_state.get("ai_gladiators", [])
+	if pool is Array:
+		for f in pool:
+			if f is Dictionary and bool(f.get("alive", true)) and bool(f.get("available", true)):
+				var n := RN.clean(f.get("name", ""))
+				if not n.is_empty():
+					used.append(n)
+	return used
+
+
+func _career_fighter_names(include_market: bool) -> Array:
+	var used := _own_fighter_names()
+	if not opponent_name.is_empty():
+		used.append(opponent_name)
+	if role == Role.FREE_GLADIATOR:
+		for c in contracts:
+			var n := RN.clean(c.get("opponent_name", ""))
+			if not n.is_empty():
+				used.append(n)
+	if include_market:
+		used.append_array(_market_names())
+	return used
+
+
+func _bout_key(suffix: String = "") -> String:
+	return "%d:bout:%d:%d:%d:%d:%d%s" % [name_seed, role, week, bout_number, wins, losses, suffix]
+
+
+func _assign_opponent_name() -> void:
+	var used := _own_fighter_names()
+	used.append_array(_market_names())
+	if not opponent_name.is_empty():
+		used.append(opponent_name)  # A new bout brings a different opponent.
+	var key := _bout_key()
+	opponent_name = RN.gladiator(key, used)
+	var house := _opponent_house(key)
+	opponent_school = RN.clean(house.get("name", ""))
+	opponent_lanista = RN.clean(house.get("lanista", ""))
+
+
+func _assign_contract_names() -> void:
+	var used := _own_fighter_names()
+	used.append_array(_market_names())
+	if not opponent_name.is_empty():
+		used.append(opponent_name)
+	for i in contracts.size():
+		var key := _bout_key(":contract%d" % i)
+		var n: String = RN.gladiator(key, used)
+		used.append(n)
+		var house := _opponent_house(key)
+		contracts[i]["opponent_name"] = n
+		contracts[i]["opponent_school"] = RN.clean(house.get("name", ""))
+		contracts[i]["opponent_lanista"] = RN.clean(house.get("lanista", ""))
+
+
+func _sync_reserved_names() -> void:
+	if world_state.is_empty():
+		return
+	var reserved := _own_fighter_names()
+	if not opponent_name.is_empty():
+		reserved.append(opponent_name)
+	if role == Role.FREE_GLADIATOR:
+		for c in contracts:
+			var n := RN.clean(c.get("opponent_name", ""))
+			if not n.is_empty():
+				reserved.append(n)
+	world_state["reserved_names"] = reserved
+
+
+## Keeps every active fighter (player, roster, current card, market) uniquely named.
+## Existing valid names are preserved; only missing, generic or duplicate ones change.
+func _reconcile_fighter_names(legacy: bool = false) -> Dictionary:
+	var mapping := {}
+	var used: Array = []
+
+	# Reserve valid names first, in priority order, so a repair cannot take a name
+	# that belongs to another fighter later in the list.
+	var entries: Array = []
+	if RN.is_generic_fighter(player_name):
+		var old_p := player_name
+		player_name = ""
+		mapping[old_p] = ""
+	var player_ok: bool = not player_name.is_empty()
+	if player_ok:
+		used.append(player_name)
+
+	for i in roster.size():
+		entries.append({"d": roster[i], "k": "name", "id": "roster:%d" % i, "roster": true})
+	if role == Role.FREE_GLADIATOR and not contracts.is_empty():
+		for i in contracts.size():
+			entries.append({"d": contracts[i], "k": "opponent_name", "id": "contract:%d" % i, "roster": false})
+	else:
+		entries.append({"d": {"opponent_name": opponent_name}, "k": "opponent_name", "id": "opponent", "roster": false, "self": true})
+	var pool = world_state.get("ai_gladiators", [])
+	if pool is Array:
+		for i in pool.size():
+			if pool[i] is Dictionary and bool(pool[i].get("alive", true)) and bool(pool[i].get("available", true)):
+				entries.append({"d": pool[i], "k": "name", "id": "market:%s" % str(pool[i].get("id", i)), "roster": false})
+
+	for e in entries:
+		var d: Dictionary = e["d"]
+		var n := RN.clean(d.get(e["k"], ""))
+		var ok: bool = not RN.is_generic_fighter(n, legacy and bool(e["roster"]))
+		if ok and RN.contains_name(used, n):
+			ok = false
+		e["ok"] = ok
+		e["old"] = n
+		if ok:
+			used.append(n)
+
+	if not player_ok:
+		player_name = RN.gladiator("%d:player" % name_seed, used)
+		used.append(player_name)
+	mapping.erase("")
+
+	for e in entries:
+		var d2: Dictionary = e["d"]
+		if not bool(e["ok"]):
+			var replacement: String = RN.gladiator("%d:%s:%d" % [name_seed, str(e["id"]), week], used)
+			d2[e["k"]] = replacement
+			used.append(replacement)
+			var old2 := str(e["old"])
+			if not old2.is_empty() and not RN.contains_name(used.slice(0, used.size() - 1), old2) and not mapping.has(old2):
+				mapping[old2] = replacement
+		if bool(e.get("self", false)):
+			opponent_name = str(d2[e["k"]])
+
+	if role == Role.FREE_GLADIATOR and not contracts.is_empty():
+		for i in contracts.size():
+			var c: Dictionary = contracts[i]
+			_fix_opponent_house(c, _bout_key(":contract%d" % i))
+		var selected := current_contract()
+		opponent_name = str(selected["opponent_name"])
+		opponent_school = str(selected["opponent_school"])
+		opponent_lanista = str(selected["opponent_lanista"])
+	else:
+		var h := {"opponent_school": opponent_school, "opponent_lanista": opponent_lanista}
+		_fix_opponent_house(h, _bout_key())
+		opponent_school = str(h["opponent_school"])
+		opponent_lanista = str(h["opponent_lanista"])
+
+	_sync_reserved_names()
+	return mapping
+
+
+func _fix_opponent_house(c: Dictionary, key: String) -> void:
+	var sn := RN.clean(c.get("opponent_school", ""))
+	var ln := RN.clean(c.get("opponent_lanista", ""))
+	var ludi := _rival_list()
+	var known := false
+	for r in ludi:
+		if r is Dictionary and RN.clean(r.get("name", "")) == sn:
+			known = true
+			ln = RN.clean(r.get("lanista", ""))
+			break
+	if not known or RN.is_generic_school(sn):
+		var house := _opponent_house(key)
+		sn = RN.clean(house.get("name", ""))
+		ln = RN.clean(house.get("lanista", ""))
+	c["opponent_school"] = sn
+	c["opponent_lanista"] = ln
+
+
+func _backfill_names(legacy: bool) -> void:
+	# Player's own school and lanista.
+	var school_bad: bool = RN.is_generic_school(school_name)
+	var lanista_bad: bool = RN.is_generic_lanista(lanista_name)
+	if school_bad and lanista_bad:
+		_assign_starting_school()
+	elif school_bad:
+		if RN.LEGACY_LANISTAE.has(lanista_name):
+			lanista_name = str(RN.LEGACY_LANISTAE[lanista_name])
+		var city: String = RN.city_for_era(starting_era_id, year)
+		school_name = RN.school_for_lanista(lanista_name, city)
+	elif lanista_bad:
+		var found := ""
+		for candidate in RN.rival_schools(year) + RN.alternative_schools(year) + [
+			RN.employer_school(starting_era_id, year, false),
+			RN.employer_school(starting_era_id, year, true)]:
+			if str(candidate["name"]) == school_name:
+				found = str(candidate["lanista"])
+				break
+		if found.is_empty():
+			for e in RN.LANISTAE:
+				if school_name.begins_with("Ludus %s — " % str(e[1])):
+					found = str(e[0])
+					break
+		if found.is_empty():
+			var taken: Array = []
+			for r in _rival_list():
+				if r is Dictionary:
+					taken.append(RN.clean(r.get("lanista", "")))
+			found = RN.lanista("%d:owner" % name_seed, taken)
+		lanista_name = found
+
+	var renamed: Dictionary = RomanUniverse.backfill_world_names(world_state, year)
+	_apply_school_renames(renamed)
+	var collisions := _resolve_rival_school_collisions()
+	renamed.merge(collisions, true)
+
+	var mapping := _reconcile_fighter_names(legacy)
+	for k in renamed:
+		mapping[k] = renamed[k]
+
+	# Legacy opponent descriptions, e.g. "Novice Thraex".
+	var old_opp := "%s %s" % [opponent_rank, Fighter.class_name_of(opponent_kind)]
+	if legacy:
+		mapping[old_opp] = opponent_display_name()
+		for c in contracts:
+			var co := "%s %s" % [str(c.get("rank", "")), Fighter.class_name_of(int(c.get("opponent_kind", opponent_kind)))]
+			if not mapping.has(co):
+				mapping[co] = contract_opponent_display_name(c)
+		var wager_opp := RN.clean(active_wager.get("opponent", ""))
+		if not wager_opp.is_empty() and RN.is_generic_fighter(wager_opp):
+			active_wager["opponent"] = opponent_display_name()
+
+		# Rewrite the opening career message of an older save.
+		if last_log.begins_with("Bought into the Capua ludus as a "):
+			last_log = "%s was bought into %s, run by %s, as a %s. Prepare for Bout 1." % [
+				player_name, school_name, lanista_name, Fighter.class_name_of(player_kind)]
+		elif last_log.begins_with("Free ") and last_log.contains(" in Capua (") and last_log.contains("Sign an auctoramentum"):
+			last_log = "%s, free %s of %s, %s, trains under %s. Sign an auctoramentum contract (25%% bonus share) to begin." % [
+				player_name, Fighter.class_name_of(player_kind), school_name, current_date_label(), lanista_name]
+		elif last_log.begins_with("Founded your Capua ludus"):
+			last_log = last_log.replace("Founded your Capua ludus", "%s founded %s" % [lanista_name, school_name])
+
+	if not active_wager.is_empty():
+		var wo := RN.clean(active_wager.get("opponent", ""))
+		if RN.is_generic_fighter(wo):
+			active_wager["opponent"] = opponent_display_name()
+
+	if mapping.is_empty():
+		return
+	last_log = RN.replace_names(last_log, mapping)
+	for entry in economy_ledger:
+		for k in entry.keys():
+			if entry[k] is String and str(k) in ["detail", "text", "description"]:
+				entry[k] = RN.replace_names(str(entry[k]), mapping)
+	var chronicle = world_state.get("chronicle", [])
+	if chronicle is Array:
+		for entry in chronicle:
+			if entry is Dictionary and str(entry.get("kind", "")) != "historical":
+				entry["text"] = RN.replace_names(str(entry.get("text", "")), mapping)
+
+
+## Names of the hired fighters on a political munus card, unique among active fighters.
+func munus_card_fighter_names() -> Array:
+	var used := _career_fighter_names(true)
+	var out: Array = []
+	for i in last_card_tiers.size():
+		var n: String = RN.gladiator("%d:munus:%d:%d" % [name_seed, editor_munera_hosted, i], used)
+		used.append(n)
+		out.append(n)
+	return out

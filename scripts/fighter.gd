@@ -103,7 +103,7 @@ enum Signature { CHARGE, NET, CURVED_CUT, SPEAR_THRUST, SHIELD_BASH }
 # Settings you can change per fighter in the Inspector (see scenes/main.tscn)
 # ---------------------------------------------------------------------------
 
-@export var display_name := "Gladiator"
+@export var display_name := "Spiculus"
 @export var gladiator_class: GladiatorClass = GladiatorClass.MURMILLO
 ## Main colour of the fighter (tunic, crest, shield).
 @export var body_color := Color(0.78, 0.16, 0.14)

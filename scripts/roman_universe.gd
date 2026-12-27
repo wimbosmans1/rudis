@@ -1,5 +1,6 @@
 class_name RomanUniverse
 extends RefCounted
+const RN = preload("res://scripts/roman_names.gd")
 ## Sprint 7 (Jobs 36 & 34): Living Roman Universe — regional munera calendars,
 ## show organizers across all 45 amphitheatres, quarterly AI ecosystem
 ## (gladiator pool, rival ludi, World Chronicle), landmark historical figures
@@ -273,18 +274,13 @@ const HISTORICAL_EVENTS: Array[Dictionary] = [
 	},
 ]
 
-const AI_FIRST_NAMES: Array[String] = [
-	"Flamma", "Hermes", "Celadus", "Tetraites", "Priscus", "Verus",
-	"Severus", "Crixus", "Aurelius", "Lucian", "Vindex", "Nero-Bato",
-	"Pardus", "Triumphus", "Astacius", "Columbus", "Petraites", "Marcus-Vero",
-	"Gnaeus", "Bato", "Secundus", "Felix", "Crescens", "Maximus",
-]
+const AI_FIRST_NAMES: Array[String] = RN.GLADIATORS
 
 const RIVAL_LUDI_TEMPLATES: Array[Dictionary] = [
-	{"name": "Ludus Capuanus", "lanista": "Gnaeus Lentulus", "region": "Italy", "renown": 58, "funds": 260, "shows_supplied": 3},
-	{"name": "Familia Pompeiana", "lanista": "Numerius Popidius", "region": "Italy", "renown": 52, "funds": 220, "shows_supplied": 2},
-	{"name": "Schola Arelatensis", "lanista": "Lucius Valerius", "region": "Gaul", "renown": 46, "funds": 190, "shows_supplied": 2},
-	{"name": "Ludus Baeticus", "lanista": "Quintus Fabius", "region": "Hispania", "renown": 48, "funds": 200, "shows_supplied": 2},
+	{"name": "Ludus Lentuli Batiati — Capua", "lanista": "Gnaeus Lentulus Batiatus", "city": "Capua", "region": "Italy", "renown": 58, "funds": 260, "shows_supplied": 3},
+	{"name": "Ludus Pompeiensis — Pompeii", "lanista": "Numerius Popidius Celsinus", "city": "Pompeii", "region": "Italy", "renown": 52, "funds": 220, "shows_supplied": 2},
+	{"name": "Ludus Galbae — Arelate", "lanista": "Servius Sulpicius Galba", "city": "Arelate", "region": "Gaul", "renown": 46, "funds": 190, "shows_supplied": 2},
+	{"name": "Ludus Varronis — Tarraco", "lanista": "Gaius Cassius Varro", "city": "Tarraco", "region": "Hispania", "renown": 48, "funds": 200, "shows_supplied": 2},
 ]
 
 
@@ -507,18 +503,32 @@ static func _make_ai_fighter(id_num: int, used_names: Array, rng: RandomNumberGe
 			chosen_name = candidate
 			break
 	if chosen_name.is_empty():
-		chosen_name = "Gladiator %d" % id_num
+		chosen_name = RN.gladiator("market:%d" % id_num, used_names)
 	var kind: int = int(Fighter.CLASS_ORDER[rng.randi_range(0, Fighter.CLASS_ORDER.size() - 1)])
 	var tier := rng.randi_range(0, 3)
 	var age := rng.randi_range(18, 28)
 	var w := tier * 2 + rng.randi_range(0, 2)
 	var l := rng.randi_range(0, 2)
-	var ludus_name := "Free Agent"
-	if not rival_ludi.is_empty() and rng.randf() < 0.65:
-		ludus_name = str(rival_ludi[rng.randi_range(0, rival_ludi.size() - 1)]["name"])
+	var ludus_name := ""
+	var ludus_owner := ""
+	if not rival_ludi.is_empty():
+		# Keep the original random draws so existing seeded worlds retain their sequence.
+		var affiliated := rng.randf() < 0.65
+		var li := 0
+		if affiliated:
+			li = rng.randi_range(0, rival_ludi.size() - 1)
+		else:
+			li = posmod(id_num, rival_ludi.size())
+		ludus_name = str(rival_ludi[li].get("name", ""))
+		ludus_owner = str(rival_ludi[li].get("lanista", ""))
+	if ludus_name.is_empty():
+		var fallback: Dictionary = RIVAL_LUDI_TEMPLATES[posmod(id_num, RIVAL_LUDI_TEMPLATES.size())]
+		ludus_name = str(fallback["name"])
+		ludus_owner = str(fallback["lanista"])
 	return {
 		"id": id_num,
 		"name": chosen_name,
+		"lanista": ludus_owner,
 		"kind": kind,
 		"tier": tier,
 		"age": age,
@@ -533,9 +543,7 @@ static func _make_ai_fighter(id_num: int, used_names: Array, rng: RandomNumberGe
 
 
 static func create_initial_world(year: int, quarter: int, rng: RandomNumberGenerator) -> Dictionary:
-	var ludi: Array = []
-	for tmpl in RIVAL_LUDI_TEMPLATES:
-		ludi.append(tmpl.duplicate(true))
+	var ludi: Array = RN.rival_schools(year)
 	var pool: Array = []
 	var used: Array = []
 	var next_id := 1
@@ -574,6 +582,7 @@ static func tick_world(
 		for k in fresh:
 			world_state[k] = fresh[k]
 
+	backfill_world_names(world_state, year)
 	var date_lbl := "%s · Q%d" % [_fmt_year(year), clampi(quarter, 1, 4)]
 	var chronicle: Array = world_state.get("chronicle", [])
 	var pool: Array = world_state.get("ai_gladiators", [])
@@ -658,6 +667,9 @@ static func tick_world(
 	# 4. Prune dead/hired AI fighters and replenish fresh recruits.
 	var alive_pool: Array = []
 	var used_names: Array = []
+	var reserved = world_state.get("reserved_names", [])
+	if reserved is Array:
+		used_names.append_array(reserved)
 	for f in pool:
 		if bool(f.get("alive", false)) and bool(f.get("available", false)):
 			alive_pool.append(f)
@@ -681,6 +693,170 @@ static func tick_world(
 		"bouts_simulated": bouts_simulated,
 		"active_munera_count": munera.size(),
 	}
+
+
+## Job 47: repairs missing, generic or legacy names in a saved living world.
+## Returns a mapping of renamed schools so the career can update its references.
+static func backfill_world_names(ws: Dictionary, year: int, reserved: Array = []) -> Dictionary:
+	var renamed := {}
+	var defaults: Array = RN.rival_schools(year)
+	var raw_ludi = ws.get("rival_ludi", [])
+	var ludi: Array = raw_ludi if raw_ludi is Array else []
+	if ludi.is_empty():
+		ludi = defaults.duplicate(true)
+	var used_schools: Array = []
+	var used_lanistae: Array = []
+
+	# First reserve every valid, already-unique name so repairs never steal one.
+	var keep_school: Array = []
+	var keep_lanista: Array = []
+	for i in ludi.size():
+		if not (ludi[i] is Dictionary):
+			ludi[i] = {}
+		var r: Dictionary = ludi[i]
+		var sn := RN.clean(r.get("name", ""))
+		var ln := RN.clean(r.get("lanista", ""))
+		var ok_s: bool = not RN.is_generic_school(sn) and not RN.contains_name(used_schools, sn)
+		var ok_l: bool = not RN.is_generic_lanista(ln) and not RN.contains_name(used_lanistae, ln)
+		# Vesuvius destroyed Pompeii in AD 79; its surviving school moves to Puteoli.
+		if ok_s and year >= 80 and sn == "Ludus Pompeiensis — Pompeii":
+			ok_s = false
+		keep_school.append(ok_s)
+		keep_lanista.append(ok_l)
+		if ok_s:
+			used_schools.append(sn)
+		if ok_l:
+			used_lanistae.append(ln)
+
+	for i in ludi.size():
+		var r: Dictionary = ludi[i]
+		var old_sn := RN.clean(r.get("name", ""))
+		var old_ln := RN.clean(r.get("lanista", ""))
+		var idx := int(RN.LEGACY_SCHOOLS.get(old_sn, i))
+		var preferred: Dictionary = defaults[posmod(idx, defaults.size())]
+		var region := RN.clean(r.get("region", ""))
+		if region.is_empty():
+			region = str(preferred["region"])
+			r["region"] = region
+
+		if not bool(keep_school[i]):
+			var choice: Dictionary = {}
+			if year >= 80 and old_sn == "Ludus Pompeiensis — Pompeii":
+				if not RN.contains_name(used_schools, "Ludus Celsini — Puteoli"):
+					choice = RN.school("Ludus Celsini — Puteoli", "Numerius Popidius Celsinus", "Puteoli", "Italy")
+			if choice.is_empty() and not RN.contains_name(used_schools, str(preferred["name"])):
+				var pref_owner := str(preferred["lanista"])
+				if (bool(keep_lanista[i]) and old_ln == pref_owner) or (not bool(keep_lanista[i]) and not RN.contains_name(used_lanistae, pref_owner)):
+					choice = preferred.duplicate(true)
+			if choice.is_empty():
+				if bool(keep_lanista[i]):
+					var city := RN.clean(r.get("city", ""))
+					if city.is_empty():
+						city = str(preferred["city"])
+					var candidate: String = RN.school_for_lanista(old_ln, city)
+					if not RN.contains_name(used_schools, candidate):
+						choice = RN.school(candidate, old_ln, city, region)
+				if choice.is_empty():
+					choice = RN.alternative_school(year, used_schools, used_lanistae, region)
+			r["name"] = str(choice["name"])
+			r["city"] = str(choice["city"])
+			used_schools.append(str(r["name"]))
+			if not bool(keep_lanista[i]):
+				var co := str(choice["lanista"])
+				if RN.contains_name(used_lanistae, co):
+					co = RN.lanista("rival:%d" % i, used_lanistae)
+				r["lanista"] = co
+				used_lanistae.append(co)
+				keep_lanista[i] = true
+			if not old_sn.is_empty():
+				renamed[old_sn] = str(r["name"])
+		elif not bool(keep_lanista[i]):
+			var owner := ""
+			for candidate_school in defaults + RN.alternative_schools(year):
+				if str(candidate_school["name"]) == old_sn:
+					owner = str(candidate_school["lanista"])
+					break
+			if owner.is_empty() or RN.contains_name(used_lanistae, owner):
+				owner = RN.lanista("rival:%d:%s" % [i, old_sn], used_lanistae)
+			r["lanista"] = owner
+			used_lanistae.append(owner)
+		if RN.clean(r.get("city", "")).is_empty():
+			r["city"] = city_of_school(str(r["name"]))
+		if not r.has("renown"):
+			r["renown"] = int(preferred["renown"])
+		if not r.has("funds"):
+			r["funds"] = int(preferred["funds"])
+		if not r.has("shows_supplied"):
+			r["shows_supplied"] = int(preferred["shows_supplied"])
+
+	var raw_pool = ws.get("ai_gladiators", [])
+	var pool: Array = raw_pool if raw_pool is Array else []
+	var used: Array = reserved.duplicate()
+	var keep: Array = []
+	for i in pool.size():
+		if not (pool[i] is Dictionary):
+			keep.append(true)
+			continue
+		var f: Dictionary = pool[i]
+		var fn := RN.clean(f.get("name", ""))
+		var alive := bool(f.get("alive", true)) and bool(f.get("available", true))
+		var ok: bool = not RN.is_generic_fighter(fn)
+		if ok and alive and RN.contains_name(used, fn):
+			ok = false
+		keep.append(ok)
+		if ok and alive:
+			used.append(fn)
+
+	for i in pool.size():
+		if not (pool[i] is Dictionary):
+			continue
+		var f: Dictionary = pool[i]
+		if not bool(keep[i]):
+			f["name"] = RN.gladiator("market:%s:%d" % [str(f.get("id", i)), i], used)
+			used.append(str(f["name"]))
+		var fl := RN.clean(f.get("ludus", ""))
+		if renamed.has(fl):
+			fl = str(renamed[fl])
+		var matched: Dictionary = {}
+		for r in ludi:
+			if str(r["name"]) == fl:
+				matched = r
+				break
+		if matched.is_empty() and (RN.is_generic_school(fl) or fl.is_empty()):
+			matched = ludi[posmod(i, ludi.size())]
+			fl = str(matched["name"])
+		f["ludus"] = fl
+		if not matched.is_empty():
+			f["lanista"] = str(matched["lanista"])
+		elif RN.is_generic_lanista(f.get("lanista", "")):
+			f["lanista"] = RN.lanista("market-lanista:" + fl)
+
+	ws["rival_ludi"] = ludi
+	ws["ai_gladiators"] = pool
+	return renamed
+
+
+static func city_of_school(school_name: String) -> String:
+	var parts := school_name.split(" — ")
+	if parts.size() > 1:
+		return str(parts[parts.size() - 1])
+	if school_name in ["Ludus Magnus", "Ludus Dacicus", "Ludus Matutinus", "Ludus Gallicus"]:
+		return "Roma"
+	return "Capua"
+
+
+## School supplying fighters to a regional munus.
+static func supplier_for_munus(m: Dictionary, ludi: Array, index: int = 0) -> Dictionary:
+	if ludi.is_empty():
+		return {}
+	var region := str(m.get("region", ""))
+	var matching: Array = []
+	for r in ludi:
+		if r is Dictionary and str(r.get("region", "")) == region:
+			matching.append(r)
+	if not matching.is_empty():
+		return matching[posmod(index, matching.size())]
+	return ludi[posmod(index, ludi.size())]
 
 
 static func _fmt_year(y: int) -> String:

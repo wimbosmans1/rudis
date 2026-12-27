@@ -43,14 +43,14 @@ func _run() -> void:
 	_button("player", G.RETIARIUS, false).pressed.emit()
 	await _wait(2)
 	_check(p.gladiator_class == G.RETIARIUS, "choosing Retiarius makes you the retiarius")
-	_check(p.display_name == "You - Retiarius", "your name says retiarius (%s)" % p.display_name)
+	_check(p.display_name == ("You - " + str(_main.menu.free_play_names()[0]) + " (" + "Retiarius" + ")"), "your name says retiarius (%s)" % p.display_name)
 	_check(is_equal_approx(p.weapon_mass_kg, 1.9) and is_equal_approx(p.reach, 150.0), "your retiarius keeps the trident weight and reach")
 	_check(is_equal_approx(p.move_speed, 275.0) and is_equal_approx(p.max_health, 100.0), "your retiarius keeps the faster speed and 100 human HP")
 	_check(o.gladiator_class == G.SECUTOR, "opponent auto-switches to realistic secutor pairing")
-	_check(o.display_name == "Secutor", "opponent name says secutor (%s)" % o.display_name)
+	_check(o.display_name == (str(_main.menu.free_play_names()[1]) + " (" + "Secutor" + ")"), "opponent name says secutor (%s)" % o.display_name)
 	_check(is_equal_approx(o.weapon_mass_kg, 1.4) and is_equal_approx(o.block_strength, 0.86), "opponent secutor keeps the sword and scutum")
-	_check((_main.hud._player_bars["name"] as Label).text == "You - Retiarius", "health bar shows your chosen type")
-	_check((_main.hud._opponent_bars["name"] as Label).text == "Secutor", "health bar shows the opponent's realistic type")
+	_check((_main.hud._player_bars["name"] as Label).text == ("You - " + str(_main.menu.free_play_names()[0]) + " (" + "Retiarius" + ")"), "health bar shows your chosen type")
+	_check((_main.hud._opponent_bars["name"] as Label).text == (str(_main.menu.free_play_names()[1]) + " (" + "Secutor" + ")"), "health bar shows the opponent's realistic type")
 
 	_main.start_round()
 	await _wait(2)
@@ -79,7 +79,7 @@ func _run() -> void:
 	await _wait(2)
 	_check(p.gladiator_class == G.MURMILLO, "restart uses the type chosen on the result screen")
 	_check(o.gladiator_class == G.HOPLOMACHUS, "restart uses the realistic opponent type chosen on the result screen")
-	_check(p.display_name == "You - Murmillo" and o.display_name == "Hoplomachus", "names match the restarted types")
+	_check(p.display_name == ("You - " + str(_main.menu.free_play_names()[0]) + " (" + "Murmillo" + ")") and o.display_name == (str(_main.menu.free_play_names()[1]) + " (" + "Hoplomachus" + ")"), "names match the restarted types")
 
 	# Realistic mirror match: Provocator vs Provocator.
 	_main.menu.show_title()

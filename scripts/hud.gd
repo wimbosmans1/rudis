@@ -95,8 +95,17 @@ func _make_bar(fill_color: Color, height: float, right_side: bool) -> ProgressBa
 func refresh_names() -> void:
 	if _player == null:
 		return
-	(_player_bars["name"] as Label).text = _player.display_name
-	(_opponent_bars["name"] as Label).text = _opponent.display_name
+	_set_name(_player_bars["name"] as Label, _player.display_name)
+	_set_name(_opponent_bars["name"] as Label, _opponent.display_name)
+
+
+func _set_name(label: Label, value: String) -> void:
+	label.text = value
+	var font := label.get_theme_font("font")
+	var fs := 24
+	while fs > 14 and font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > BAR_WIDTH:
+		fs -= 1
+	label.add_theme_font_size_override("font_size", fs)
 
 
 ## Updates the centered historical arena banner between the health bars.

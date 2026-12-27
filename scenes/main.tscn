@@ -34,7 +34,7 @@ script = ExtResource("4_ai")
 [node name="Player" type="Node2D" parent="."]
 position = Vector2(400, 600)
 script = ExtResource("5_fighter")
-display_name = "You - Murmillo"
+display_name = "You - Spiculus (Murmillo)"
 body_color = Color(0.78, 0.16, 0.14, 1)
 max_health = 100.0
 move_speed = 210.0
@@ -44,7 +44,7 @@ block_strength = 0.85
 [node name="Opponent" type="Node2D" parent="."]
 position = Vector2(880, 600)
 script = ExtResource("5_fighter")
-display_name = "Retiarius"
+display_name = "Celadus (Retiarius)"
 gladiator_class = 1
 weapon_mass_kg = 1.9
 weapon_length_m = 1.31

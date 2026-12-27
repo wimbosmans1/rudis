@@ -50,6 +50,7 @@ var _title_screen: Control
 var _entry_scene: SceneHotspotView
 var _result_screen: Control
 var _ludus_screen: LudusScreen
+var _free_play_name_labels: Array[Dictionary] = []
 var _result_label: Label
 var _start_button: Button
 var _career_button: Button
@@ -642,6 +643,16 @@ func get_result_text() -> String:
 	return _result_label.text
 
 
+## Job 47: deterministic Free Play identities for the selected pairing.
+var free_play_round := 0
+
+func free_play_names() -> Array:
+	var rn = preload("res://scripts/roman_names.gd")
+	var a: String = rn.gladiator("freeplay:%d:player:%d" % [free_play_round, _player_kind])
+	var b: String = rn.gladiator("freeplay:%d:opponent:%d" % [free_play_round, _opponent_kind], [a])
+	return [a, b]
+
+
 func get_player_kind() -> int:
 	return _player_kind
 
@@ -837,6 +848,8 @@ func _make_type_row(caption: String, who: String) -> HBoxContainer:
 	row.add_theme_constant_override("separation", 10)
 	var label := _make_label(caption, 24, Color.WHITE)
 	label.custom_minimum_size = Vector2(140, 0)
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_free_play_name_labels.append({"label": label, "who": who, "caption": caption})
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	row.add_child(label)
 	var grid := GridContainer.new()
@@ -872,6 +885,13 @@ func _on_type_button(who: String, kind: int) -> void:
 
 func _refresh_type_buttons() -> void:
 	_refresh_career_type_buttons()
+	var fp := free_play_names()
+	for entry in _free_play_name_labels:
+		var lbl: Label = entry["label"]
+		if str(entry["who"]) == "player":
+			lbl.text = "%s\n%s" % [str(entry["caption"]), str(fp[0])]
+		else:
+			lbl.text = str(fp[1])
 	for button in _type_buttons:
 		var who: String = button.get_meta("who")
 		var kind: int = button.get_meta("kind")

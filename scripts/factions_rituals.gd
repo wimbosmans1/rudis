@@ -279,23 +279,34 @@ static func cena_effect_text(choice: String) -> String:
 ## Edictum muneris poster text.
 static func edictum_text(venue: String, date_label: String, player_name: String, player_kind: int,
 		opponent_rank: String, opponent_kind: int, scutarii_share: float,
-		editor_name: String = "the sponsor of the munus") -> String:
+		editor_name: String = "the sponsor of the munus", opponent_name: String = "",
+		houses: String = "") -> String:
+	var pairing := "%s (%s) vs. %s %s" % [player_name, Fighter.class_name_of(player_kind), opponent_rank, Fighter.class_name_of(opponent_kind)]
+	if not opponent_name.is_empty():
+		var left := player_name
+		var suffix := " (%s)" % Fighter.class_name_of(player_kind)
+		if not left.ends_with(suffix):
+			left += suffix
+		pairing = "%s vs. %s (%s %s)" % [left, opponent_name, opponent_rank, Fighter.class_name_of(opponent_kind)]
 	return "EDICTUM MUNERIS\n" \
 		+ "Munus at %s - %s\n" % [venue, date_label] \
 		+ "Editor: %s\n" % editor_name \
-		+ "Main pairing: %s (%s) vs. %s %s\n" % [player_name, Fighter.class_name_of(player_kind), opponent_rank, Fighter.class_name_of(opponent_kind)] \
+		+ "Main pairing: %s\n" % pairing \
+		+ (("Ludi: %s\n" % houses) if not houses.is_empty() else "") \
 		+ faction_buzz(player_kind, opponent_kind) + "\n" \
 		+ crowd_lean_text(scutarii_share)
 
 
 ## Ritual beats before "FIGHT!".
 static func ritual_steps(editor: String, venue: String, player_name: String, player_kind: int,
-		opponent_rank: String, opponent_kind: int) -> Array[Dictionary]:
+		opponent_rank: String, opponent_kind: int, opponent_name: String = "") -> Array[Dictionary]:
+	var opposing := "%s %s" % [opponent_rank, Fighter.class_name_of(opponent_kind)]
+	if not opponent_name.is_empty():
+		opposing = "%s (%s)" % [opponent_name, opposing.strip_edges()]
 	return [
 		{"id": "pompa", "title": "POMPA", "duration": RITUAL_POMPA,
-			"text": "Lictors, trumpeters and %s lead the procession into the arena.\n%s vs. %s %s at %s" % [
-				editor, player_name, opponent_rank,
-				Fighter.class_name_of(opponent_kind), venue]},
+			"text": "Lictors, trumpeters and %s lead the procession into the arena.\n%s vs. %s at %s" % [
+				editor, player_name, opposing, venue]},
 		{"id": "prolusio", "title": "PROLUSIO", "duration": RITUAL_PROLUSIO,
 			"text": "Wooden-weapon warm-up: the pairs spar to loosen up and stir the crowd."},
 		{"id": "probatio", "title": "PROBATIO ARMORUM", "duration": RITUAL_PROBATIO,

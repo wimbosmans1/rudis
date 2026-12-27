@@ -31,6 +31,7 @@ var victor: Fighter = null
 var time := 0.0
 var caption := ""
 var sub_caption := ""
+var draw_names := ""
 var _umpire_x := 0.0
 var _cloth_phase := 0.0
 ## Sprint 3 (Job 31): player won the bout (the verdict is then about the opponent).
@@ -237,11 +238,15 @@ func _draw() -> void:
 		draw_string(font, Vector2(340, 216), Terminology.display(text), HORIZONTAL_ALIGNMENT_CENTER, 600, 58, col)
 		var sub := _subtitle()
 		if not sub.is_empty():
-			draw_string(font, Vector2(240, 276), Terminology.display(sub), HORIZONTAL_ALIGNMENT_CENTER, 800, 24, Color(0.98, 0.94, 0.84))
+			var sub_shown := Terminology.display(sub)
+			var sub_fs := 24
+			while sub_fs > 14 and font.get_string_size(sub_shown, HORIZONTAL_ALIGNMENT_LEFT, -1, sub_fs).x > 1000.0:
+				sub_fs -= 1
+			draw_string(font, Vector2(140, 276), sub_shown, HORIZONTAL_ALIGNMENT_CENTER, 1000, sub_fs, Color(0.98, 0.94, 0.84))
 		draw_string(font, Vector2(340, 690), "Tap to continue", HORIZONTAL_ALIGNMENT_CENTER, 600, 20, Color(1, 1, 1, 0.7))
 		_draw_exit_gate()
 	elif loser != null and verdict != "stantes_missi" and verdict != "draw":
-		draw_string(font, Vector2(240, 150), Terminology.display("AD DIGITUM - the fallen fighter appeals for mercy"), HORIZONTAL_ALIGNMENT_CENTER, 800, 26, Color(0.98, 0.92, 0.75))
+		draw_string(font, Vector2(240, 150), Terminology.display("AD DIGITUM - %s appeals for mercy" % preload("res://scripts/roman_names.gd").short_name(loser.display_name)), HORIZONTAL_ALIGNMENT_CENTER, 800, 26, Color(0.98, 0.92, 0.75))
 	if time >= T_UMPIRE and not verdict_revealed:
 		draw_string(font, Vector2(240, 186), Terminology.display("The summa rudis steps in"), HORIZONTAL_ALIGNMENT_CENTER, 800, 24, Color(0.95, 0.9, 0.8))
 
@@ -291,6 +296,16 @@ func _draw_exit_gate() -> void:
 
 
 func _subtitle() -> String:
+	var base := _subtitle_base()
+	var rn = preload("res://scripts/roman_names.gd")
+	if loser != null:
+		return "%s: %s" % [rn.short_name(loser.display_name), base]
+	if not draw_names.is_empty():
+		return "%s: %s" % [draw_names, base]
+	return base
+
+
+func _subtitle_base() -> String:
 	if not sub_caption.is_empty():
 		return sub_caption
 	match verdict:

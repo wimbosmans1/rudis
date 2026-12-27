@@ -223,6 +223,43 @@ static func _replace_word(text: String, from: String, to: String) -> String:
 static func to_english(text: String) -> String:
 	if text.is_empty():
 		return text
+	# Job 47: proper Roman names stay intact in English. Generic terms around
+	# them (Ludus Courtyard, lanista, etc.) are still translated.
+	var matches := _proper_regex().search_all(text)
+	if matches.is_empty():
+		return _translate_plain(text)
+	var out := ""
+	var pos := 0
+	for m in matches:
+		var start := m.get_start()
+		var end := m.get_end()
+		out += _translate_plain(text.substr(pos, start - pos))
+		out += text.substr(start, end - start)
+		pos = end
+	out += _translate_plain(text.substr(pos))
+	return out
+
+
+static var _proper_re: RegEx = null
+
+static func _proper_regex() -> RegEx:
+	if _proper_re == null:
+		var names: Array = []
+		for n in preload("res://scripts/roman_names.gd").protected_names():
+			names.append(str(n))
+			if str(n).begins_with("Ludus "):
+				names.append(str(n).to_upper())
+		names.sort_custom(func(a: String, b: String) -> bool: return a.length() > b.length())
+		var parts: PackedStringArray = []
+		for n in names:
+			parts.append(str(n))
+		_proper_re = RegEx.new()
+		var custom := "(?:Ludus|LUDUS) [A-Z][A-Za-z]*(?: [A-Z][A-Za-z]*)? — [A-Z][A-Za-z]*"
+		_proper_re.compile("\\b(?:" + custom + "|" + "|".join(parts) + ")\\b")
+	return _proper_re
+
+
+static func _translate_plain(text: String) -> String:
 	var out := text
 	for pair in _phrases():
 		var from := str(pair[0])

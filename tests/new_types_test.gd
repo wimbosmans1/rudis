@@ -68,12 +68,12 @@ func _run() -> void:
 		_button("player", kind, false).pressed.emit()
 		await _wait(2)
 		_check(p.gladiator_class == kind, "choosing %s makes you the %s" % [names[kind], names[kind].to_lower()])
-		_check(p.display_name == "You - " + names[kind], "your name says %s (%s)" % [names[kind].to_lower(), p.display_name])
-		_check((_main.hud._player_bars["name"] as Label).text == "You - " + names[kind], "health bar shows %s" % names[kind])
+		_check(p.display_name == ("You - " + str(_main.menu.free_play_names()[0]) + " (" + str(names[kind]) + ")"), "your name says %s (%s)" % [names[kind].to_lower(), p.display_name])
+		_check((_main.hud._player_bars["name"] as Label).text == ("You - " + str(_main.menu.free_play_names()[0]) + " (" + str(names[kind]) + ")"), "health bar shows %s" % names[kind])
 		var opp_allowed: int = int(Fighter.allowed_opponents(kind)[0])
 		_button("opponent", opp_allowed, false).pressed.emit()
 		await _wait(2)
-		_check(o.gladiator_class == opp_allowed and o.display_name == Fighter.class_name_of(opp_allowed), "realistic opponent for %s can be %s (%s)" % [names[kind].to_lower(), Fighter.class_name_of(opp_allowed), o.display_name])
+		_check(o.gladiator_class == opp_allowed and o.display_name == (str(_main.menu.free_play_names()[1]) + " (" + Fighter.class_name_of(opp_allowed) + ")"), "realistic opponent for %s can be %s (%s)" % [names[kind].to_lower(), Fighter.class_name_of(opp_allowed), o.display_name])
 
 	# ---- Stats ----
 	var expect := {
