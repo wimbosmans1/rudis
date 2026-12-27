@@ -127,7 +127,7 @@ func _run() -> void:
 	# 1. Audit: every ScrollContainer in the game has the helper.
 	var scrolls: Array = []
 	_helpers(main, scrolls)
-	_check(scrolls.size() == 2, "Rudis has exactly the 2 known ScrollContainers (Atlas list + Timeline), found %d" % scrolls.size())
+	_check(scrolls.size() == 6, "Rudis has exactly the 6 known ScrollContainers (Training hub, Armoury, Training mini-game, Atlas list, Timeline, Empire Map filters), found %d" % scrolls.size())
 	for sc_node in scrolls:
 		var sc := sc_node as ScrollContainer
 		var has := false
@@ -251,12 +251,10 @@ func _run() -> void:
 	_check(lst.scroll_vertical == settled, "Inertia comes to a stop (scroll=%d)" % settled)
 
 	# 10. Timeline scroll: swipe starting on a text label / card.
-	atlas.show_tab(1)
+	atlas.show_tab(2) # Timeline; Sprint 10 inserted Empire Map at 1
 	await _wait(5)
 	var tl: ScrollContainer = null
-	for sc_node in scrolls:
-		if sc_node != lst:
-			tl = sc_node
+	tl = atlas._timeline_list.get_parent() as ScrollContainer
 	lst_check_timeline(atlas, tl)
 	await _wait(1)
 	tl.scroll_vertical = 0
@@ -265,7 +263,7 @@ func _run() -> void:
 	var hov := root.gui_get_hovered_control()
 	await _swipe(label_pos, 6, -15.0)
 	_check(tl.scroll_vertical >= 60, "Timeline swipe starting on card text scrolls (scroll=%d)" % tl.scroll_vertical)
-	_check(atlas.get_active_tab() == 1, "Timeline scroll drag does not switch tabs")
+	_check(atlas.get_active_tab() == 2, "Timeline scroll drag does not switch tabs")
 
 	# Timeline swipe starting on a jump button must not jump to the Atlas.
 	tl.scroll_vertical = 0
@@ -273,7 +271,7 @@ func _run() -> void:
 	var jb: Button = atlas._timeline_jump_buttons[0]
 	await _swipe(jb.get_global_rect().get_center(), 6, -15.0)
 	_check(tl.scroll_vertical >= 60, "Timeline swipe starting on a venue button scrolls (scroll=%d)" % tl.scroll_vertical)
-	_check(atlas.get_active_tab() == 1, "Release after scrolling on a Timeline venue button does not jump to the Atlas")
+	_check(atlas.get_active_tab() == 2, "Release after scrolling on a Timeline venue button does not jump to the Atlas")
 	# Clean tap on that button still jumps.
 	tl.scroll_vertical = 0
 	await _wait(3)

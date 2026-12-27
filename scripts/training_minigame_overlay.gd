@@ -62,7 +62,9 @@ var _cancel_btn: Button
 
 
 func _ready() -> void:
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	# Job 78: _ready() runs after entering the tree. Changing anchors alone keeps
+	# the initial zero size, so clip_contents hides the drill and blocks its input.
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	custom_minimum_size = Vector2.ZERO
 	clip_contents = true
 	z_index = 60
@@ -209,6 +211,10 @@ func _build_ui() -> void:
 func _clamp_card_to_viewport() -> void:
 	if _card == null:
 		return
+	var parent_ctl := get_parent() as Control
+	if parent_ctl != null and parent_ctl.size.x > 1.0 and parent_ctl.size.y > 1.0:
+		if not position.is_equal_approx(Vector2.ZERO) or not size.is_equal_approx(parent_ctl.size):
+			set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var vp := size
 	if vp.x <= 1.0 or vp.y <= 1.0:
 		var r := get_viewport_rect().size

@@ -572,6 +572,8 @@ func _run() -> void:
 	_check(ludus.is_hub_panel_visible("hospital"), "Job 77: Lanista can still open the Infirmary")
 	ludus.close_hub_panel()
 
+	await _test_job78_training_input(ludus)
+
 	print("SPRINT10_RESULT passes=%d failures=%d" % [_passes, _failures])
 	quit(0 if _failures == 0 else 1)
 
@@ -595,3 +597,325 @@ func _click_at(pos: Vector2) -> void:
 	up.pressed = false
 	root.push_input(up, true)
 	await process_frame
+
+# ===========================================================================
+# JOB 78 — Real layout and pointer input for Training and its mini-games
+# ===========================================================================
+func _j78_center(c: Control) -> Vector2:
+	return c.get_global_transform_with_canvas() * (c.size * 0.5)
+
+
+func _j78_hover(c: Control) -> bool:
+	var motion := InputEventMouseMotion.new()
+	motion.position = _j78_center(c)
+	motion.global_position = motion.position
+	root.push_input(motion, true)
+	await process_frame
+	var h := root.gui_get_hovered_control()
+	return h != null and (h == c or c.is_ancestor_of(h))
+
+
+func _j78_pointer(c: Control, down: bool, mode: String) -> void:
+	var pos := _j78_center(c)
+	if mode != "mouse":
+		var t := InputEventScreenTouch.new()
+		t.index = 0
+		t.position = pos
+		t.pressed = down
+		root.push_input(t, true)
+	if mode != "touch":
+		var m := InputEventMouseButton.new()
+		m.button_index = MOUSE_BUTTON_LEFT
+		m.position = pos
+		m.global_position = pos
+		m.pressed = down
+		m.button_mask = MOUSE_BUTTON_MASK_LEFT if down else 0
+		if mode == "touch_emulated":
+			m.device = InputEvent.DEVICE_ID_EMULATION
+		root.push_input(m, true)
+
+
+func _j78_press(c: Control, mode: String = "touch_emulated") -> void:
+	if mode == "mouse":
+		await _j78_hover(c)
+	_j78_pointer(c, true, mode)
+	await _wait(2)
+	_j78_pointer(c, false, mode)
+	await _wait(2)
+
+
+func _j78_on_screen(c: Control, bounds: Rect2) -> bool:
+	if c == null or not c.is_visible_in_tree():
+		return false
+	var r := c.get_global_rect()
+	return r.size.x > 1.0 and r.size.y > 1.0 and bounds.grow(1.0).encloses(r)
+
+
+func _j78_open(ludus: LudusScreen, role: int, mode: String, tag: String) -> void:
+	if role == CareerState.Role.LANISTA:
+		await _j78_press(ludus._cella_hotspot_button, mode)
+		_check(ludus.is_hub_panel_visible("cella"), tag + ": Lanista opens Yard Roster")
+		var train_btn := ludus._cella_gear_btn.get_parent().get_child(1) as Button
+		ludus._hub_panel_scroll.ensure_control_visible(train_btn)
+		await _wait(2)
+		await _j78_press(train_btn, mode)
+	else:
+		await _j78_press(ludus._palus_hotspot_button, mode)
+	await _wait(2)
+	_check(ludus.is_hub_panel_visible("training"), tag + ": pointer opens Training (" + mode + ")")
+
+
+func _j78_career(role: int, unlocked: bool) -> CareerState:
+	var c := CareerState.new()
+	c.start_role(role, Fighter.GladiatorClass.MURMILLO, 1078)
+	c.sacramentum_taken = true
+	if role == CareerState.Role.LANISTA:
+		c.roster.append(c._make_roster_fighter("Marcus Testus", Fighter.GladiatorClass.MURMILLO, 1, 0.0, 0.0, 0.0))
+		c.selected_fighter_index = 0
+		c._sync_from_selected_fighter()
+	if unlocked:
+		c.owned_by_real_ludus = true
+		c.ludus_tier = 2
+		c.training_tools_tier = 1
+	return c
+
+
+func _j78_layout(ludus: LudusScreen, c: CareerState, vp: Vector2, tag: String) -> void:
+	var bounds := Rect2(Vector2.ZERO, vp)
+	var overlay := ludus._hub_panel_overlay
+	var card := ludus._hub_panel_card
+	var scroll := ludus._hub_panel_scroll
+	var body := scroll.get_child(0) as Control
+	var sec := ludus._hub_panel_sections["training"] as Control
+	var margin := card.get_parent() as Control
+	var parts := {"overlay": overlay, "margin": margin, "card": card, "scroll": scroll, "body": body, "training": sec}
+	for key in parts.keys():
+		var part := parts[key] as Control
+		_check(_j78_on_screen(part, bounds), "%s: %s has non-zero on-screen layout %s" % [tag, key, str(part.get_global_rect())])
+	_check(overlay.get_global_rect().size.is_equal_approx(vp), tag + ": training overlay fills the screen")
+	_check(ludus.size.is_equal_approx(vp), tag + ": LudusScreen keeps its size " + str(ludus.size))
+
+	var scrolls := 0
+	var n: Node = sec
+	while n != null and n != overlay:
+		if n is ScrollContainer:
+			scrolls += 1
+		n = n.get_parent()
+	_check(scrolls == 1 and sec.find_children("*", "ScrollContainer", true, false).is_empty(),
+		tag + ": training uses a single, non-nested ScrollContainer")
+	_check(scroll.get_node_or_null("TouchScroll") == ludus._hub_panel_touch, tag + ": TouchScroll is attached to training scroll")
+
+	var is_slave := c.role == CareerState.Role.SLAVE
+	_check(ludus._train_grid.visible == not is_slave, tag + ": single-stat training grid follows role rules")
+	var expected: Array[Button] = []
+	for did in ["palus", "conditioning", "sparring"]:
+		var b := ludus._drill_buttons[did] as Button
+		expected.append(b)
+		_check(b.disabled == not bool(c.can_run_drill(did)["ok"]), tag + ": " + did + " enabled state matches drill rules")
+	expected.append(ludus._recover_ludus_button)
+	if not is_slave:
+		for id in ["palus_train", "train_strength", "train_speed", "train_endurance", "train_toughness", "train_skill"]:
+			expected.append(ludus._action_buttons[id] as Button)
+	var visible_buttons: Array[Button] = []
+	_collect_buttons(sec, visible_buttons)
+	var shown := 0
+	for b in visible_buttons:
+		if b.is_visible_in_tree():
+			shown += 1
+	_check(shown == expected.size(), "%s: all %d expected training buttons are shown (%d)" % [tag, expected.size(), shown])
+
+	for i in expected.size():
+		var b := expected[i]
+		var label := b.text.split("\n")[0]
+		_check(_j78_on_screen(b, bounds) and scroll.get_global_rect().grow(1.0).encloses(b.get_global_rect()),
+			"%s: '%s' is visible and on-screen %s" % [tag, label, str(b.get_global_rect())])
+		_check(b.mouse_filter == Control.MOUSE_FILTER_PASS and b.pressed.get_connections().size() > 0,
+			tag + ": '" + label + "' passes scroll input and has a pressed callback")
+		var hit := await _j78_hover(b)
+		_check(hit, tag + ": '" + label + "' receives pointer input without an overlay blocking it")
+		for j in range(i + 1, expected.size()):
+			var other := expected[j]
+			if b.get_global_rect().grow(-1.0).intersects(other.get_global_rect().grow(-1.0)):
+				_check(false, tag + ": training buttons overlap: " + label + " / " + other.text.split("\n")[0])
+
+
+func _j78_check_drill(ludus: LudusScreen, vp: Vector2, tag: String) -> void:
+	var ov := ludus.get_minigame_overlay() as TrainingMinigameOverlay
+	var bounds := Rect2(Vector2.ZERO, vp)
+	_check(_j78_on_screen(ov, bounds) and ov.get_global_rect().size.is_equal_approx(vp),
+		"%s: mini-game overlay fills the screen %s" % [tag, str(ov.get_global_rect())])
+	_check(_j78_on_screen(ov.get_card(), bounds) and ov.get_global_rect().grow(1.0).encloses(ov.get_card().get_global_rect()),
+		tag + ": mini-game card is inside the clipping overlay")
+	_check(ov.get_card().get_global_rect().get_center().distance_to(bounds.get_center()) < 2.0,
+		tag + ": mini-game card is centered")
+	var controls: Array[Button] = [ov.get_cancel_button()]
+	if ov._drill_id == "sparring":
+		controls.append_array(ov.get_sparring_buttons())
+	else:
+		controls.append(ov.get_action_button())
+	for b in controls:
+		_check(_j78_on_screen(b, ov.get_global_rect()) and b.size.x >= 96.0 and b.size.y >= 96.0,
+			"%s: mini-game '%s' is on-screen and touch-sized %s" % [tag, b.text, str(b.get_global_rect())])
+		var hit := await _j78_hover(b)
+		_check(hit, tag + ": mini-game '" + b.text + "' receives pointer input")
+	_check(ludus.size.is_equal_approx(vp), tag + ": mini-game does not resize LudusScreen")
+
+
+func _j78_reset_budget(ludus: LudusScreen, c: CareerState) -> void:
+	c.actions_left = 2
+	c.fatigue = 0.0
+	c.quarter_hours_left = c.quarter_hours_max
+	ludus.refresh(c)
+	await _wait(2)
+
+
+func _test_job78_training_input(ludus: LudusScreen) -> void:
+	var menu = _main.menu
+	var ov := ludus.get_minigame_overlay() as TrainingMinigameOverlay
+	var original_scale := root.content_scale_size
+	var roles := [CareerState.Role.SLAVE, CareerState.Role.FREE_GLADIATOR, CareerState.Role.LANISTA]
+	var role_names := ["Slave", "Free Gladiator", "Lanista"]
+	var modes := ["touch", "touch_emulated", "mouse"]
+
+	for vp in [Vector2(1280, 720), Vector2(1566, 720)]:
+		root.size = Vector2i(vp)
+		root.content_scale_size = Vector2i(vp)
+		ludus.size = vp
+		await _wait(3)
+		for ri in roles.size():
+			var role: int = roles[ri]
+			var tag := "Job 78 (%dx%d %s)" % [int(vp.x), int(vp.y), role_names[ri]]
+			ludus.close_hub_panel()
+			var c := _j78_career(role, true)
+			_main.career = c
+			menu.show_ludus(c)
+			ludus.size = vp
+			await _wait(3)
+
+			await _j78_open(ludus, role, "touch_emulated", tag)
+			await _j78_layout(ludus, c, vp, tag)
+
+			# Every interactive drill launches on the first tap/click and cancels cleanly.
+			for di in 3:
+				var did: String = ["palus", "conditioning", "sparring"][di]
+				var mode: String = modes[di]
+				var b := ludus._drill_buttons[did] as Button
+				_check(not b.disabled, tag + ": " + did + " is enabled for an equipped school")
+				var hours := c.quarter_hours_left
+				await _j78_press(b, mode)
+				_check(ov.is_drill_active() and ov._drill_id == did, tag + ": " + mode + " launches " + did)
+				if ov.is_drill_active():
+					await _j78_check_drill(ludus, vp, tag + " " + did)
+					await _j78_press(ov.get_cancel_button(), mode)
+				_check(not ov.is_drill_active() and not ov.visible and ludus.is_hub_panel_visible("training"),
+					tag + ": cancelling " + did + " returns to Training")
+				_check(c.quarter_hours_left == hours, tag + ": cancelling " + did + " spends no workout hours")
+				if ov.visible:
+					ov.get_cancel_button().pressed.emit()
+
+			# Complete every drill type through actual pointer events.
+			for di in 3:
+				var did: String = ["palus", "conditioning", "sparring"][di]
+				var mode: String = modes[(di + 1) % 3]
+				await _j78_reset_budget(ludus, c)
+				var hours := c.quarter_hours_left
+				await _j78_press(ludus._drill_buttons[did] as Button, mode)
+				for _round in TrainingMinigameOverlay.TOTAL_ROUNDS:
+					if not ov.is_drill_active():
+						break
+					if did == "sparring":
+						await _j78_press(ov.get_sparring_buttons()[ov._expected_counter], mode)
+					else:
+						await _j78_press(ov.get_action_button(), mode)
+				_check(not ov.is_drill_active() and not ov.visible and ludus.is_hub_panel_visible("training"),
+					tag + ": completing " + did + " with " + mode + " returns to Training")
+				_check(c.quarter_hours_left == hours - int(LT.DRILL_SPECS[did]["hours"]),
+					"%s: completed %s deducts its workout hours once (%d -> %d)" % [tag, did, hours, c.quarter_hours_left])
+				if ov.visible:
+					ov.get_cancel_button().pressed.emit()
+
+			# Recovery and single-stat buttons.
+			await _j78_reset_budget(ludus, c)
+			c.fatigue = 30.0
+			ludus.refresh(c)
+			await _wait(2)
+			var before_recovery := c.quarter_hours_left
+			await _j78_press(ludus._recover_ludus_button, "mouse")
+			_check(c.quarter_hours_left < before_recovery and c.fatigue < 30.0, tag + ": Recovery button runs recovery")
+
+			if role != CareerState.Role.SLAVE:
+				var actions: Array[String] = []
+				var listener := func(id: String) -> void: actions.append(id)
+				ludus.action_requested.connect(listener)
+				var ids := ["palus_train", "train_strength", "train_speed", "train_endurance", "train_toughness", "train_skill"]
+				for i in ids.size():
+					var id: String = ids[i]
+					await _j78_reset_budget(ludus, c)
+					var b := ludus._action_buttons[id] as Button
+					actions.clear()
+					if b.disabled:
+						_check(false, tag + ": " + id + " should be enabled")
+						continue
+					await _j78_press(b, modes[i % 3])
+					_check(actions.size() == 1 and actions[0] == id and c.actions_left == 1,
+						tag + ": " + modes[i % 3] + " runs " + id + " exactly once")
+				ludus.action_requested.disconnect(listener)
+
+			# Exhausted budget disables drills; tapping them must not launch anything.
+			c.quarter_hours_left = 0
+			ludus.refresh(c)
+			await _wait(2)
+			await _j78_press(ludus._drill_buttons["palus"] as Button, "touch")
+			_check((ludus._drill_buttons["palus"] as Button).disabled and not ov.is_drill_active(),
+				tag + ": exhausted workout budget blocks the drill")
+			await _j78_reset_budget(ludus, c)
+
+			# Close and reopen repeatedly.
+			for cycle in 2:
+				var mode: String = modes[cycle]
+				await _j78_press(ludus.get_hub_panel_close_button(), mode)
+				_check(not ludus.is_hub_panel_visible(), tag + ": Back to Scene closes Training (cycle %d)" % (cycle + 1))
+				await _j78_open(ludus, role, mode, tag + " reopen %d" % (cycle + 1))
+				var sec := ludus._hub_panel_sections["training"] as Control
+				_check(_j78_on_screen(sec, Rect2(Vector2.ZERO, vp)) and ludus._hub_panel_scroll.scroll_vertical == 0,
+					tag + ": reopened Training is visible at the top")
+				await _j78_press(ludus._drill_buttons["palus"] as Button, mode)
+				_check(ov.is_drill_active() and _j78_on_screen(ov, Rect2(Vector2.ZERO, vp)),
+					tag + ": reopened Training launches a visible drill")
+				if ov.is_drill_active():
+					await _j78_press(ov.get_cancel_button(), mode)
+				_check(not ov.visible, tag + ": reopened drill cancels")
+			await _j78_press(ludus.get_hub_panel_close_button(), "mouse")
+
+		# Starting Slave keeps the intended facility locks.
+		var fresh := _j78_career(CareerState.Role.SLAVE, false)
+		_main.career = fresh
+		menu.show_ludus(fresh)
+		ludus.size = vp
+		await _wait(3)
+		var fresh_tag := "Job 78 (%dx%d starting Slave)" % [int(vp.x), int(vp.y)]
+		await _j78_open(ludus, CareerState.Role.SLAVE, "mouse", fresh_tag)
+		await _j78_layout(ludus, fresh, vp, fresh_tag)
+		await _j78_press(ludus._drill_buttons["conditioning"] as Button, "touch")
+		_check(not ov.is_drill_active(), fresh_tag + ": locked drill does not launch")
+		await _j78_press(ludus.get_hub_panel_close_button(), "touch")
+
+	# Resizing while a drill is open keeps the overlay fitted.
+	var resize_c := _j78_career(CareerState.Role.FREE_GLADIATOR, true)
+	_main.career = resize_c
+	menu.show_ludus(resize_c)
+	ludus.open_hub_panel("training")
+	await _wait(2)
+	ov.start_drill("palus", 78)
+	await _wait(2)
+	root.size = Vector2i(1280, 720)
+	root.content_scale_size = Vector2i(1280, 720)
+	ludus.size = Vector2(1280, 720)
+	await _wait(3)
+	await _j78_check_drill(ludus, Vector2(1280, 720), "Job 78 (resize during drill)")
+	await _j78_press(ov.get_cancel_button(), "mouse")
+	ludus.close_hub_panel()
+	root.content_scale_size = original_scale
+	root.size = Vector2i(1280, 720)
+	ludus.size = Vector2(1280, 720)
+	await _wait(2)
