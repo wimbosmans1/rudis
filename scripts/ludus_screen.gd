@@ -404,18 +404,27 @@ func show_career_result(career: CareerState, outcome: Dictionary) -> void:
 			_res_secondary_button.text = "Title"
 			_res_secondary_button.visible = true
 		"freed":
-			_res_title_label.text = "THE RUDIS IS YOURS — CHOOSE YOUR PATH"
+			var r_path := str(outcome.get("rudis_path", career.last_rudis_path))
+			var headline := "THE RUDIS IS YOURS — CHOOSE YOUR PATH"
+			var story_line := "You survived %d arena bouts and earned the veteran wooden sword of freedom (%s)!" % [CareerState.MAX_SLAVE_BOUTS, career.current_date_label()]
+			if r_path == "crowd_grant":
+				headline = "THE CROWD ROARS FOR THE RUDIS!"
+				story_line = "After your electrifying bout against %s, the spectators chanted for your release and the editor awarded the wooden rudis on the spot (%s)!" % [opp_name, career.current_date_label()]
+			elif r_path == "peculium_buyout":
+				headline = "FREEDOM BOUGHT WITH PECULIUM!"
+				var paid := int(outcome.get("buyout_cost", career.peculium_buyout_cost()))
+				story_line = "You counted out %dd of hard-won peculium before %s and bought your wooden rudis and liberty (%s)!" % [paid, career.lanista_name, career.current_date_label()]
+			_res_title_label.text = headline
 			_res_title_label.add_theme_color_override("font_color", Color(1.0, 0.88, 0.42))
 			_res_body_label.text = (
-				"You defeated %s and won the wooden sword of freedom (%s)!\n\n" +
+				"%s\n\n" +
 				"%s (%s)   |   Wins: %d   |   Fame: %d   |   Purse: %dd (+%dd bonus)\n\n" +
 				"Choose your future as a free man:\n" +
 				"1) Sign an auctoramentum contract (keep fighting, 25%% bonus share)\n" +
 				"2) Become a lanista (found your own Capua ludus)\n" +
 				"3) Retire honorably as a free man (recorded in Legacy)"
 			) % [
-				opp_name,
-				career.current_date_label(),
+				story_line,
 				Fighter.class_name_of(career.player_kind),
 				career.ludus_rank_name(),
 				career.wins,
@@ -1349,6 +1358,22 @@ func refresh(career: CareerState) -> void:
 			_home_status_label.text = "HOME HUB: SLAVE CELLA  ·  %s  ·  Owner: %s  ·  HP %d/100  ·  Hours %dh/%dh" % [
 				career.slave_cell_status_label(use_la), career.lanista_name,
 				int(round(career.health)), career.quarter_hours_left, career.quarter_hours_max]
+	if _slave_rudis_progress_label != null:
+		var is_slave_playing := (career.role == CareerState.Role.SLAVE and career.active)
+		_slave_rudis_progress_label.visible = is_slave_playing
+		if is_slave_playing:
+			var buyout_c := career.peculium_buyout_cost()
+			var crowd_pct := int(round(career.crowd_rudis_chance(true, false) * 100.0))
+			var crowd_str := ("%d%% on clean win" % crowd_pct) if crowd_pct > 0 else ("needs Bout %d+ & %d+ Fame" % [CareerState.MIN_BOUTS_FOR_CROWD_RUDIS, CareerState.CROWD_RUDIS_FAME_THRESHOLD])
+			_slave_rudis_progress_label.text = "RUDIS PATHS · Peculium: %d / %dd  ·  Veteran Service: Bout %d / %d  ·  Crowd Grant: %s" % [
+				career.denarii, buyout_c, career.bout_number, CareerState.MAX_SLAVE_BOUTS, crowd_str]
+	if _peculium_buyout_button != null:
+		var show_buy := (career.role == CareerState.Role.SLAVE and career.active)
+		_peculium_buyout_button.visible = show_buy
+		if show_buy:
+			var buyout_cost := career.peculium_buyout_cost()
+			_peculium_buyout_button.text = "Buy Freedom — Peculium: %d / %d denarii" % [career.denarii, buyout_cost]
+			_peculium_buyout_button.disabled = not career.can_buy_freedom()
 		elif career.role == CareerState.Role.FREE_GLADIATOR:
 			var rent_note := ("-%dd/Q rent" % LT.INSULA_RENT_QUARTERLY) if career.free_housing == "insula" else "0 rent"
 			_home_status_label.text = "HOME HUB: %s (%s)  ·  Commute to Contracted Ludus for training & Valetudinarium care" % [
@@ -1865,6 +1890,14 @@ func _build_hub_panel_overlay() -> Control:
 			action_requested.emit("recover_ludus")
 			_check_slave_summons())
 	cella_sec.add_child(_slave_rest_button)
+	_slave_rudis_progress_label = _make_left_label("", 15, Color(0.96, 0.84, 0.50))
+	_slave_rudis_progress_label.visible = false
+	cella_sec.add_child(_slave_rudis_progress_label)
+	_peculium_buyout_button = _make_styled_button("Buy Freedom (Peculium)", Vector2(320, 72), 17,
+		Color(0.18, 0.24, 0.14, 0.96), Color(0.86, 0.74, 0.36, 1.0))
+	_peculium_buyout_button.visible = false
+	_peculium_buyout_button.pressed.connect(func() -> void: action_requested.emit("buy_freedom_peculium"))
+	cella_sec.add_child(_peculium_buyout_button)
 
 	# Sprint 10 (Job 51): Free Gladiator Residence (Barracks Bunk / Rented Insula / Owned Domus)
 	_free_housing_row = HBoxContainer.new()
@@ -4464,6 +4497,8 @@ var _s11_career: CareerState = null
 var _s11_role := -1
 var _s11_imperial_button: Button
 var _slave_rest_button: Button
+var _slave_rudis_progress_label: Label
+var _peculium_buyout_button: Button
 var _infirmary_view: Control
 var _infirmary_scene: SceneHotspotView
 var _infirmary_title: Label

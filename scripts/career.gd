@@ -32,7 +32,21 @@ const ROLE_NAMES := {
 	Role.EMPEROR: "Emperor",
 }
 
-const TOTAL_BOUTS := 6               ## ASSUMED: 6 scheduled Capua bouts to earn the Rudis.
+## Job 84: Realistic Rudis Freedom Mechanics (Fik Meijer — replacing fixed 6-bout cap).
+const MAX_SLAVE_BOUTS := 12                 ## ASSUMED: surviving 12 arena bouts (~3-4 years) earns automatic veteran rudis discharge.
+const TOTAL_BOUTS := MAX_SLAVE_BOUTS        ## Backward-compatible alias for the Slave veteran bout cap.
+const MIN_BOUTS_FOR_CROWD_RUDIS := 4        ## ASSUMED: minimum Slave bouts before the crowd & editor can grant an early rudis.
+const CROWD_RUDIS_FAME_THRESHOLD := 45      ## ASSUMED: minimum Fame to trigger crowd-roar rudis consideration.
+const CROWD_RUDIS_BASE_CHANCE := 0.18       ## ASSUMED: base crowd/editor rudis grant probability once thresholds are met.
+const CROWD_RUDIS_FAME_SLOPE := 0.004       ## ASSUMED: additional chance per Fame point above threshold.
+const CROWD_RUDIS_STREAK_BONUS := 0.08      ## ASSUMED: bonus chance per consecutive Slave victory above 2.
+const CROWD_RUDIS_CLEAN_WIN_BONUS := 0.12   ## ASSUMED: bonus chance for a decisive / clean victory.
+const CROWD_RUDIS_STANS_MISSUS_BONUS := 0.15 ## ASSUMED: bonus chance for an epic stans missus standing-ovation draw.
+const CROWD_RUDIS_IMPERIAL_BONUS := 0.14    ## ASSUMED: bonus chance at prestigious imperial venues (Colosseum / capacity >= 30000).
+const CROWD_RUDIS_MAX_CHANCE := 0.85        ## ASSUMED: upper cap on single-bout crowd rudis roll.
+const PECULIUM_BUYOUT_BASE_COST := 160      ## ASSUMED: base denarii peculium buyout price from the lanista.
+const PECULIUM_BUYOUT_FAME_STEP := 1        ## ASSUMED: modest lanista valuation increase per 2 Fame (capped).
+const PECULIUM_BUYOUT_MAX_COST := 260       ## ASSUMED: maximum peculium buyout price so buyout remains achievable.
 const FREE_TOTAL_BOUTS := 6          ## ASSUMED: 6 Free Gladiator contract bouts to unlock Lanista.
 const LANISTA_MILESTONE_BOUTS := 6   ## ASSUMED: 6 Lanista arena wins for Master of Capua.
 const LANISTA_MILESTONE_FAME := 200  ## ASSUMED: 200+ Fame for Master of Capua milestone.
@@ -312,6 +326,11 @@ var kitchen_tier: int = 0             ## 0 = Thin Porridge, 1 = Hordearii Barley
 var barracks_tier: int = 0            ## 0 = Locked Cells (3), 1 = Stone Cellae (5), 2 = Veteran Wing (8), 3 = Grand Barracks (12).
 var quarter_hours_max: int = LT.QUARTER_BASE_HOURS
 var quarter_hours_left: int = LT.QUARTER_BASE_HOURS
+## Sprint 12 (Job 84): Realistic Rudis freedom state.
+var slave_win_streak: int = 0
+var last_rudis_path: String = ""
+## Test hook: set >= 0.0 to override random crowd-grant rudis roll deterministically.
+var forced_crowd_rudis_roll: float = -1.0
 var fatigue: float = 0.0              ## 0..100 ASSUMED fatigue gauge.
 var neglect_counts: Dictionary = {"strength": 0, "conditioning": 0, "weapon": 0}
 var trained_this_quarter: Dictionary = {"strength": false, "conditioning": false, "weapon": false}
@@ -373,7 +392,106 @@ func stage_total_bouts() -> int:
 		return FREE_TOTAL_BOUTS
 	if role == Role.LANISTA or is_political_role():
 		return LANISTA_MILESTONE_BOUTS
-	return TOTAL_BOUTS
+	return MAX_SLAVE_BOUTS
+
+
+## Job 84: Transparent peculium buyout price to purchase freedom from the lanista.
+func peculium_buyout_cost() -> int:
+	return clampi(
+		PECULIUM_BUYOUT_BASE_COST + int(maxi(0, fame) / 2) * PECULIUM_BUYOUT_FAME_STEP,
+		PECULIUM_BUYOUT_BASE_COST,
+		PECULIUM_BUYOUT_MAX_COST
+	)
+
+
+func can_buy_freedom() -> bool:
+	return role == Role.SLAVE and active and status != "freed" and status != "dead" and denarii >= peculium_buyout_cost()
+
+
+## Job 84: Slave purchases the wooden rudis directly from their lanista with saved peculium.
+func buy_freedom_with_peculium() -> Dictionary:
+	var cost := peculium_buyout_cost()
+	if not can_buy_freedom():
+		return {"ok": false, "cost": cost, "denarii": denarii, "reason": "Need %dd peculium (have %dd)." % [cost, denarii]}
+	denarii -= cost
+	record_ledger("peculium_buyout", -cost, "Bought freedom (rudis) from %s" % lanista_name)
+	status = "freed"
+	active = false
+	last_rudis_path = "peculium_buyout"
+	var leg := LegacyState.load_or_default(legacy_path)
+	var newly_unlocked := leg.record_rudis_earned(fame)
+	leg.save_to_disk(legacy_path)
+	last_log = "Paid %dd peculium to %s and bought your rudis — choose your path as a free man!" % [cost, lanista_name]
+	clear_save()
+	return {
+		"ok": true,
+		"outcome": "freed",
+		"rudis_path": "peculium_buyout",
+		"buyout_cost": cost,
+		"opponent_name": lanista_name,
+		"purse": 0,
+		"fame_gain": 0,
+		"remaining_hp": int(round(health)),
+		"ludus_rank": ludus_rank_name(),
+		"unlocked_role": Role.FREE_GLADIATOR,
+		"newly_unlocked": newly_unlocked,
+	}
+
+
+## Job 84: Probability that the crowd roars for the rudis and the editor grants
+## early freedom after a decisive win or epic stans missus performance.
+func crowd_rudis_chance(is_clean_win: bool, is_stans_missus: bool = false) -> float:
+	if role != Role.SLAVE:
+		return 0.0
+	if bout_number < MIN_BOUTS_FOR_CROWD_RUDIS:
+		return 0.0
+	if fame < CROWD_RUDIS_FAME_THRESHOLD:
+		return 0.0
+	var chance := CROWD_RUDIS_BASE_CHANCE + float(fame - CROWD_RUDIS_FAME_THRESHOLD) * CROWD_RUDIS_FAME_SLOPE
+	if slave_win_streak > 2:
+		chance += float(slave_win_streak - 2) * CROWD_RUDIS_STREAK_BONUS
+	if is_clean_win:
+		chance += CROWD_RUDIS_CLEAN_WIN_BONUS
+	if is_stans_missus:
+		chance += CROWD_RUDIS_STANS_MISSUS_BONUS
+	var venue := current_arena_data()
+	var cap := int(venue.get("capacity", 0))
+	var vid := str(venue.get("id", ""))
+	if vid == "colosseum" or cap >= 30000:
+		chance += CROWD_RUDIS_IMPERIAL_BONUS
+	return clampf(chance, 0.0, CROWD_RUDIS_MAX_CHANCE)
+
+
+func _grant_slave_rudis(rudis_path: String, opp_name: String, leg: LegacyState,
+		purse: int, base_purse: int, bonus_purse: int, bonus_pct: int,
+		fame_gain: int, clean: bool, wear: float, crowd_chance: float = 0.0) -> Dictionary:
+	status = "freed"
+	active = false
+	last_rudis_path = rudis_path
+	var newly_unlocked := leg.record_rudis_earned(fame)
+	leg.save_to_disk(legacy_path)
+	if rudis_path == "crowd_grant":
+		last_log = "The crowd roared for your release after facing %s — the editor awarded the wooden rudis on the spot!" % opp_name
+	else:
+		last_log = "Survived %d arena bouts and earned the veteran rudis — choose your path as a free man!" % MAX_SLAVE_BOUTS
+	clear_save()
+	return {
+		"outcome": "freed",
+		"rudis_path": rudis_path,
+		"crowd_rudis_chance": crowd_chance,
+		"opponent_name": opp_name,
+		"purse": purse,
+		"base_purse": base_purse,
+		"bonus_purse": bonus_purse,
+		"bonus_share_pct": bonus_pct,
+		"fame_gain": fame_gain,
+		"clean_win": clean,
+		"gear_wear": int(round(wear)),
+		"remaining_hp": int(round(health)),
+		"ludus_rank": ludus_rank_name(),
+		"unlocked_role": Role.FREE_GLADIATOR,
+		"newly_unlocked": newly_unlocked,
+	}
 
 
 static func format_year(y: int, latin: bool = false) -> String:
@@ -2116,28 +2234,14 @@ func _record_bout_result_core(player_won: bool, remaining_health: float) -> Dict
 		leg.record_fame(fame)
 
 		if role == Role.SLAVE:
-			if bout_number >= TOTAL_BOUTS:
-				status = "freed"
-				active = false
-				var newly_unlocked := leg.record_rudis_earned(fame)
-				leg.save_to_disk(legacy_path)
-				last_log = "Defeated %s and earned the Rudis — choose your path as a free man!" % opp_name
-				clear_save()
-				return {
-					"outcome": "freed",
-					"opponent_name": opp_name,
-					"purse": purse,
-					"base_purse": int(payout["base_purse"]),
-					"bonus_purse": bonus_purse,
-					"bonus_share_pct": bonus_pct,
-					"fame_gain": fame_gain,
-					"clean_win": clean,
-					"gear_wear": int(round(wear)),
-					"remaining_hp": int(round(health)),
-					"ludus_rank": ludus_rank_name(),
-					"unlocked_role": Role.FREE_GLADIATOR,
-					"newly_unlocked": newly_unlocked,
-				}
+			slave_win_streak += 1
+			if bout_number >= MAX_SLAVE_BOUTS:
+				return _grant_slave_rudis("veteran_cap", opp_name, leg, purse, int(payout["base_purse"]), bonus_purse, bonus_pct, fame_gain, clean, wear)
+			var c_chance := crowd_rudis_chance(clean, false)
+			if c_chance > 0.0:
+				var c_roll := forced_crowd_rudis_roll if forced_crowd_rudis_roll >= 0.0 else _rng.randf()
+				if c_roll < c_chance:
+					return _grant_slave_rudis("crowd_grant", opp_name, leg, purse, int(payout["base_purse"]), bonus_purse, bonus_pct, fame_gain, clean, wear, c_chance)
 			leg.save_to_disk(legacy_path)
 			advance_quarter()
 			bout_number += 1
@@ -2269,6 +2373,8 @@ func _record_bout_result_core(player_won: bool, remaining_health: float) -> Dict
 		var periit_roll := forced_periit_roll if forced_periit_roll >= 0.0 else _rng.randf()
 		if periit_chance > 0.0 and periit_roll < periit_chance:
 			return _record_missus_periit(opp_name, chance, wear)
+		if role == Role.SLAVE:
+			slave_win_streak = 0
 		missio_count += 1
 		if manages_roster() and selected_fighter_index >= 0 and selected_fighter_index < roster.size():
 			roster[selected_fighter_index]["missio_count"] = int(roster[selected_fighter_index].get("missio_count", 0)) + 1
@@ -2520,6 +2626,19 @@ func _record_draw_core(ovation: bool) -> Dictionary:
 	var fame_gain := DRAW_FAME if ovation else 0
 	fame += fame_gain
 	_sync_to_selected_fighter()
+	if role == Role.SLAVE:
+		var leg_d := LegacyState.load_or_default(legacy_path)
+		leg_d.record_fame(fame)
+		if bout_number >= MAX_SLAVE_BOUTS:
+			return _grant_slave_rudis("veteran_cap", opp_name, leg_d, 0, 0, 0, 0, fame_gain, false, wear)
+		if ovation:
+			var sm_chance := crowd_rudis_chance(false, true)
+			if sm_chance > 0.0:
+				var sm_roll := forced_crowd_rudis_roll if forced_crowd_rudis_roll >= 0.0 else _rng.randf()
+				if sm_roll < sm_chance:
+					return _grant_slave_rudis("crowd_grant", opp_name, leg_d, 0, 0, 0, 0, fame_gain, false, wear, sm_chance)
+		leg_d.save_to_disk(legacy_path)
+		bout_number += 1
 	advance_quarter()
 	actions_left = ACTIONS_PER_WEEK
 	if role == Role.FREE_GLADIATOR:
@@ -2582,6 +2701,8 @@ func save_to_disk(path: String = SAVE_PATH) -> bool:
 	cfg.set_value("career", "week", week)
 	cfg.set_value("career", "bout_number", bout_number)
 	cfg.set_value("career", "wins", wins)
+	cfg.set_value("career", "slave_win_streak", slave_win_streak)
+	cfg.set_value("career", "last_rudis_path", last_rudis_path)
 	cfg.set_value("career", "losses", losses)
 	cfg.set_value("career", "missio_count", missio_count)
 	cfg.set_value("career", "fame", fame)
@@ -2702,6 +2823,8 @@ func load_from_disk(path: String = SAVE_PATH) -> bool:
 	var max_bouts := stage_total_bouts()
 	bout_number = clampi(int(cfg.get_value("career", "bout_number", 1)), 1, max_bouts)
 	wins = int(cfg.get_value("career", "wins", 0))
+	slave_win_streak = maxi(0, int(cfg.get_value("career", "slave_win_streak", 0)))
+	last_rudis_path = str(cfg.get_value("career", "last_rudis_path", ""))
 	losses = int(cfg.get_value("career", "losses", 0))
 	missio_count = int(cfg.get_value("career", "missio_count", 0))
 	fame = int(cfg.get_value("career", "fame", 0))

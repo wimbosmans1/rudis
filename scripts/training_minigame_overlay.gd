@@ -19,6 +19,26 @@ signal drill_cancelled()
 
 const LT = preload("res://scripts/ludus_training.gd")
 const TOTAL_ROUNDS := 5
+## Job 83: Approved animated Option 3 pixel-art training strips (480x270 per frame).
+const ANIM_FRAME_W := 480
+const ANIM_FRAME_H := 270
+const ANIM_SPECS := {
+	"palus": {
+		"path": "res://assets/art/training/training_palus_strip.png",
+		"frames": 8,
+		"frame_time": 0.125,
+	},
+	"conditioning": {
+		"path": "res://assets/art/training/training_conditioning_strip.png",
+		"frames": 8,
+		"frame_time": 0.20,
+	},
+	"sparring": {
+		"path": "res://assets/art/training/training_sparring_strip.png",
+		"frames": 6,
+		"frame_time": 0.20,
+	},
+}
 
 var _drill_id := "palus"
 var _active := false
@@ -43,6 +63,15 @@ var _zone_max := 0.84
 var _expected_counter := 0  # 0=High, 1=Low, 2=Guard
 var _exchange_timer := 0.0
 var _exchange_limit := 2.4
+
+# Job 83 animated scene state
+var _anim_stage: TextureRect
+var _anim_atlas: AtlasTexture
+var _anim_time := 0.0
+var _anim_frame := 0
+var _anim_frame_count := 8
+var _anim_frame_time := 0.125
+static var _anim_tex_cache: Dictionary = {}
 
 # UI nodes
 var _card: PanelContainer
@@ -143,8 +172,34 @@ func _build_ui() -> void:
 
 	var col := VBoxContainer.new()
 	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	col.add_theme_constant_override("separation", 10)
+	col.add_theme_constant_override("separation", 8)
 	_body_scroll.add_child(col)
+
+	# Job 83: Crisp nearest-neighbour animated Option 3 training scene stage (480x270)
+	var stage_frame := PanelContainer.new()
+	stage_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	stage_frame.custom_minimum_size = Vector2(0, 176)
+	stage_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var stage_style := StyleBoxFlat.new()
+	stage_style.bg_color = Color(0.06, 0.05, 0.04, 1.0)
+	stage_style.border_color = Color(0.66, 0.52, 0.28, 0.9)
+	stage_style.set_border_width_all(2)
+	stage_style.set_corner_radius_all(4)
+	stage_style.set_content_margin_all(2)
+	stage_frame.add_theme_stylebox_override("panel", stage_style)
+	col.add_child(stage_frame)
+
+	_anim_atlas = AtlasTexture.new()
+	_anim_atlas.region = Rect2(0, 0, ANIM_FRAME_W, ANIM_FRAME_H)
+	_anim_stage = TextureRect.new()
+	_anim_stage.texture = _anim_atlas
+	_anim_stage.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_anim_stage.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_anim_stage.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_anim_stage.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_anim_stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_anim_stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stage_frame.add_child(_anim_stage)
 
 	_subtitle_lbl = _make_label("", 16, Color(0.88, 0.82, 0.72))
 	_subtitle_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -241,6 +296,36 @@ func get_sparring_buttons() -> Array[Button]:
 	return _sparring_btns
 
 
+func get_animation_stage() -> TextureRect:
+	return _anim_stage
+
+
+func get_animation_frame() -> int:
+	return _anim_frame
+
+
+static func get_animation_strip_path(drill_id: String) -> String:
+	var key := drill_id if ANIM_SPECS.has(drill_id) else "palus"
+	return str(ANIM_SPECS[key]["path"])
+
+
+func _load_drill_animation(drill_id: String) -> void:
+	var key := drill_id if ANIM_SPECS.has(drill_id) else "palus"
+	var spec: Dictionary = ANIM_SPECS[key]
+	var strip_path := str(spec["path"])
+	_anim_frame_count = maxi(1, int(spec["frames"]))
+	_anim_frame_time = maxf(0.05, float(spec["frame_time"]))
+	_anim_time = 0.0
+	_anim_frame = 0
+	var tex: Texture2D = _anim_tex_cache.get(strip_path, null)
+	if tex == null and ResourceLoader.exists(strip_path):
+		tex = load(strip_path) as Texture2D
+		_anim_tex_cache[strip_path] = tex
+	if _anim_atlas != null:
+		_anim_atlas.atlas = tex
+		_anim_atlas.region = Rect2(0, 0, ANIM_FRAME_W, ANIM_FRAME_H)
+
+
 func is_drill_active() -> bool:
 	return _active and visible
 
@@ -259,6 +344,7 @@ func start_drill(drill_id: String, seed_val: int = 0) -> void:
 	else:
 		_rng.randomize()
 	_drill_id = drill_id if LT.DRILL_SPECS.has(drill_id) else "palus"
+	_load_drill_animation(_drill_id)
 	_active = true
 	_round = 0
 	_round_scores.clear()
@@ -321,6 +407,12 @@ func _setup_round() -> void:
 func _process(delta: float) -> void:
 	if not _active or not visible:
 		return
+	if _anim_atlas != null and _anim_atlas.atlas != null:
+		_anim_time += delta
+		var next_frame := int(_anim_time / _anim_frame_time) % _anim_frame_count
+		if next_frame != _anim_frame:
+			_anim_frame = next_frame
+			_anim_atlas.region = Rect2(_anim_frame * ANIM_FRAME_W, 0, ANIM_FRAME_W, ANIM_FRAME_H)
 	if _drill_id == "palus":
 		_cursor += _cursor_dir * _cursor_speed * delta
 		if _cursor >= 1.0:

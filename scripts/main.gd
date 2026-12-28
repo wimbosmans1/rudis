@@ -626,6 +626,13 @@ func _on_ludus_action(action_id: String) -> void:
 			career.move_to_bunk()
 		"take_sacramentum":
 			career.take_sacramentum()
+		"buy_freedom_peculium":
+			var bres := career.buy_freedom_with_peculium()
+			if bool(bres.get("ok", false)):
+				legacy.load_from_disk(career.legacy_path)
+				menu.set_legacy(legacy)
+				menu.show_career_result(career, bres)
+				return
 		"found_rented":
 			if career.promote_to_lanista("rented"):
 				legacy.load_from_disk(career.legacy_path)

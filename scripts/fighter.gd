@@ -2755,8 +2755,260 @@ func _layered_flash_texture(kind: int) -> Texture2D:
 
 
 
+# ---------------------------------------------------------------------------
+# Sprint 12 (Job 72 v2): Option 3 High-Craft 16-Bit Fighter Sprites (128x128)
+# 8x3 = 24-frame sheets (1024x384), ground anchor (64, 120), 1:1 native pixel
+# scale on the 480x270 Option 3 arena (scale = Arena.ART_SCALE = 8/3).
+# ---------------------------------------------------------------------------
+
+const OPT3_FRAME_W := 128
+const OPT3_FRAME_H := 128
+const OPT3_COLS := 8
+const OPT3_ROWS := 3
+const OPT3_FRAME_COUNT := 24
+const OPT3_ANCHOR := Vector2(64.0, 120.0)
+const OPT3_SCALE := Arena.ART_SCALE
+
+const OPT3_CLASS_SLUGS := {
+	GladiatorClass.MURMILLO: "murmillo",
+	GladiatorClass.THRAEX: "thraex",
+	GladiatorClass.RETIARIUS: "retiarius",
+	GladiatorClass.SECUTOR: "secutor",
+	GladiatorClass.HOPLOMACHUS: "hoplomachus",
+	GladiatorClass.PROVOCATOR: "provocator",
+}
+
+## Exact 8 crimson tunic/crest palette entries from Job 72 v2 56-color palette
+## (darkest to brightest) remapped to body_color for non-crimson opponents.
+const OPT3_CRIMSON_RAMP := [
+	Vector3i(0x3d, 0x0e, 0x0d),
+	Vector3i(0x57, 0x14, 0x12),
+	Vector3i(0x6b, 0x1b, 0x18),
+	Vector3i(0x85, 0x22, 0x1d),
+	Vector3i(0x9e, 0x2a, 0x24),
+	Vector3i(0xb8, 0x38, 0x2e),
+	Vector3i(0xcf, 0x4d, 0x3d),
+	Vector3i(0xe3, 0x6c, 0x54),
+]
+
+var use_option3_sprites := true
+static var _opt3_raw_cache: Dictionary = {}
+static var _opt3_tex_cache: Dictionary = {}
+static var _opt3_flash_cache: Dictionary = {}
+
+
+func option3_class_slug(kind: int = -1) -> String:
+	var k := gladiator_class if kind < 0 else kind
+	return str(OPT3_CLASS_SLUGS.get(k, "murmillo"))
+
+
+## Height variant selected from the fighter's height_cm stat.
+func option3_height_variant() -> String:
+	if height_cm < 166.0:
+		return "short"
+	if height_cm > 178.0:
+		return "tall"
+	return "average"
+
+
+## Build variant selected from strength (relative to class baseline) & mass.
+func option3_build_variant() -> String:
+	var str_rel := strength - _base_class_strength
+	if str_rel <= -0.07 or body_mass_kg < 70.0:
+		return "lean"
+	if str_rel >= 0.07 or body_mass_kg > 86.0:
+		return "heavy"
+	return "athletic"
+
+
+## Resolves the exact Option 3 128x128 sprite sheet path for this fighter's
+## class, handedness (scaeva), build, and height.
+func option3_sheet_path() -> String:
+	var slug := option3_class_slug()
+	if is_left_handed:
+		return "res://assets/art/fighters/scaeva/%s_scaeva_sheet.png" % slug
+	var bld := option3_build_variant()
+	if bld != "athletic":
+		return "res://assets/art/fighters/builds/%s/%s_sheet.png" % [bld, slug]
+	var hgt := option3_height_variant()
+	if hgt != "average":
+		return "res://assets/art/fighters/heights/%s/%s_sheet.png" % [hgt, slug]
+	return "res://assets/art/fighters/sheets/%s_sheet.png" % slug
+
+
+static func _load_opt3_raw(path: String) -> Texture2D:
+	if _opt3_raw_cache.has(path):
+		return _opt3_raw_cache[path]
+	if not ResourceLoader.exists(path):
+		_opt3_raw_cache[path] = null
+		return null
+	var tex := load(path) as Texture2D
+	_opt3_raw_cache[path] = tex
+	return tex
+
+
+func _option3_texture_for(path: String, color: Color) -> Texture2D:
+	var is_default_red := color.r > 0.65 and color.g < 0.30 and color.b < 0.30
+	var key := "%s:%d" % [path, 0 if is_default_red else color.to_rgba32()]
+	if _opt3_tex_cache.has(key):
+		return _opt3_tex_cache[key]
+	var raw := _load_opt3_raw(path)
+	if raw == null:
+		return null
+	if is_default_red:
+		_opt3_tex_cache[key] = raw
+		return raw
+	var img := raw.get_image()
+	if img == null:
+		return raw
+	var copy := img.duplicate() as Image
+	copy.convert(Image.FORMAT_RGBA8)
+	var shades: Array[Color] = [
+		color.darkened(0.68),
+		color.darkened(0.54),
+		color.darkened(0.40),
+		color.darkened(0.24),
+		color.darkened(0.10),
+		color,
+		color.lightened(0.18),
+		color.lightened(0.34),
+	]
+	for y in copy.get_height():
+		for x in copy.get_width():
+			var p := copy.get_pixel(x, y)
+			if p.a < 0.5:
+				continue
+			var r := int(round(p.r * 255.0))
+			var g := int(round(p.g * 255.0))
+			var b := int(round(p.b * 255.0))
+			for i in OPT3_CRIMSON_RAMP.size():
+				var c: Vector3i = OPT3_CRIMSON_RAMP[i]
+				if r == c.x and g == c.y and b == c.z:
+					var sh: Color = shades[i]
+					copy.set_pixel(x, y, Color(sh.r, sh.g, sh.b, p.a))
+					break
+	var tex := ImageTexture.create_from_image(copy)
+	_opt3_tex_cache[key] = tex
+	return tex
+
+
+func _option3_flash_texture(path: String) -> Texture2D:
+	if _opt3_flash_cache.has(path):
+		return _opt3_flash_cache[path]
+	var raw := _load_opt3_raw(path)
+	if raw == null:
+		return null
+	var img := raw.get_image()
+	if img == null:
+		return raw
+	var copy := img.duplicate() as Image
+	copy.convert(Image.FORMAT_RGBA8)
+	for y in copy.get_height():
+		for x in copy.get_width():
+			var p := copy.get_pixel(x, y)
+			if p.a > 0.0:
+				copy.set_pixel(x, y, Color(1.0, 1.0, 1.0, p.a))
+	var tex := ImageTexture.create_from_image(copy)
+	_opt3_flash_cache[path] = tex
+	return tex
+
+
+## Maps live combat state, stepping, and stamina/fatigue onto Job 72 v2's 24-frame grid.
+func option3_frame_index() -> int:
+	if victory_pose and state != State.DEAD:
+		return 17
+	if appeal_pose:
+		return 19
+	match state:
+		State.DEAD:
+			return 12
+		State.DODGE:
+			return 10
+		State.HURT:
+			return 20 if _hurt_duration >= PARRY_STAGGER_TIME * 0.9 else 11
+		State.SPECIAL:
+			if gladiator_class == GladiatorClass.MURMILLO or gladiator_class == GladiatorClass.SECUTOR or gladiator_class == GladiatorClass.PROVOCATOR:
+				return 9
+			return 13
+		State.BLOCK:
+			return 8 if block_height == AttackKind.LOW else 7
+		State.ATTACK:
+			var data: Dictionary = attack_timing(_current_attack)
+			var windup: float = data["windup"]
+			var active_end: float = windup + data["active"]
+			if _state_time < windup:
+				return 3 if _current_attack == AttackKind.HIGH else 5
+			if _state_time < active_end:
+				return 4 if _current_attack == AttackKind.HIGH else 6
+			return 14
+		_:
+			var fat := _physique_fatigue_level()
+			if _stepping:
+				var t := clampf(_step_time / maxf(_step_duration, 0.001), 0.0, 1.0)
+				if fat >= 0.55 and t > 0.12 and t < 0.85:
+					return 21
+				var fwd := (_step_dir * float(facing) > 0.0)
+				if t > 0.10 and t < 0.48:
+					return 1 if fwd else 2
+				if t >= 0.48 and t < 0.86:
+					return 22 if fwd else 23
+			if fat >= 0.50:
+				return 15 if fmod(_breathe_time * 2.2, 2.0) < 1.0 else 16
+			return 18 if fmod(_breathe_time * 1.1, 2.0) >= 1.25 else 0
+
+
+static func option3_frame_rect(idx: int) -> Rect2:
+	var clamped := clampi(idx, 0, OPT3_FRAME_COUNT - 1)
+	var col := clamped % OPT3_COLS
+	var row := int(clamped / OPT3_COLS)
+	return Rect2(col * OPT3_FRAME_W, row * OPT3_FRAME_H, OPT3_FRAME_W, OPT3_FRAME_H)
+
+
+func _draw_option3_fighter() -> bool:
+	var path := option3_sheet_path()
+	var tex := _option3_texture_for(path, body_color)
+	if tex == null:
+		return false
+	var idx := option3_frame_index()
+	var src := option3_frame_rect(idx)
+	var ps := physique_scale()
+	var sx := OPT3_SCALE
+	var sy := OPT3_SCALE
+	if path.find("/builds/") >= 0:
+		sy = OPT3_SCALE * ps.y
+	elif path.find("/heights/") >= 0:
+		sx = OPT3_SCALE * ps.x
+	else:
+		sx = OPT3_SCALE * ps.x
+		sy = OPT3_SCALE * ps.y
+	var dest := Rect2(
+		-OPT3_ANCHOR.x * sx + _thrust_lunge_px(),
+		-OPT3_ANCHOR.y * sy,
+		OPT3_FRAME_W * sx,
+		OPT3_FRAME_H * sy
+	)
+	var mod := Color(1.0, 1.0, 1.0, 0.72) if state == State.DODGE else Color.WHITE
+	draw_texture_rect_region(tex, dest, src, mod)
+	if _flash > 0.0:
+		var ftex := _option3_flash_texture(path)
+		if ftex != null:
+			var flash_alpha := clampf(_flash / FLASH_TIME, 0.0, 1.0)
+			draw_texture_rect_region(ftex, dest, src, Color(1.0, 1.0, 1.0, flash_alpha))
+	_draw_physique_cues(ps)
+	return true
+
+
 func _draw() -> void:
 	_draw_shadow()
+	if use_option3_sprites and (gladiator_class == GladiatorClass.MURMILLO or TYPE_SHEETS.has(gladiator_class)):
+		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		if _draw_option3_fighter():
+			_draw_spark()
+			_draw_flying_net()
+			if is_tangled() and state != State.DEAD:
+				_draw_tangle_net()
+			_draw_net_break_particles()
+			return
 	if gladiator_class == GladiatorClass.MURMILLO or TYPE_SHEETS.has(gladiator_class):
 		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		if victory_pose and state != State.DEAD:
@@ -2813,7 +3065,7 @@ func _draw_net_break_particles() -> void:
 
 
 func _draw_shadow() -> void:
-	var half_w := 42.0
+	var half_w := 54.0
 	var half_h := 8.0
 	var centre := Vector2.ZERO
 	var alpha := 0.28

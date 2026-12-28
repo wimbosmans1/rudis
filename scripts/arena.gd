@@ -14,15 +14,23 @@ extends Node2D
 ## fighters. Every layer is wider than the screen, and the shift is clamped,
 ## so no edge gap can appear and gameplay coordinates never move.
 
-## Height (y) of the sand surface. The fighters stand on this line.
-const FLOOR_Y := 600.0
+## Arena native Option 3 canvas (Job 73): 552x270 layers with 480x270 visible
+## area and 36 native px (96 screen px) spare parallax margin on each side.
 const WIDTH := 1280.0
 const HEIGHT := 720.0
-
-## The layers are 368x180 source pixels, drawn at 4x; the screen shows the
-## middle 320 px, leaving 24 source px (96 screen px) spare on each side.
-const ART_SCALE := 4.0
-const ART_MARGIN := 24.0
+const ART_NATIVE_W := 480.0
+const ART_NATIVE_H := 270.0
+const ART_SCALE := HEIGHT / ART_NATIVE_H
+const ART_MARGIN := 36.0
+## Podium wall meets the sand at native y = 225 (screen y = 600).
+const PODIUM_WALL_NATIVE_Y := 225.0
+const PODIUM_WALL_Y := 600.0
+## Foreground fighter baseline (Wim, 28 Dec 2026): brought forward onto the lower
+## foreground sand at native y = 248 (screen y = 661, ~91.8% of 720p height) so
+## the larger Job 72 v2 Option 3 fighters read at heroic scale against the podium
+## wall (61 px ahead of the wall, 59 px above the bottom edge of the arena).
+const FLOOR_NATIVE_Y := 248.0
+const FLOOR_Y := 661.0
 ## Largest shift of the far layer, in screen pixels (well inside the margin).
 const PARALLAX_MAX := 40.0
 const PARALLAX_SKY := 1.0

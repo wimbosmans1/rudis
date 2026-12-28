@@ -301,8 +301,8 @@ func _run() -> void:
 				safe = false
 	_check(safe, "parallax shift is clamped inside the extra art margin (no edge gaps)")
 	_check(arena.layer_shift(arena.PARALLAX_PODIUM) == 0.0, "the sand floor and podium do not shift (gameplay coordinates unchanged)")
-	_check(_main.player.position.y == arena.FLOOR_Y and arena.FLOOR_Y == 600.0 and arena.WIDTH == 1280.0 and arena.HEIGHT == 720.0,
-		"1280x720 layout and floor line unchanged")
+	_check(_main.player.position.y == arena.FLOOR_Y and arena.FLOOR_Y == 661.0 and arena.WIDTH == 1280.0 and arena.HEIGHT == 720.0,
+		"1280x720 layout and foreground floor line (661.0)")
 	_check(_main.player.position.x == 920.0, "parallax does not move the fighters")
 
 	# Dynamic shadows: the draw code changes with state.

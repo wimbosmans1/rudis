@@ -41,21 +41,18 @@ var player_won := true
 const EDITOR_MITTE_TEX := "res://assets/art/verdict/editor_mitte.png"
 const EDITOR_IUGULA_TEX := "res://assets/art/verdict/editor_iugula.png"
 const SUMMA_RUDIS_TEX := "res://assets/art/verdict/summa_rudis_sprite.png"
-## Plate is 384x216, drawn at 1x on the right side of the stands, below the
-## verdict banner / subtitle and above the sand line.
-const PLATE_RECT := Rect2(872, 292, 384, 216)
+## Job 73: Option 3 160x90 editor plates drawn at Arena.ART_SCALE (8/3 -> ~427x240)
+## on the right side of the stands, below the verdict banner and above the sand line.
+const PLATE_RECT := Rect2(832, 292, 427, 240)
 const PLATE_FRAME := 6.0
-## Job 44 (Wim's redirect): no separate verdict scene — the verdict happens
-## directly in the live arena where the editor's pulvinar box sits in the stands
-## (podium.png box_x0..box_x1 = 138..182 at 4x with -96 margin -> x 456..632).
-const PULVINAR_STANDS_RECT := Rect2(456, 336, 176, 112)
-## Job 42: summa_rudis_sprite.png is 64x64 (figure spans x 4..53, soles on row 61),
-## drawn at 4x (256x256) like the 64x64 fighters (Fighter.MURMILLO_SCALE).
-const UMPIRE_SCALE := 4.0
-## Ground anchor row, same as the fighters' MURMILLO_ANCHOR.y (60): source row 60
-## sits on Arena.FLOOR_Y, so the soles on row 61 land exactly where the fighters' do.
-const UMPIRE_GROUND_ROW := 60.0
-const UMPIRE_CENTER_X := 29.0
+## Job 44 & Job 73: Verdict happens directly in the live arena where the editor's
+## central pulvinar box sits in the Option 3 podium layer (native visible 200,132,80,93 -> screen 533,352,214,248).
+const PULVINAR_STANDS_RECT := Rect2(533, 352, 214, 248)
+## Job 73: Option 3 summa_rudis_sprite.png is 128x128 (soles on row 122, center x 60),
+## drawn at Arena.ART_SCALE (8/3) to match Job 72 v2 Option 3 fighter native pixel scale.
+const UMPIRE_SCALE := Arena.ART_SCALE
+const UMPIRE_GROUND_ROW := 122.0
+const UMPIRE_CENTER_X := 60.0
 var _tex_mitte: Texture2D = null
 var _tex_iugula: Texture2D = null
 var _tex_umpire: Texture2D = null
