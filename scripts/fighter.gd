@@ -678,7 +678,6 @@ var _special_miss_reported := false
 var _dodge_direction := 1.0
 var _dodge_scale_now := 1.0         # dodge_scale captured when a roll starts
 var _hurt_duration := HURT_TIME
-var _parry_stagger_visual := false
 var _regen_delay := 0.0
 var _knockback := 0.0               # horizontal push, pixels per second
 var _flash := 0.0                   # >0 while the hit flash is showing
@@ -704,11 +703,7 @@ var _signature_cooldown := 0.0
 var _special_connected := false
 var _tangle := 0.0
 ## Sprint 1: bout-end poses (set by main.gd, cleared by reset()).
-var victory_pose := false:
-	set(value):
-		if value and not victory_pose:
-			_victory_time = 0.0
-		victory_pose = value
+var victory_pose := false
 ## Sprint 1 bravery statistics for the missio verdict (reset each bout).
 var stat_damage_dealt := 0.0
 var stat_blocks := 0
@@ -1159,15 +1154,12 @@ func reset(start_x: float, start_facing: int) -> void:
 	last_killing_blow_was_special = false
 	_block_age = 0.0
 	_bout_fatigue = 0.0
-	_breathe_time = OPT3_IDLE_DESYNC if name == "Opponent" else 0.0
+	_breathe_time = 0.0
 	_walk_anim_phase = 0.0
 	_walk_anim_dir = float(facing)
 	_hitstop_timer = 0.0
 	_hitstop_shake_amp = 0.0
-	_resetting_visuals = true
 	_enter_state(State.IDLE)
-	_resetting_visuals = false
-	_victory_time = 0.0
 
 
 # ---------------------------------------------------------------------------
@@ -1378,7 +1370,6 @@ func try_cut_net() -> bool:
 	_spend_stamina(cost)
 	_net_cut_timer = NET_CUT_RECOVERY
 	_net_cut_anim = NET_CUT_RECOVERY
-	_exit_visual = ""
 	_net_hits_left -= 1
 	attack_started.emit(_current_attack)
 	if _net_hits_left <= 0:
@@ -1483,7 +1474,6 @@ func _physics_process(delta: float) -> void:
 
 	position.x = clampf(position.x, arena_left, arena_right)
 	enforce_max_separation()
-	_advance_visuals(delta)
 	queue_redraw()
 
 
@@ -2042,7 +2032,6 @@ func _apply_parry_stagger() -> void:
 	if state != State.DEAD:
 		_hurt_duration = PARRY_STAGGER_TIME
 		_enter_state(State.HURT)
-		_parry_stagger_visual = true
 
 
 ## Job 62: Per-bout attack variety and special-attack finisher summary.
@@ -2188,10 +2177,8 @@ func _can_act() -> bool:
 
 
 func _enter_state(new_state: State) -> void:
-	_begin_visual_transition(new_state)
 	state = new_state
 	_state_time = 0.0
-	_parry_stagger_visual = false
 	if new_state != State.IDLE and new_state != State.WALK:
 		_stepping = false
 		_pace = 0.0
@@ -2859,55 +2846,18 @@ func _layered_flash_texture(kind: int) -> Texture2D:
 
 # ---------------------------------------------------------------------------
 # Sprint 12 (Job 72 v2): Option 3 High-Craft 16-Bit Fighter Sprites (128x128)
-# 8x5 = 40-frame sheets (1024x640), ground anchor (64, 120), 1:1 native pixel
+# 8x4 = 32-frame sheets (1024x512), ground anchor (64, 120), 1:1 native pixel
 # scale on the 480x270 Option 3 arena (scale = Arena.ART_SCALE = 8/3).
 # ---------------------------------------------------------------------------
 
 const OPT3_FRAME_W := 128
 const OPT3_FRAME_H := 128
 const OPT3_COLS := 8
-const OPT3_ROWS := 5
-const OPT3_VFRAMES := OPT3_ROWS
+const OPT3_ROWS := 4
 const OPT3_FRAME_COUNT := OPT3_COLS * OPT3_ROWS
 ## Job 90: visual in-between timing; combat hit windows themselves are unchanged.
 const OPT3_MID_SWING_START := 0.60       ## ASSUMED: fraction of wind-up before the mid-swing frame.
-const OPT3_FOLLOW_THROUGH_END := 0.40    ## ASSUMED: fraction of recovery showing the drawn follow-through.
-## Job 92 visual timings. All ASSUMED; gameplay hit windows and durations are unchanged.
-const OPT3_ATTACK_ENTRY := 0.15
-const OPT3_RECOVERY_GUARD := 0.75
-const OPT3_RECOVERY_IDLE := 0.92
-const OPT3_IDLE_CYCLE := 2.10
-const OPT3_IDLE_DESYNC := 0.37
-const OPT3_WALK_ENTRY := 0.06
-const OPT3_WALK_EXIT := 0.09
-const OPT3_EXIT_TIME := 0.14
-const OPT3_BLOCK_EXIT_GUARD := 0.07
-const OPT3_BLEND_FAST := 0.06
-const OPT3_BLEND_SLOW := 0.08
-const OPT3_WALK_EASE_IN := 0.08
-const OPT3_KNOCKDOWN_KNEE := 0.24
-const OPT3_KNOCKDOWN_IMPACT := 0.48
-const OPT3_KNOCKDOWN_SETTLED := 0.68
-const OPT3_VICTORY_SALUTE := 0.15
-const OPT3_SIGNATURE_FLOURISH_END := 0.55
-const OPT3_SIGNATURE_GUARD_END := 0.85
-const FIGHTER_LIGHTING_SHADER := preload("res://shaders/fighter_lighting.gdshader")
-const FIGHTER_SHADOW_SHADER := preload("res://shaders/fighter_shadow.gdshader")
-
-var _exit_visual := ""
-var _victory_time := 0.0
-var _resetting_visuals := false
-var _blend_pending := false
-var _blend_active := false
-var _blend_time := 0.0
-var _blend_duration := 0.08
-var _blend_from := Vector4.ZERO
-var _blend_delta := Vector4.ZERO
-var _cast_shadow: Node2D
-var _contact_shadow: Node2D
-var _lit_body: Node2D
-var _visual: Dictionary = {}
-static var _opt3_contact_cache: Dictionary = {}
+const OPT3_FOLLOW_THROUGH_END := 0.55    ## ASSUMED: fraction of recovery showing the drawn follow-through.
 const OPT3_GUARD_BRACE_TIME := 0.06      ## ASSUMED: seconds of guard brace before the full high/low guard.
 const OPT3_SIGNATURE_MID_START := 0.50   ## ASSUMED: fraction of signature wind-up before the mid-burst frame.
 const OPT3_WALK_FORWARD := [1, 24, 22, 25]
@@ -3074,43 +3024,21 @@ func _option3_flash_texture(path: String) -> Texture2D:
 	return tex
 
 
-## Maps live combat state, stepping, and stamina/fatigue onto the 40-frame grid.
+## Maps live combat state, stepping, and stamina/fatigue onto the 32-frame grid.
 func option3_frame_index() -> int:
 	if victory_pose and state != State.DEAD:
-		return 39 if _victory_time < OPT3_VICTORY_SALUTE else 17
+		return 17
 	if appeal_pose:
 		return 19
 	match state:
 		State.DEAD:
-			if _state_time < OPT3_KNOCKDOWN_KNEE:
-				return 32
-			if _state_time < OPT3_KNOCKDOWN_IMPACT:
-				return 33
-			if _state_time < OPT3_KNOCKDOWN_SETTLED:
-				return 34
 			return 12
 		State.DODGE:
-			var du := clampf(_state_time / DODGE_TIME, 0.0, 1.0)
-			if du < 0.25:
-				return 36
-			if du < 0.60:
-				return 10
-			if du < 0.825:
-				return 36
-			return 38
+			return 10
 		State.HURT:
-			var hu := clampf(_state_time / maxf(_hurt_duration, 0.001), 0.0, 1.0)
-			var initial := 20 if _parry_stagger_visual else 11
-			if hu < 0.15:
-				return initial
-			if hu < 0.50:
-				return 37
-			if hu < 0.70:
-				return initial
-			return 38
+			return 20 if _hurt_duration >= PARRY_STAGGER_TIME * 0.9 else 11
 		State.SPECIAL:
 			var sig := signature_kind()
-			var sk := maxf(skill, 0.5)
 			if sig == Signature.SHIELD_BASH:
 				var bash_end := BASH_WINDUP + BASH_STEP
 				if _state_time < BASH_WINDUP * OPT3_SIGNATURE_MID_START:
@@ -3119,7 +3047,7 @@ func option3_frame_index() -> int:
 					return 31
 				if _state_time < bash_end + 0.06:
 					return 7  # Shield-first guard brace ram
-				return _signature_flourish(bash_end + 0.06, bash_end + BASH_RECOVERY / sk)
+				return 14
 			if sig == Signature.CHARGE:
 				var rush_end := CHARGE_WINDUP + _charge_rush_time()
 				if _state_time < CHARGE_WINDUP * OPT3_SIGNATURE_MID_START:
@@ -3128,19 +3056,19 @@ func option3_frame_index() -> int:
 					return 31
 				if _state_time < rush_end:
 					return 9
-				return _signature_flourish(rush_end, rush_end + CHARGE_RECOVERY / sk)
+				return 14
 			if sig == Signature.NET:
 				if _state_time < NET_WINDUP * OPT3_SIGNATURE_MID_START:
 					return 3
 				if _state_time < NET_WINDUP:
 					return 31
-				if _state_time < NET_WINDUP + NET_RECOVERY / sk * 0.55:
+				if _state_time < NET_WINDUP + NET_RECOVERY * 0.55:
 					return 13
-				return _signature_flourish(NET_WINDUP + NET_RECOVERY / sk * 0.55, NET_WINDUP + NET_RECOVERY / sk)
+				return 14
 			var is_sp := sig == Signature.SPEAR_THRUST
 			var w := THRUST_WINDUP if is_sp else CUT_WINDUP
 			var a := THRUST_ACTIVE if is_sp else CUT_ACTIVE
-			var r := (THRUST_RECOVERY if is_sp else CUT_RECOVERY) / sk
+			var r := (THRUST_RECOVERY if is_sp else CUT_RECOVERY) / maxf(skill, 0.5)
 			var follow_end := w + a + r * SWING_FOLLOW_HOLD_FRAC
 			if _state_time < w * OPT3_SIGNATURE_MID_START:
 				return 3
@@ -3148,7 +3076,7 @@ func option3_frame_index() -> int:
 				return 31
 			if _state_time < follow_end:
 				return 13
-			return _signature_flourish(follow_end, w + a + r)
+			return 14
 		State.BLOCK:
 			if _block_age < OPT3_GUARD_BRACE_TIME:
 				return 30
@@ -3159,11 +3087,8 @@ func option3_frame_index() -> int:
 			var active_end: float = windup + data["active"]
 			var rec: float = maxf(float(data["recovery"]), 0.001)
 			var follow_end: float = active_end + rec * OPT3_FOLLOW_THROUGH_END
-			var return_guard: float = active_end + rec * OPT3_RECOVERY_GUARD
-			var return_idle: float = active_end + rec * OPT3_RECOVERY_IDLE
+			var return_guard: float = active_end + rec * 0.82
 			var low := _current_attack == AttackKind.LOW
-			if _state_time < windup * OPT3_ATTACK_ENTRY:
-				return 38
 			if _state_time < windup * OPT3_MID_SWING_START:
 				return 5 if low else 3
 			if _state_time < windup:
@@ -3173,39 +3098,23 @@ func option3_frame_index() -> int:
 			if _state_time < follow_end:
 				return 29 if low else 27
 			if _state_time < return_guard:
-				return 38
-			if _state_time < return_idle:
-				return 30
+				return 14
 			return 0
 		_:
 			var fat := _physique_fatigue_level()
 			if state == State.WALK:
-				# Job 87/90: calm 1.15 Hz four-frame martial footwork.
+				# Job 87: calm, deliberate martial footwork cadence (~2.3 Hz stride beats)
+				# driven by _walk_anim_phase instead of rapid 0.125s micro-step toggling.
 				if fat >= 0.55:
 					return 21 if (_walk_anim_phase >= 0.18 and _walk_anim_phase < 0.68) else 15
-				if _state_time < OPT3_WALK_ENTRY:
-					return 35
 				var fwd := (_walk_anim_dir * float(facing) > 0.0)
+				# Job 90: alternate existing contact poses with the two drawn passing poses.
 				var cycle: Array = OPT3_WALK_FORWARD if fwd else OPT3_WALK_BACKWARD
 				var step := clampi(int(fposmod(_walk_anim_phase, 1.0) * 4.0), 0, 3)
 				return int(cycle[step])
-			if state == State.IDLE and _exit_visual != "" and not _visual_input_pending():
-				if _exit_visual == "block" and _state_time < OPT3_EXIT_TIME:
-					return 38 if _state_time < OPT3_BLOCK_EXIT_GUARD else 30
-				if _exit_visual == "walk" and _state_time < OPT3_WALK_EXIT and fat < 0.50:
-					return 35
 			if fat >= 0.50:
 				return 15 if fmod(_breathe_time * 1.8, 2.0) < 1.0 else 16
-			var breath := fmod(_breathe_time, OPT3_IDLE_CYCLE)
-			if breath < 0.45:
-				return 0
-			if breath < 0.85:
-				return 35
-			if breath < 1.25:
-				return 18
-			if breath < 1.60:
-				return 35
-			return 0
+			return 18 if fmod(_breathe_time * 0.95, 2.0) >= 1.25 else 0
 
 
 static func option3_frame_rect(idx: int) -> Rect2:
@@ -3218,7 +3127,7 @@ static func option3_frame_rect(idx: int) -> Rect2:
 ## Job 86 & 87: Computes smooth eased body offset, foot-pivoted torso lean,
 ## grounded crouch/stretch scale, distinct attack profile & smear band height,
 ## and boot-level sand scuff alpha. Feet always stay planted at offset_y >= 0.0.
-func _base_swing_motion_state() -> Dictionary:
+func swing_motion_state() -> Dictionary:
 	var phase := "idle"
 	var offset_x := 0.0
 	var offset_y := 0.0
@@ -3493,45 +3402,24 @@ func _base_swing_motion_state() -> Dictionary:
 	elif state == State.HURT:
 		phase = "hurt"
 		var hu := clampf(_state_time / maxf(_hurt_duration, 0.001), 0.0, 1.0)
-		var recoil := 0.0
-		if hu < 0.22:
-			var hit_u := hu / 0.22
-			recoil = 1.0 - pow(1.0 - hit_u, 3.0)
-		else:
-			recoil = 1.0 - _smooth92((hu - 0.22) / 0.78)
+		var recoil := 1.0 - hu * hu
 		offset_x = -9.0 * recoil
 		lean_rad = -0.12 * recoil
-	elif state == State.DODGE:
-		phase = "dodge"
-		var du := clampf(_state_time / DODGE_TIME, 0.0, 1.0)
-		var dodge_dir := _dodge_direction * float(facing)
-		var dodge_e := sin(du * PI) * (1.0 - du * 0.35)
-		offset_x = dodge_dir * 5.0 * dodge_e   # ASSUMED
-		lean_rad = dodge_dir * 0.035 * dodge_e # ASSUMED
-	elif state == State.DEAD:
-		phase = "knockdown"
-		if _state_time < OPT3_KNOCKDOWN_KNEE:
-			var ku := clampf(_state_time / OPT3_KNOCKDOWN_KNEE, 0.0, 1.0)
-			offset_x = -6.0 * (1.0 - pow(1.0 - ku, 3.0)) # ASSUMED
-			lean_rad = -0.045 * _smooth92(ku)             # ASSUMED
-		elif _state_time < OPT3_KNOCKDOWN_SETTLED:
-			var fu := clampf((_state_time - OPT3_KNOCKDOWN_KNEE) / (OPT3_KNOCKDOWN_SETTLED - OPT3_KNOCKDOWN_KNEE), 0.0, 1.0)
-			var fall := fu * fu
-			offset_x = lerpf(-6.0, 0.0, fall)
-			lean_rad = lerpf(-0.045, 0.0, fall)
 	elif state == State.WALK:
 		# Job 87: calm grounded weight-shift (~2.3 Hz) with zero upward floating hover.
 		phase = "step"
 		var fwd := 1.0 if (_walk_anim_dir * float(facing) > 0.0) else -1.0
-		var beat := 0.5 - 0.5 * cos(_walk_anim_phase * TAU * 2.0)
-		var weight := _smooth92(_state_time / OPT3_WALK_EASE_IN)
+		var beat := absf(sin(_walk_anim_phase * TAU))
 		offset_y = 0.0
-		scale_y = 1.0 - 0.024 * beat * weight  # ASSUMED: subtle weight-bearing compression into the sand
-		scale_x = 1.0 + 0.014 * beat * weight  # ASSUMED
-		lean_rad = fwd * 0.032 * sin(_walk_anim_phase * TAU) * weight  # ASSUMED
+		scale_y = 1.0 - 0.024 * beat  # ASSUMED: subtle weight-bearing compression into the sand
+		scale_x = 1.0 + 0.014 * beat  # ASSUMED
+		lean_rad = fwd * 0.032 * sin(_walk_anim_phase * TAU)  # ASSUMED
 	elif state == State.IDLE:
-		# Job 92: drawn breathing frames replace the artificial idle scale pulse.
+		# Job 87: grounded chest breathing via foot-anchored scale_y (zero vertical hover!).
+		var fat := _physique_fatigue_level()
+		var rate := 3.6 if fat > 0.35 else 1.8
 		offset_y = 0.0
+		scale_y = 1.0 + sin(_breathe_time * rate) * (0.008 + 0.008 * fat)  # ASSUMED
 
 	if _hitstop_timer > 0.0 and _hitstop_shake_amp > 0.0:
 		var pulse := 1.0 if fmod(_hitstop_timer * 120.0, 2.0) < 1.0 else -1.0
@@ -3760,6 +3648,7 @@ func _draw_option3_fighter() -> bool:
 	if tex == null:
 		return false
 	var idx := option3_frame_index()
+	var src := option3_frame_rect(idx)
 	var ps := physique_scale()
 	var sx := OPT3_SCALE
 	var sy := OPT3_SCALE
@@ -3771,15 +3660,34 @@ func _draw_option3_fighter() -> bool:
 		sx = OPT3_SCALE * ps.x
 		sy = OPT3_SCALE * ps.y
 	var motion := swing_motion_state()
-	# Job 92: dedicated shaded body behind the parent's unshaded effects.
-	_sync_visual_layers(tex, path, idx, sx, sy, motion)
-	_draw_sand_sink()
+	var ox: float = float(motion["offset_x"])
+	var oy: float = float(motion["offset_y"])
+	var lean: float = float(motion["lean_rad"])
+	var pose_sx: float = float(motion["scale_x"])
+	var pose_sy: float = float(motion["scale_y"])
+	var dest := Rect2(
+		-OPT3_ANCHOR.x * sx,
+		-OPT3_ANCHOR.y * sy,
+		OPT3_FRAME_W * sx,
+		OPT3_FRAME_H * sy
+	)
+	var mod := Color(1.0, 1.0, 1.0, 0.72) if state == State.DODGE else Color.WHITE
+	# Pivot at (ox, oy) on FLOOR_Y = 661.0 so crouch/stretch/lean keeps soles planted on the sand.
+	draw_set_transform(Vector2(ox, oy), lean, Vector2(pose_sx, pose_sy))
+	draw_texture_rect_region(tex, dest, src, mod)
+	if _flash > 0.0:
+		var ftex := _option3_flash_texture(path)
+		if ftex != null:
+			var flash_alpha := clampf(_flash / FLASH_TIME, 0.0, 1.0)
+			draw_texture_rect_region(ftex, dest, src, Color(1.0, 1.0, 1.0, flash_alpha))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	_draw_boot_sand_scuff(motion)
 	_draw_weapon_smear(motion)
 	_draw_physique_cues(ps)
 	return true
 
 func _draw() -> void:
+	_draw_shadow()
 	if use_option3_sprites and (gladiator_class == GladiatorClass.MURMILLO or TYPE_SHEETS.has(gladiator_class)):
 		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		if _draw_option3_fighter():
@@ -3789,8 +3697,6 @@ func _draw() -> void:
 				_draw_tangle_net()
 			_draw_net_break_particles()
 			return
-	_hide_visual_layers()
-	_draw_shadow()
 	if gladiator_class == GladiatorClass.MURMILLO or TYPE_SHEETS.has(gladiator_class):
 		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		if victory_pose and state != State.DEAD:
@@ -4486,256 +4392,3 @@ func armour_slot_layer_image(kind: int, victory: bool) -> Image:
 					out.set_pixel(gx, y, p)
 	_armour_slot_cache[key] = out
 	return out
-
-
-# ---------------------------------------------------------------------------
-# Job 92: visual transitions, world-locked lighting and ground integration.
-# None of these values changes combat timing or fighter position.
-# ---------------------------------------------------------------------------
-
-class FighterVisualLayer extends Node2D:
-	var owner_fighter: Node2D
-	var layer_kind := 0
-
-	func _draw() -> void:
-		if owner_fighter != null:
-			owner_fighter.call("_draw_visual_layer", self, layer_kind)
-
-
-func _ready() -> void:
-	_ensure_visual_layers()
-
-
-func _ensure_visual_layers() -> void:
-	if _lit_body != null:
-		return
-	_cast_shadow = FighterVisualLayer.new()
-	_cast_shadow.name = "Option3CastShadow"
-	_contact_shadow = FighterVisualLayer.new()
-	_contact_shadow.name = "Option3ContactShadow"
-	_lit_body = FighterVisualLayer.new()
-	_lit_body.name = "Option3LitBody"
-	var layers: Array = [_cast_shadow, _contact_shadow, _lit_body]
-	for i in layers.size():
-		var layer: FighterVisualLayer = layers[i]
-		layer.owner_fighter = self
-		layer.layer_kind = i
-		layer.show_behind_parent = true
-		layer.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-		add_child(layer)
-	var shadow_mat := ShaderMaterial.new()
-	shadow_mat.shader = FIGHTER_SHADOW_SHADER
-	_cast_shadow.material = shadow_mat
-	var light_mat := ShaderMaterial.new()
-	light_mat.shader = FIGHTER_LIGHTING_SHADER
-	_lit_body.material = light_mat
-
-
-func _hide_visual_layers() -> void:
-	for layer in [_cast_shadow, _contact_shadow, _lit_body]:
-		if layer != null:
-			layer.visible = false
-
-
-static func _smooth92(t: float) -> float:
-	var u := clampf(t, 0.0, 1.0)
-	return u * u * (3.0 - 2.0 * u)
-
-
-func _signature_flourish(start: float, end: float) -> int:
-	var u := clampf((_state_time - start) / maxf(end - start, 0.001), 0.0, 1.0)
-	if u < OPT3_SIGNATURE_FLOURISH_END:
-		return 39
-	if u < OPT3_SIGNATURE_GUARD_END:
-		return 38
-	return 0
-
-
-func _visual_input_pending() -> bool:
-	return absf(move_input) > 0.1 or wants_block
-
-
-func _begin_visual_transition(new_state: State) -> void:
-	var previous := state
-	_exit_visual = ""
-	if use_option3_sprites and not _resetting_visuals:
-		var before := swing_motion_state()
-		_blend_from = Vector4(float(before["offset_x"]), float(before["lean_rad"]),
-			float(before["scale_x"]), float(before["scale_y"]))
-		_blend_pending = true
-		_blend_time = 0.0
-		_blend_duration = OPT3_BLEND_FAST if (new_state == State.ATTACK or new_state == State.SPECIAL or new_state == State.DODGE) else OPT3_BLEND_SLOW
-		if new_state == State.IDLE:
-			if previous == State.WALK:
-				_exit_visual = "walk"
-			elif previous == State.BLOCK:
-				_exit_visual = "block"
-	else:
-		_clear_visual_blend()
-
-
-func _clear_visual_blend() -> void:
-	_blend_pending = false
-	_blend_active = false
-	_blend_time = 0.0
-	_blend_delta = Vector4.ZERO
-
-
-func swing_motion_state() -> Dictionary:
-	var m := _base_swing_motion_state()
-	if not use_option3_sprites:
-		return m
-	if _blend_pending:
-		_blend_delta = _blend_from - Vector4(float(m["offset_x"]), float(m["lean_rad"]),
-			float(m["scale_x"]), float(m["scale_y"]))
-		_blend_pending = false
-		_blend_active = true
-	if _blend_active:
-		var remaining := 1.0 - _smooth92(_blend_time / _blend_duration)
-		m["offset_x"] = float(m["offset_x"]) + _blend_delta.x * remaining
-		m["lean_rad"] = float(m["lean_rad"]) + _blend_delta.y * remaining
-		# Attacks and guards keep their natural drawn proportions.
-		if state != State.ATTACK and state != State.SPECIAL and state != State.BLOCK:
-			m["scale_x"] = float(m["scale_x"]) + _blend_delta.z * remaining
-			m["scale_y"] = float(m["scale_y"]) + _blend_delta.w * remaining
-	return m
-
-
-func _advance_visuals(delta: float) -> void:
-	if _blend_active or _blend_pending:
-		_blend_time += delta
-		if _blend_time >= _blend_duration:
-			_clear_visual_blend()
-	if victory_pose:
-		_victory_time += delta
-	if _exit_visual != "":
-		if state != State.IDLE or _visual_input_pending() or _state_time >= OPT3_EXIT_TIME:
-			_exit_visual = ""
-
-
-static func option3_contacts(path: String, idx: int) -> Array:
-	if not _opt3_contact_cache.has(path):
-		var raw := _load_opt3_raw(path)
-		if raw == null:
-			return []
-		var img := raw.get_image()
-		if img == null:
-			return []
-		if img.is_compressed():
-			img.decompress()
-		var all_frames: Array = []
-		for f in OPT3_FRAME_COUNT:
-			var r := option3_frame_rect(f)
-			var spans: Array = []
-			var start := -1
-			for x in OPT3_FRAME_W + 1:
-				var solid := false
-				if x < OPT3_FRAME_W:
-					for y in range(116, 120):
-						if img.get_pixel(int(r.position.x) + x, int(r.position.y) + y).a >= 0.5:
-							solid = true
-							break
-				if solid and start < 0:
-					start = x
-				elif not solid and start >= 0:
-					# Merge tiny gaps so one sole reads as one contact.
-					if not spans.is_empty() and start - int(spans[spans.size() - 1].y) <= 3:
-						var last: Vector2i = spans[spans.size() - 1]
-						spans[spans.size() - 1] = Vector2i(last.x, x)
-					else:
-						spans.append(Vector2i(start, x))
-					start = -1
-			all_frames.append(spans)
-		_opt3_contact_cache[path] = all_frames
-	var frames: Array = _opt3_contact_cache[path]
-	return frames[clampi(idx, 0, OPT3_FRAME_COUNT - 1)]
-
-
-func visual_facing() -> float:
-	# Derive from the actual rendered mirror, including left-handed fighters.
-	if absf(scale.x) > 0.0001:
-		return signf(scale.x)
-	return -1.0 if facing < 0 else 1.0
-
-
-func _sync_visual_layers(tex: Texture2D, path: String, idx: int, sx: float, sy: float, motion: Dictionary) -> void:
-	_ensure_visual_layers()
-	var ox := roundf(float(motion["offset_x"]) / OPT3_SCALE) * OPT3_SCALE
-	var oy := roundf(float(motion["offset_y"]) / OPT3_SCALE) * OPT3_SCALE
-	_visual = {
-		"tex": tex, "path": path, "idx": idx, "sx": sx, "sy": sy,
-		"offset": Vector2(ox, oy), "lean": float(motion["lean_rad"]),
-		"pose": Vector2(float(motion["scale_x"]), float(motion["scale_y"])),
-	}
-	var src := option3_frame_rect(idx)
-	var size := tex.get_size()
-	var dir := visual_facing()
-	var light := _lit_body.material as ShaderMaterial
-	light.set_shader_parameter("frame_rect", Vector4(src.position.x / size.x, src.position.y / size.y,
-		src.size.x / size.x, src.size.y / size.y))
-	light.set_shader_parameter("facing", dir)
-	light.set_shader_parameter("flash", clampf(_flash / FLASH_TIME, 0.0, 1.0) if _flash > 0.0 else 0.0)
-	light.set_shader_parameter("opacity", 1.0)
-	var shadow := _cast_shadow.material as ShaderMaterial
-	shadow.set_shader_parameter("facing", dir)
-	shadow.set_shader_parameter("body_scale", Vector2(sx, sy) / OPT3_SCALE * (_visual["pose"] as Vector2))
-	shadow.set_shader_parameter("lean", float(motion["lean_rad"]))
-	shadow.set_shader_parameter("shadow_projection", Arena.SUN_SHADOW_PROJECTION)
-	_lit_body.position = Vector2(ox, oy)
-	_lit_body.rotation = float(motion["lean_rad"])
-	_lit_body.scale = _visual["pose"]
-	_cast_shadow.position = Vector2(ox, 0.0)
-	_cast_shadow.scale = Vector2.ONE * OPT3_SCALE
-	for layer in [_cast_shadow, _contact_shadow, _lit_body]:
-		layer.visible = true
-		layer.queue_redraw()
-
-
-func _contact_x(native_x: float) -> float:
-	var off: Vector2 = _visual["offset"]
-	var pose: Vector2 = _visual["pose"]
-	return off.x + (native_x - OPT3_ANCHOR.x) * float(_visual["sx"]) * pose.x
-
-
-func _draw_visual_layer(layer: Node2D, kind: int) -> void:
-	if _visual.is_empty():
-		return
-	var tex: Texture2D = _visual["tex"]
-	var src := option3_frame_rect(int(_visual["idx"]))
-	if kind == 0:
-		layer.draw_texture_rect_region(tex, Rect2(-OPT3_ANCHOR, Vector2(OPT3_FRAME_W, OPT3_FRAME_H)), src)
-	elif kind == 2:
-		var sx: float = _visual["sx"]
-		var sy: float = _visual["sy"]
-		layer.draw_texture_rect_region(tex,
-			Rect2(-OPT3_ANCHOR.x * sx, -OPT3_ANCHOR.y * sy, OPT3_FRAME_W * sx, OPT3_FRAME_H * sy), src)
-	else:
-		var px := OPT3_SCALE
-		for span in option3_contacts(str(_visual["path"]), int(_visual["idx"])):
-			var a := _contact_x(float(span.x))
-			var b := _contact_x(float(span.y))
-			var x0 := floorf(a / px) * px
-			var x1 := ceilf(b / px) * px
-			# Tight, dark occlusion directly beneath each contacting sole.
-			layer.draw_rect(Rect2(x0 - px, -px, x1 - x0 + px * 2.0, px), Color(0.19, 0.12, 0.075, 0.42))
-			layer.draw_rect(Rect2(x0, -px, x1 - x0, px), Color(0.15, 0.09, 0.05, 0.78))
-			layer.draw_rect(Rect2(x0 + px, 0.0, maxf(px, x1 - x0 - px * 2.0), px), Color(0.19, 0.12, 0.075, 0.35))
-
-
-func _draw_sand_sink() -> void:
-	if _visual.is_empty():
-		return
-	var px := OPT3_SCALE
-	var warm := Color(0.855, 0.710, 0.455, 0.80)   # ASSUMED sand colours
-	var light := Color(0.900, 0.775, 0.525, 0.72)
-	for span in option3_contacts(str(_visual["path"]), int(_visual["idx"])):
-		var x0 := floorf(_contact_x(float(span.x)) / px) * px
-		var x1 := ceilf(_contact_x(float(span.y)) / px) * px
-		var n := maxi(1, int(roundf((x1 - x0) / px)))
-		for i in range(-1, n + 1):
-			var x := x0 + float(i) * px
-			var edge := i <= 1 or i >= n - 2
-			if edge or (i % 3) != 1:
-				draw_rect(Rect2(x, -px, px, px), warm if i % 2 == 0 else light)
-			if (i == 0 or i == n - 1) and n >= 4:
-				draw_rect(Rect2(x, -px * 2.0, px, px), warm)

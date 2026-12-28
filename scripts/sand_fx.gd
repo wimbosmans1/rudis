@@ -11,7 +11,7 @@ extends Node2D
 ##
 ## Every number is ASSUMED (chosen for the look).
 
-const PIXEL := Arena.ART_SCALE  ## Native Option 3 pixel size (Job 92).
+const PIXEL := 4.0
 const MAX_PUFFS := 90
 const GRAVITY := 260.0
 
@@ -70,7 +70,7 @@ func _watch(f: Fighter, delta: float) -> void:
 	var feet := Vector2(f.position.x, Arena.FLOOR_Y)
 	if st != prev:
 		if st == Fighter.State.DODGE:
-			_burst(feet, 9 if f.use_option3_sprites else 7, "roll", -float(f._dodge_direction))
+			_burst(feet, 7, "roll", -float(f._dodge_direction))
 		elif st == Fighter.State.ATTACK:
 			var is_low := f._current_attack == Fighter.AttackKind.LOW
 			_burst(feet + Vector2(-float(f.facing) * 10.0, 0.0), 7 if is_low else 4, "lunge", -float(f.facing))
@@ -83,23 +83,9 @@ func _watch(f: Fighter, delta: float) -> void:
 			else:
 				_burst(feet, 4, "lunge", -float(f.facing))
 		elif st == Fighter.State.DEAD:
-			t["fall_stage"] = 0
-			if not f.use_option3_sprites:
-				_burst(feet + Vector2(float(f.facing) * 30.0, 0.0), 12, "knockdown", 0.0)
+			_burst(feet + Vector2(float(f.facing) * 30.0, 0.0), 12, "knockdown", 0.0)
 		elif st == Fighter.State.HURT and prev != Fighter.State.DEAD:
 			_burst(feet, 3, "lunge", 0.0)
-	# Job 92: dust coincides with the knee contact and the body hitting the sand.
-	if st == Fighter.State.DEAD and f.use_option3_sprites:
-		var stage := int(t.get("fall_stage", 0))
-		if stage < 1 and f._state_time >= Fighter.OPT3_KNOCKDOWN_KNEE:
-			_burst(feet, 5, "knockdown", 0.0)
-			stage = 1
-		if stage < 2 and f._state_time >= Fighter.OPT3_KNOCKDOWN_IMPACT:
-			_burst(feet + Vector2(float(f.facing) * 18.0, 0.0), 16, "knockdown", 0.0)
-			stage = 2
-		t["fall_stage"] = stage
-	elif st != Fighter.State.DEAD:
-		t["fall_stage"] = 0
 	# Trailing sand while rolling or rushing forward.
 	if st == Fighter.State.DODGE or (st == Fighter.State.SPECIAL and absf(f.position.x - float(t["x"])) > 0.5):
 		t["trail"] = float(t["trail"]) - delta
@@ -112,21 +98,7 @@ func _watch(f: Fighter, delta: float) -> void:
 	t["step_timer"] = maxf(float(t["step_timer"]) - delta, 0.0)
 	var stepping: bool = f._stepping
 	var moved := absf(f.position.x - float(t["x"])) > 0.05
-	if f.use_option3_sprites:
-		# Emit at each drawn foot-contact frame of the four-frame walk.
-		var frame := f.option3_frame_index() if st == Fighter.State.WALK else -1
-		var contact := frame in [1, 22, 2, 23, 15]
-		var last_frame := int(t.get("walk_frame", -1))
-		if contact and frame != last_frame and float(t["step_timer"]) <= 0.0:
-			t["step_timer"] = STEP_GAP
-			var dir := signf(f._walk_anim_dir)
-			var foot := feet + Vector2(-dir * 38.0, 0.0)
-			for i in 2:
-				_spawn(foot + Vector2(_rng.randf_range(-8.0, 8.0), 0.0),
-					Vector2(-dir * _rng.randf_range(10.0, 30.0), -_rng.randf_range(18.0, 36.0)),
-					_rng.randf_range(0.28, 0.42), _rng.randf_range(1.0, 1.6), "step", true)
-		t["walk_frame"] = frame
-	elif bool(t["stepping"]) and not stepping and moved and float(t["step_timer"]) <= 0.0:
+	if bool(t["stepping"]) and not stepping and moved and float(t["step_timer"]) <= 0.0:
 		t["step_timer"] = STEP_GAP
 		var dir := signf(f.position.x - float(t["x"]))
 		_spawn(feet + Vector2(-dir * 14.0 + _rng.randf_range(-4.0, 4.0), 0.0),
@@ -178,23 +150,16 @@ func _draw() -> void:
 	for p in _puffs:
 		var frac := float(p["life"]) / float(p["max_life"])
 		var grow := 1.0 + (1.0 - frac) * 0.8
-		var n := maxi(1, int(roundf(float(p["size"]) * grow)))
+		var s := maxf(PIXEL, roundf(float(p["size"]) * grow) * PIXEL * 0.5)
 		var pos: Vector2 = p["pos"]
 		var x := floorf(pos.x / PIXEL) * PIXEL
-		var y := minf(floorf(pos.y / PIXEL) * PIXEL, Arena.FLOOR_Y)
+		var y := floorf(pos.y / PIXEL) * PIXEL
 		var tone := int(p["tone"])
 		var c: Color = SAND if tone == 0 else (SAND_LIGHT if tone == 1 else SAND_DARK)
 		c.a = clampf(frac * 1.2, 0.0, 0.85)
-		# Cluster of whole native pixels, anchored to the same grid as the fighters.
-		var left := x - floorf(float(n) * 0.5) * PIXEL
-		var rows := maxi(1, int(ceilf(float(n) * 0.6)))
-		draw_rect(Rect2(left, y - float(rows) * PIXEL, float(n) * PIXEL, float(rows) * PIXEL), c)
+		# Chunky pixel cluster: a main block plus two smaller side pixels.
+		draw_rect(Rect2(x - s * 0.5, y - s, s, s), c)
 		var c2 := c
 		c2.a *= 0.7
-		draw_rect(Rect2(left - PIXEL, y - PIXEL, PIXEL, PIXEL), c2)
-		draw_rect(Rect2(left + float(n) * PIXEL, y - float(rows) * PIXEL, PIXEL, PIXEL), c2)
-		if n >= 2:
-			var hi := SAND_LIGHT
-			hi.a = c.a * 0.8
-			draw_rect(Rect2(left + PIXEL * floorf(float(n - 1) * 0.5), y - float(rows + 1) * PIXEL,
-				maxf(1.0, float(n - 1)) * PIXEL, PIXEL), hi)
+		draw_rect(Rect2(x - s * 0.5 - PIXEL, y - PIXEL, PIXEL, PIXEL), c2)
+		draw_rect(Rect2(x + s * 0.5, y - s - PIXEL, PIXEL, PIXEL), c2)
