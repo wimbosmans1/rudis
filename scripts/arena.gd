@@ -269,7 +269,7 @@ func _load_live_3d() -> void:
 	var path: String = str(LIVE_3D_ARENAS[arena_id])
 	_backdrop_3d.load_arena_glb(path)
 	if _backdrop_3d.is_loaded:
-		_backdrop_3d.sync_camera(_cam_x, _cam_zoom, world_center_x())
+		_backdrop_3d.sync_camera(_cam_x, _cam_zoom, world_center_x(), visible_view_rect())
 
 
 func is_live_3d() -> bool:
@@ -407,7 +407,7 @@ func _apply_camera() -> void:
 	if combat_world != null and is_instance_valid(combat_world):
 		combat_world.transform = world_to_screen_transform()
 	if is_live_3d():
-		_backdrop_3d.sync_camera(_cam_x, _cam_zoom, world_center_x())
+		_backdrop_3d.sync_camera(_cam_x, _cam_zoom, world_center_x(), visible_view_rect())
 
 
 func camera_state() -> Dictionary:
@@ -621,14 +621,12 @@ func single_oval_tile(layer: int, k: int) -> Dictionary:
 func _draw_single_oval() -> void:
 	draw_set_transform_matrix(Transform2D.IDENTITY)
 	if is_live_3d():
+		var view3d := visible_view_rect()
+		if _backdrop_3d.current_view_rect() != view3d:
+			_backdrop_3d.sync_camera(_cam_x, _cam_zoom, world_center_x(), view3d)
 		var vp_tex := _backdrop_3d.get_texture()
 		if vp_tex != null:
-			var view3d := visible_view_rect().grow(8.0)
-			if view3d.position.y < 0.0:
-				draw_rect(Rect2(view3d.position.x, view3d.position.y, view3d.size.x, -view3d.position.y + 2.0), Color(0.24, 0.47, 0.76))
-			if view3d.end.y > HEIGHT:
-				draw_rect(Rect2(view3d.position.x, HEIGHT - 2.0, view3d.size.x, view3d.end.y - HEIGHT + 2.0), Color(0.76, 0.59, 0.36))
-			draw_texture_rect(vp_tex, Rect2(0.0, 0.0, WIDTH, HEIGHT), false)
+			draw_texture_rect(vp_tex, view3d, false)
 			return
 	var view := visible_view_rect().grow(8.0)
 	draw_rect(view, OVAL_EDGE_COLOR)

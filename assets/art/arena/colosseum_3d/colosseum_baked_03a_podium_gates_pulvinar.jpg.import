@@ -2,19 +2,19 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dho2yba5hx32q"
-path="res://.godot/imported/colosseum_baked_03_podium_crowd_gates.jpg-ac5c7a81383704657b4e3712e54762a5.ctex"
+uid="uid://2p067lnlxcjv"
+path="res://.godot/imported/colosseum_baked_03a_podium_gates_pulvinar.jpg-374fddf896d68dca0b1f40df23a6321e.ctex"
 metadata={
 "vram_texture": false
 }
 generator_parameters={
-"md5": "b54e48fa15fb7d9cad3538923a35a347"
+"md5": "20050baaa8babbd29dbed449a73a8e67"
 }
 
 [deps]
 
-source_file="res://assets/art/arena/colosseum_3d/colosseum_baked_03_podium_crowd_gates.jpg"
-dest_files=["res://.godot/imported/colosseum_baked_03_podium_crowd_gates.jpg-ac5c7a81383704657b4e3712e54762a5.ctex"]
+source_file="res://assets/art/arena/colosseum_3d/colosseum_baked_03a_podium_gates_pulvinar.jpg"
+dest_files=["res://.godot/imported/colosseum_baked_03a_podium_gates_pulvinar.jpg-374fddf896d68dca0b1f40df23a6321e.ctex"]
 
 [params]
 

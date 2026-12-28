@@ -46,6 +46,7 @@ func _run() -> void:
 
 	_test_glb_and_rig()
 	_test_camera_tracking_and_floor_lock()
+	_test_wide_iphone_fullscreen_frustum()
 	_test_fallback_and_arena_switch()
 
 	print("Job 91 Live-3D tests: %d passed, %d failed" % [_passed, _failed])
@@ -133,3 +134,17 @@ func _test_fallback_and_arena_switch() -> void:
 
 	a.set_arena("colosseum")
 	_check(a.is_live_3d(), "Switching back to Colosseum restores Live-3D backdrop")
+
+func _test_wide_iphone_fullscreen_frustum() -> void:
+	if not a.is_live_3d():
+		return
+	var bd: Arena3DBackdrop = a._backdrop_3d
+	var c := a.world_center_x()
+	# Simulate iPhone 17 Pro 19.5:9 landscape with asymmetric side touch-control strips
+	var wide_vr := Rect2(-114.0, -12.0, 1622.0, 746.0)
+	bd.sync_camera(c, 0.72, c, wide_vr)
+	_check(bd.viewport.size.x > bd.viewport.size.y * 2.0, "SubViewport dynamically expands horizontally for 19.5:9 iPhone landscape")
+	_check(_near(bd.projected_floor_screen_y(), Arena.FLOOR_Y, 0.25), "Asymmetric iPhone wide frustum keeps Z=0 locked to FLOOR_Y=661.0")
+	_check(_near(bd.projected_px_per_m(), Arena3DBackdrop.SCREEN_PX_PER_M * 0.72, 0.6), "Asymmetric iPhone wide frustum preserves 1:1 metric scale")
+	# Restore standard 16:9 rect
+	bd.sync_camera(c, 0.72, c, Rect2(0.0, 0.0, Arena.WIDTH, Arena.HEIGHT))

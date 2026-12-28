@@ -1,11 +1,64 @@
 {
   "glb_path": "/workspace/rudis/assets/art/arena/colosseum_3d/colosseum.glb",
-  "size_bytes": 2416132,
-  "size_mb": 2.304,
-  "total_tris": 35219,
-  "mesh_count": 6,
-  "draw_calls": 6,
-  "elapsed_s": 76.09,
+  "size_bytes": 6005320,
+  "size_mb": 5.727,
+  "total_tris": 106274,
+  "mesh_tris": {
+    "04_sand_clean": 2520,
+    "03a_podium_gates_pulvinar": 18909,
+    "03b_lower_cavea": 7670,
+    "02_upper_cavea_velarium": 65253,
+    "01_skyline": 7935,
+    "imperial_figures": 467,
+    "06_crowd_strips": 3520
+  },
+  "mesh_count": 7,
+  "draw_calls": 7,
+  "textures": [
+    {
+      "mesh": "04_sand_clean",
+      "resolution": "2048x2048",
+      "format": "JPEG",
+      "bytes": 573475
+    },
+    {
+      "mesh": "03a_podium_gates_pulvinar",
+      "resolution": "2048x2048",
+      "format": "JPEG",
+      "bytes": 583912
+    },
+    {
+      "mesh": "03b_lower_cavea",
+      "resolution": "1024x1024",
+      "format": "JPEG",
+      "bytes": 118446
+    },
+    {
+      "mesh": "02_upper_cavea_velarium",
+      "resolution": "2048x2048",
+      "format": "JPEG",
+      "bytes": 547749
+    },
+    {
+      "mesh": "01_skyline",
+      "resolution": "1024x1024",
+      "format": "JPEG",
+      "bytes": 211703
+    },
+    {
+      "mesh": "imperial_figures",
+      "resolution": "512x512",
+      "format": "JPEG",
+      "bytes": 37930
+    },
+    {
+      "mesh": "06_crowd_strips",
+      "resolution": "2048x512",
+      "format": "PNG (RGBA)",
+      "bytes": 57555
+    }
+  ],
+  "elapsed_s": 192.87,
   "arena_id": "colosseum",
   "major_m": 50,
   "minor_m": 48,
