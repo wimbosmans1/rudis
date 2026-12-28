@@ -658,6 +658,8 @@ var opponent: Fighter
 ## Left and right edges of the arena floor. Set by main.gd.
 var arena_left := 60.0
 var arena_right := 1220.0
+## Job 89: enabled by Main so both fighters always fit in the tracking camera.
+var limit_separation := false
 
 ## Filled in by the controller every frame.
 ## -1 = walk left, 0 = stand still, 1 = walk right.
@@ -1472,6 +1474,7 @@ func _physics_process(delta: float) -> void:
 		_face_opponent()
 
 	position.x = clampf(position.x, arena_left, arena_right)
+	enforce_max_separation()
 	queue_redraw()
 
 
@@ -2225,6 +2228,15 @@ func _face_opponent() -> void:
 		scale.x = facing
 
 
+## Stops the moving fighter at the maximum camera separation.
+func enforce_max_separation() -> void:
+	if not limit_separation or opponent == null or not is_instance_valid(opponent):
+		return
+	var gap := position.x - opponent.position.x
+	if absf(gap) > Arena.MAX_FIGHTER_SEPARATION:
+		position.x = clampf(opponent.position.x + signf(gap) * Arena.MAX_FIGHTER_SEPARATION, arena_left, arena_right)
+
+
 func _keep_apart_from_opponent() -> void:
 	if opponent == null or state == State.DODGE or opponent.state == State.DODGE:
 		return
@@ -2907,15 +2919,15 @@ func set_family_friendly_sprites(on: bool) -> void:
 
 
 ## Resolves the exact Option 3 128x128 sprite sheet path for this fighter's
-## class, handedness (scaeva), build, and height (or Family-Friendly toy sheet).
+## class, build, and height (or Family-Friendly toy sheet).
+## Every selected sheet faces right (+x); scale.x = facing turns the fighter
+## toward the opponent. The archived scaeva sheets are mirrored (face left), so
+## left-handed fighters use these same right-facing sheets and keep their
+## scaeva combat bonuses.
 func option3_sheet_path() -> String:
 	var slug := option3_class_slug()
 	if family_friendly_sprites:
-		if is_left_handed:
-			return "res://assets/art/fighters/family_friendly/scaeva/%s_scaeva_sheet.png" % slug
 		return "res://assets/art/fighters/family_friendly/sheets/%s_sheet.png" % slug
-	if is_left_handed:
-		return "res://assets/art/fighters/scaeva/%s_scaeva_sheet.png" % slug
 	var bld := option3_build_variant()
 	if bld != "athletic":
 		return "res://assets/art/fighters/builds/%s/%s_sheet.png" % [bld, slug]

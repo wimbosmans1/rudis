@@ -78,10 +78,21 @@ func _test_job72_fighters() -> void:
 		_check(ResourceLoader.exists(f.option3_sheet_path()), "Heavy build sheet exists: " + f.option3_sheet_path())
 		f.strength = f._base_class_strength
 
-		# Scaeva left-handed sheet
+		# Scaeva left-handed fighters use the right-facing sheet and turn toward the opponent.
 		f.is_left_handed = true
 		var sc_path := f.option3_sheet_path()
-		_check(sc_path.find("/scaeva/") >= 0 and ResourceLoader.exists(sc_path), "Scaeva sheet exists: " + sc_path)
+		_check(sc_path == base_path and ResourceLoader.exists(sc_path), "Scaeva uses the right-facing base sheet: " + sc_path)
+		var sc_other: Fighter = FighterScript.new()
+		f.opponent = sc_other
+		for dir in [1, -1]:
+			f.position.x = 1080.0
+			sc_other.position.x = 1080.0 + float(dir) * 300.0
+			f._face_opponent()
+			_check(f.facing == dir and signf(f.scale.x) == float(dir) and f.option3_sheet_path() == base_path,
+				"Scaeva faces its opponent when direction is %d" % dir)
+		_check(f.is_left_handed and f.has_scaeva_edge_against(sc_other), "Scaeva retains its left-handed combat edge")
+		f.opponent = null
+		sc_other.free()
 
 		# Fatigue posture frames & victory/appeal frames
 		f.state = Fighter.State.IDLE

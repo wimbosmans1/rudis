@@ -4,9 +4,9 @@ const RN = preload("res://scripts/roman_names.gd")
 ## both Quick Duel (title -> fight -> Victory / Defeat -> restart) and
 ## Phase 1 & 2 Career (Slave -> Free Gladiator -> Lanista + Legacy unlocks).
 
-## Where the fighters start, in pixels from the left of the screen.
-const PLAYER_START_X := 400.0
-const OPPONENT_START_X := 880.0
+## Where the fighters start, symmetrically around the centre of the wide world.
+const PLAYER_START_X := Arena.WORLD_CENTER_X - Arena.SPAWN_OFFSET
+const OPPONENT_START_X := Arena.WORLD_CENTER_X + Arena.SPAWN_OFFSET
 ## Wait this long after a knock-out before showing the result.
 const RESULT_DELAY := 1.2
 ## Default AI settings for Quick Duel (restored whenever Quick Duel starts).
@@ -16,17 +16,18 @@ const DEFAULT_AI_BLOCK := 0.8
 ## Sent when a round ends. player_won is true for a Victory.
 signal round_finished(player_won: bool)
 
-@onready var player: Fighter = $Player
-@onready var opponent: Fighter = $Opponent
+@onready var combat_world: Node2D = $CombatWorld
+@onready var player: Fighter = $CombatWorld/Player
+@onready var opponent: Fighter = $CombatWorld/Opponent
 @onready var player_controller: Node = $PlayerController
 @onready var ai_controller: Node = $AIController
 @onready var hud: CanvasLayer = $HUD
 @onready var touch_controls: CanvasLayer = $TouchControls
 @onready var menu: CanvasLayer = $Menu
-@onready var blood_fx: BloodFx = $BloodFx
+@onready var blood_fx: BloodFx = $CombatWorld/BloodFx
 @onready var sfx: Node = $Sfx
 @onready var arena: Arena = $Arena
-@onready var sand_fx: SandFx = $SandFx
+@onready var sand_fx: SandFx = $CombatWorld/SandFx
 
 ## Colour around the arena on phones (behind the touch buttons).
 const STRIP_COLOR := Color(0.13, 0.09, 0.07)
@@ -61,7 +62,12 @@ func _ready() -> void:
 	# Tell every part who it works with.
 	player.opponent = opponent
 	opponent.opponent = player
+	arena.combat_world = combat_world
+	blood_fx.wide_world = true
 	for fighter in [player, opponent]:
+		fighter.arena_left = Arena.WORLD_LEFT
+		fighter.arena_right = Arena.WORLD_RIGHT
+		fighter.limit_separation = true
 		fighter.position.y = Arena.FLOOR_Y
 		fighter.died.connect(_on_fighter_died)
 		fighter.clean_weapon_hit.connect(_on_clean_weapon_hit)
@@ -129,6 +135,7 @@ func _ready() -> void:
 
 	# Sprint 1: verdict scene and new-career slot choice.
 	verdict_scene = VerdictScene.new()
+	verdict_scene.arena = arena
 	add_child(verdict_scene)
 	menu.slot_pick_requested.connect(_on_slot_pick)
 	menu.new_career_slot_pressed.connect(_on_new_career_slot_pressed)
@@ -740,8 +747,13 @@ func _on_fighter_got_hit_fx(result: String, victim: Fighter) -> void:
 func _reset_fighters() -> void:
 	blood_fx.clear_all()
 	sand_fx.clear_all()
+	for fighter in [player, opponent]:
+		fighter.arena_left = Arena.WORLD_LEFT
+		fighter.arena_right = Arena.WORLD_RIGHT
+		fighter.limit_separation = true
 	player.reset(PLAYER_START_X, 1)
 	opponent.reset(OPPONENT_START_X, -1)
+	arena.reset_camera()
 
 
 func _set_controls_enabled(on: bool) -> void:
@@ -751,6 +763,7 @@ func _set_controls_enabled(on: bool) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	player.enforce_max_separation()
 	# Sprint 1: undecided bout stopped by the umpire when time expires.
 	if not round_active:
 		return

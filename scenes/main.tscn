@@ -19,10 +19,12 @@ script = ExtResource("1_main")
 [node name="Arena" type="Node2D" parent="."]
 script = ExtResource("2_arena")
 
-[node name="BloodFx" type="Node2D" parent="."]
+[node name="CombatWorld" type="Node2D" parent="."]
+
+[node name="BloodFx" type="Node2D" parent="CombatWorld"]
 script = ExtResource("10_blood")
 
-[node name="SandFx" type="Node2D" parent="."]
+[node name="SandFx" type="Node2D" parent="CombatWorld"]
 script = ExtResource("11_sand")
 
 [node name="PlayerController" type="Node" parent="."]
@@ -31,8 +33,8 @@ script = ExtResource("3_player")
 [node name="AIController" type="Node" parent="."]
 script = ExtResource("4_ai")
 
-[node name="Player" type="Node2D" parent="."]
-position = Vector2(400, 600)
+[node name="Player" type="Node2D" parent="CombatWorld"]
+position = Vector2(870, 661)
 script = ExtResource("5_fighter")
 display_name = "You - Spiculus (Murmillo)"
 body_color = Color(0.78, 0.16, 0.14, 1)
@@ -41,8 +43,8 @@ move_speed = 210.0
 reach = 115.0
 block_strength = 0.85
 
-[node name="Opponent" type="Node2D" parent="."]
-position = Vector2(880, 600)
+[node name="Opponent" type="Node2D" parent="CombatWorld"]
+position = Vector2(1290, 661)
 script = ExtResource("5_fighter")
 display_name = "Celadus (Retiarius)"
 gladiator_class = 1

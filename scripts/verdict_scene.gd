@@ -56,6 +56,8 @@ const UMPIRE_CENTER_X := 60.0
 var _tex_mitte: Texture2D = null
 var _tex_iugula: Texture2D = null
 var _tex_umpire: Texture2D = null
+## Job 89: the tracking arena camera. Null when the verdict is used standalone.
+var arena: Arena = null
 
 
 func _ready() -> void:
@@ -93,6 +95,8 @@ func has_opaque_curtain() -> bool:
 
 
 func pulvinar_box_rect() -> Rect2:
+	if arena != null and is_instance_valid(arena):
+		return arena.pulvinar_screen_rect(PULVINAR_STANDS_RECT)
 	return PULVINAR_STANDS_RECT
 
 
@@ -113,7 +117,10 @@ func umpire_draw_rect(x: float) -> Rect2:
 	var size := Vector2(64.0, 64.0) * UMPIRE_SCALE
 	if _tex_umpire != null:
 		size = _tex_umpire.get_size() * UMPIRE_SCALE
-	return Rect2(Vector2(x - UMPIRE_CENTER_X * UMPIRE_SCALE, Arena.FLOOR_Y - UMPIRE_GROUND_ROW * UMPIRE_SCALE), size)
+	var rect := Rect2(Vector2(x - UMPIRE_CENTER_X * UMPIRE_SCALE, Arena.FLOOR_Y - UMPIRE_GROUND_ROW * UMPIRE_SCALE), size)
+	if arena != null and is_instance_valid(arena):
+		return Rect2(arena.world_to_screen(rect.position), rect.size * arena.arena_camera_zoom)
+	return rect
 
 
 ## verdict_kind: mitte / iugula / stantes_missi / draw.
@@ -137,7 +144,7 @@ func start(verdict_kind: String, defeated: Fighter, winner: Fighter, level: int,
 	elif loser != null:
 		_umpire_x = loser.position.x + 90.0
 	else:
-		_umpire_x = 640.0
+		_umpire_x = arena.arena_camera_x if _has_arena() else 640.0
 	if loser != null and verdict != "stantes_missi" and verdict != "draw":
 		loser.appeal_pose = true
 		loser.victory_pose = false
@@ -215,8 +222,12 @@ func _draw() -> void:
 	# Umpire steps in from the right gate.
 	if time >= T_UMPIRE * 0.4:
 		var u := clampf((time - T_UMPIRE * 0.4) / T_UMPIRE, 0.0, 1.0)
-		var x := lerpf(1240.0, _umpire_x, u)
+		var entry := 1240.0
+		if _has_arena():
+			entry = arena.screen_to_world(Vector2(1240.0, Arena.FLOOR_Y)).x
+		var x := lerpf(entry, _umpire_x, u)
 		_draw_umpire(x)
+		draw_set_transform_matrix(Transform2D.IDENTITY)
 	# Job 44: Highlight the editor's pulvinar box right inside the live arena stands.
 	if time >= T_UMPIRE:
 		_draw_pulvinar_stands_highlight()
@@ -319,7 +330,17 @@ func _subtitle_base() -> String:
 
 
 ## Summa rudis: tunic, long wooden staff (rudis).
+func _has_arena() -> bool:
+	return arena != null and is_instance_valid(arena)
+
+
+func _world_transform() -> Transform2D:
+	return arena.world_to_screen_transform() if _has_arena() else Transform2D.IDENTITY
+
+
 func _draw_umpire(x: float) -> void:
+	var world := _world_transform()
+	draw_set_transform_matrix(world)
 	var floor_y := Arena.FLOOR_Y
 	# Job 87: two-layer sunlit Roman arena contact shadow so the summa rudis sits planted on the sand.
 	var px := 4.0
@@ -342,18 +363,18 @@ func _draw_umpire(x: float) -> void:
 		var face_left := true
 		if loser != null:
 			face_left = loser.position.x <= x
-		elif x < 640.0:
+		elif x < (Arena.WORLD_CENTER_X if _has_arena() else 640.0):
 			face_left = false
 		var top := floor_y - UMPIRE_GROUND_ROW * UMPIRE_SCALE
 		if face_left:
 			# Sprite faces right; mirror it around x.
-			draw_set_transform(Vector2(x, top), 0.0, Vector2(-UMPIRE_SCALE, UMPIRE_SCALE))
+			draw_set_transform_matrix(world * Transform2D(Vector2(-UMPIRE_SCALE, 0.0), Vector2(0.0, UMPIRE_SCALE), Vector2(x, top)))
 			draw_texture(_tex_umpire, Vector2(-UMPIRE_CENTER_X, 0.0))
-			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			draw_set_transform_matrix(Transform2D.IDENTITY)
 		else:
-			draw_set_transform(Vector2(x, top), 0.0, Vector2(UMPIRE_SCALE, UMPIRE_SCALE))
+			draw_set_transform_matrix(world * Transform2D(Vector2(UMPIRE_SCALE, 0.0), Vector2(0.0, UMPIRE_SCALE), Vector2(x, top)))
 			draw_texture(_tex_umpire, Vector2(-UMPIRE_CENTER_X, 0.0))
-			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			draw_set_transform_matrix(Transform2D.IDENTITY)
 		return
 	# legs
 	draw_rect(Rect2(x - 12, floor_y - 70, 9, 70), Color(0.80, 0.62, 0.46))
@@ -375,11 +396,18 @@ func _draw_umpire(x: float) -> void:
 ## arms and turned thumbs for IUGULA. Drawn along the stands.
 func _draw_crowd_reaction() -> void:
 	var spared := verdict != "iugula"
-	for i in 22:
+	var t := arena.layer_transform(Arena.PARALLAX_STANDS) if _has_arena() else Transform2D.IDENTITY
+	draw_set_transform_matrix(t)
+	var first := -30 if _has_arena() else 0
+	var last := 52 if _has_arena() else 22
+	for i in range(first, last):
 		var x := 70.0 + float(i) * 54.0
-		if editor_plate() != null and x > PLATE_RECT.position.x - 24.0:
+		var sx := (t * Vector2(x, 0.0)).x
+		if _has_arena() and (sx < -80.0 or sx > Arena.WIDTH + 80.0):
+			continue
+		if editor_plate() != null and sx > PLATE_RECT.position.x - 24.0:
 			continue  # the approved pulvinar plate already shows the crowd there
-		var y := 318.0 + float((i * 7) % 3) * 10.0
+		var y := 318.0 + float(posmod(i * 7, 3)) * 10.0
 		var wave := sin(_cloth_phase * 7.0 + float(i)) * 8.0
 		if spared:
 			# waving cloth
@@ -389,6 +417,7 @@ func _draw_crowd_reaction() -> void:
 			# hostile: arm thrust out, thumb turned
 			draw_line(Vector2(x, y + 16), Vector2(x + 14, y - 4), Color(0.80, 0.62, 0.46), 5.0)
 			draw_line(Vector2(x + 14, y - 4), Vector2(x + 26, y + 2 + wave * 0.2), Color(0.86, 0.66, 0.50), 4.0)
+	draw_set_transform_matrix(Transform2D.IDENTITY)
 
 
 ## The editor / emperor in the pulvinar gives the verdict signal: the approved
@@ -398,7 +427,7 @@ func _draw_pulvinar_stands_highlight() -> void:
 	var font := ThemeDB.fallback_font
 	var pulse := 0.72 + 0.24 * sin(_cloth_phase * 5.0)
 	var col := Color(0.92, 0.36, 0.30, pulse) if (verdict_revealed and verdict == "iugula") else Color(0.96, 0.84, 0.44, pulse)
-	var box := PULVINAR_STANDS_RECT
+	var box := pulvinar_box_rect()
 	draw_rect(box, Color(col.r, col.g, col.b, 0.14))
 	draw_rect(box, col, false, 4.0)
 	var tag := Rect2(box.position.x + 8.0, box.position.y - 24.0, box.size.x - 16.0, 22.0)

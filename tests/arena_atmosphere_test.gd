@@ -284,26 +284,24 @@ func _run() -> void:
 	_main.opponent.position.x = 360.0
 	await _wait(120)
 	var left_p: float = arena.parallax
-	var shifts_left := [arena.layer_shift(arena.PARALLAX_SKY), arena.layer_shift(arena.PARALLAX_UPPER), arena.layer_shift(arena.PARALLAX_STANDS)]
-	_main.player.position.x = 920.0
-	_main.opponent.position.x = 1100.0
+	var shifts_left := [arena.layer_shift(arena.PARALLAX_SKY), arena.layer_shift(arena.PARALLAX_UPPER), arena.layer_shift(arena.PARALLAX_STANDS), arena.layer_shift(arena.PARALLAX_PODIUM)]
+	_main.player.position.x = 1540.0
+	_main.opponent.position.x = 1900.0
 	await _wait(120)
 	var right_p: float = arena.parallax
 	_check(left_p < -0.3 and right_p > 0.3, "parallax follows the midpoint of the two fighters (%.2f / %.2f)" % [left_p, right_p])
-	_check(absf(shifts_left[0]) > absf(shifts_left[1]) and absf(shifts_left[1]) > absf(shifts_left[2]),
-		"far layers shift more than near layers %s" % [shifts_left])
-	var margin: float = arena.ART_MARGIN * arena.ART_SCALE
+	_check(absf(shifts_left[0]) < absf(shifts_left[1]) and absf(shifts_left[1]) < absf(shifts_left[2]) and absf(shifts_left[2]) < absf(shifts_left[3]),
+		"far layers shift less than near layers %s" % [shifts_left])
 	var safe := true
-	for p in [-1.0, -0.5, 0.0, 0.5, 1.0, 3.0, -3.0]:
-		arena.parallax = p
-		for f in [arena.PARALLAX_SKY, arena.PARALLAX_UPPER, arena.PARALLAX_STANDS, arena.PARALLAX_PODIUM]:
-			if absf(arena.layer_shift(f)) > margin:
-				safe = false
-	_check(safe, "parallax shift is clamped inside the extra art margin (no edge gaps)")
-	_check(arena.layer_shift(arena.PARALLAX_PODIUM) == 0.0, "the sand floor and podium do not shift (gameplay coordinates unchanged)")
+	for pair in [[arena.SKY, arena.PARALLAX_SKY], [arena.UPPER, arena.PARALLAX_UPPER], [arena.STANDS, arena.PARALLAX_STANDS], [arena.PODIUM, arena.PARALLAX_PODIUM]]:
+		var tiles: Array = arena.layer_tiles(pair[0], pair[1])
+		if tiles.is_empty() or (tiles[0]["rect"] as Rect2).position.x > 0.0 or (tiles[tiles.size() - 1]["rect"] as Rect2).end.x < arena.WIDTH:
+			safe = false
+	_check(safe, "repeated parallax layers cover the screen (no edge gaps)")
+	_check(arena.layer_shift(arena.PARALLAX_PODIUM) < 0.0, "the podium shifts as the camera scrolls right")
 	_check(_main.player.position.y == arena.FLOOR_Y and arena.FLOOR_Y == 661.0 and arena.WIDTH == 1280.0 and arena.HEIGHT == 720.0,
 		"1280x720 layout and foreground floor line (661.0)")
-	_check(_main.player.position.x == 920.0, "parallax does not move the fighters")
+	_check(_main.player.position.x == 1540.0, "parallax does not move the fighters")
 
 	# Dynamic shadows: the draw code changes with state.
 	var src := FileAccess.get_file_as_string("res://scripts/fighter.gd")

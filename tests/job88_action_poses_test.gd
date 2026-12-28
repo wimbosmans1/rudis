@@ -147,6 +147,14 @@ func _test_sheets() -> void:
 				_check(exact, "%s new frames exactly mirror the right-handed sheet" % rel)
 	_check(count == 60, "All 60 fighter sheets checked (got %d)" % count)
 
+func _alpha_diff(a: Image, b: Image) -> int:
+	var n := 0
+	for y in range(0, 128, 2):
+		for x in range(0, 128, 2):
+			if (a.get_pixel(x, y).a >= 0.5) != (b.get_pixel(x, y).a >= 0.5):
+				n += 1
+	return n
+
 func _natural(m: Dictionary) -> bool:
 	return is_equal_approx(float(m["scale_x"]), 1.0) and is_equal_approx(float(m["scale_y"]), 1.0)
 
@@ -171,6 +179,23 @@ func _test_runtime() -> void:
 				a.set_family_friendly_sprites(family)
 				a.is_left_handed = lefty
 				var label := "%s family=%s left=%s" % [a.option3_class_slug(), str(family), str(lefty)]
+				var selected := a.option3_sheet_path()
+				var selected_img := (load(selected) as Texture2D).get_image()
+				if selected_img.is_compressed():
+					selected_img.decompress()
+				selected_img.convert(Image.FORMAT_RGBA8)
+				var reference_rel := ("family_friendly/sheets/%s_sheet.png" if family else "sheets/%s_sheet.png") % [a.option3_class_slug()]
+				var reference := _frame(_load_sheet(reference_rel), 0)
+				var actual := _frame(selected_img, 0)
+				var actual_mirror := _frame(selected_img, 0, true)
+				_check(selected.find("/scaeva/") < 0 and _alpha_diff(actual, reference) < _alpha_diff(actual_mirror, reference),
+					"%s selects a right-facing sprite sheet" % label)
+				for dir in [1, -1]:
+					b.position.x = a.position.x + float(dir) * 300.0
+					a._face_opponent()
+					_check(a.facing == dir and signf(a.scale.x) == float(dir), "%s faces opponent in direction %d" % [label, dir])
+				b.position.x = 920.0
+				a.reset(300.0, -1 if lefty else 1)
 
 				var data: Dictionary = a.attack_timing(Fighter.AttackKind.LOW)
 				var total: float = float(data["windup"]) + float(data["active"]) + float(data["recovery"])

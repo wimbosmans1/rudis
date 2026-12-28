@@ -10,9 +10,9 @@ extends Node2D
 ##     wave their arms while the crowd is excited (hits, blocks, knock-outs);
 ##  4. podium wall, imperial pulvinar box, barred gates and the raked sand.
 ##
-## The parallax is a small horizontal shift driven by the midpoint of the two
-## fighters. Every layer is wider than the screen, and the shift is clamped,
-## so no edge gap can appear and gameplay coordinates never move.
+## Job 89: a smooth camera follows the midpoint of the two fighters across a
+## wide world. Every layer is mirrored and repeated beyond the visible screen,
+## so no edge gap can appear. Arena itself draws in screen space.
 
 ## Arena native Option 3 canvas (Job 73): 552x270 layers with 480x270 visible
 ## area and 36 native px (96 screen px) spare parallax margin on each side.
@@ -31,12 +31,34 @@ const PODIUM_WALL_Y := 600.0
 ## wall (61 px ahead of the wall, 59 px above the bottom edge of the arena).
 const FLOOR_NATIVE_Y := 248.0
 const FLOOR_Y := 661.0
-## Largest shift of the far layer, in screen pixels (well inside the margin).
-const PARALLAX_MAX := 40.0
-const PARALLAX_SKY := 1.0
-const PARALLAX_UPPER := 0.65
-const PARALLAX_STANDS := 0.35
-const PARALLAX_PODIUM := 0.0
+## Job 89: wide scrollable world (ASSUMED). WIDTH and HEIGHT remain the
+## reference viewport used by the HUD and phone layout.
+const WORLD_WIDTH := 2160.0
+const WORLD_CENTER_X := 1080.0
+const WORLD_LEFT := 140.0
+const WORLD_RIGHT := 2020.0
+const MAX_FIGHTER_SEPARATION := 980.0
+const SPAWN_OFFSET := 210.0
+
+const ZOOM_CLOSE := 1.05
+const ZOOM_MID := 1.0
+const ZOOM_WIDE := 0.92
+const CAMERA_FOLLOW_RATE := 5.5
+const CAMERA_ZOOM_RATE := 3.2
+const FRAME_MARGIN := 110.0
+## Extra background drawn beyond the visible viewport on each side (ASSUMED).
+const OVERSCAN := 640.0
+const DETAIL_PIXEL := ART_SCALE
+## First native row of podium.png that is entirely sand.
+const SAND_NATIVE_Y := 230.0
+
+## Fraction of the camera's horizontal movement applied to each depth layer.
+const PARALLAX_SAND := 1.0
+const PARALLAX_PODIUM := 0.78
+const PARALLAX_DUST := 0.62
+const PARALLAX_STANDS := 0.48
+const PARALLAX_UPPER := 0.26
+const PARALLAX_SKY := 0.10
 
 const SKY := preload("res://assets/art/arena/sky.png")
 const UPPER := preload("res://assets/art/arena/upper.png")
@@ -65,11 +87,42 @@ var crowd_frame := 0
 var arena_id: String = HistoricalData.DEFAULT_ARENA_ID
 var _theme: Dictionary = {}
 var _time := 0.0
+var _cam_x := WORLD_CENTER_X
+var _cam_zoom := ZOOM_MID
+var combat_world: Node2D = null
+var _sand_details: Array[Dictionary] = []
+var arena_camera_x: float:
+	get:
+		return _cam_x
+var arena_camera_zoom: float:
+	get:
+		return _cam_zoom
 
 
 func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	process_priority = 10
+	_build_sand_details()
 	set_arena(arena_id)
+
+
+func _build_sand_details() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 89
+	_sand_details.clear()
+	for i in 150:
+		var x := rng.randf_range(-1600.0, WORLD_WIDTH + 1600.0)
+		var depth := rng.randf_range(0.0, 1.0)
+		_sand_details.append({
+			"x": _snap(x),
+			"y": _snap(lerpf(SAND_NATIVE_Y * ART_SCALE + 5.0, HEIGHT - 5.0, depth)),
+			"kind": i % 5,
+			"size": 1 + int(depth * 1.6),
+		})
+
+
+static func _snap(v: float) -> float:
+	return roundf(v / DETAIL_PIXEL) * DETAIL_PIXEL
 
 
 ## Switches the visual atmosphere & distant landmarks to a historical venue.
@@ -111,28 +164,240 @@ func _process(delta: float) -> void:
 		crowd_frame = int(_time / CHEER_FRAME_TIME) % CROWD_CHEER.size()
 	else:
 		crowd_frame = int(_time / IDLE_FRAME_TIME) % CROWD_IDLE.size()
-	var target := 0.0
-	if fighters.size() == 2 and is_instance_valid(fighters[0]) and is_instance_valid(fighters[1]):
-		var mid := (fighters[0].position.x + fighters[1].position.x) * 0.5
-		target = clampf((mid - WIDTH * 0.5) / (WIDTH * 0.5), -1.0, 1.0)
-	parallax = lerpf(parallax, target, clampf(delta * 3.0, 0.0, 1.0))
+	update_camera(delta)
 	queue_redraw()
 
 
-## Horizontal shift of a layer with the given parallax factor, in screen px.
+static func target_zoom_for_distance(dist: float) -> float:
+	if dist <= 260.0:
+		return ZOOM_CLOSE
+	if dist <= 520.0:
+		return lerpf(ZOOM_CLOSE, ZOOM_MID, (dist - 260.0) / 260.0)
+	if dist < 860.0:
+		return lerpf(ZOOM_MID, ZOOM_WIDE, (dist - 520.0) / 340.0)
+	return ZOOM_WIDE
+
+
+static func camera_bounds(z: float) -> Vector2:
+	var half := WIDTH * 0.5 / z
+	return Vector2(half, WORLD_WIDTH - half)
+
+
+func _has_fighters() -> bool:
+	return fighters.size() == 2 and is_instance_valid(fighters[0]) and is_instance_valid(fighters[1])
+
+
+func update_camera(delta: float) -> void:
+	if _has_fighters():
+		var mid := (fighters[0].position.x + fighters[1].position.x) * 0.5
+		var dist := absf(fighters[0].position.x - fighters[1].position.x)
+		_cam_zoom = clampf(lerpf(_cam_zoom, target_zoom_for_distance(dist), clampf(delta * CAMERA_ZOOM_RATE, 0.0, 1.0)), ZOOM_WIDE, ZOOM_CLOSE)
+		var bounds := camera_bounds(_cam_zoom)
+		var target := clampf(mid, bounds.x, bounds.y)
+		_cam_x = lerpf(_cam_x, target, clampf(delta * CAMERA_FOLLOW_RATE, 0.0, 1.0))
+		# Safety framing: even during a fast roll or knockback, keep both fighters
+		# inside the view with room behind them.
+		var reach := (WIDTH * 0.5 - FRAME_MARGIN) / _cam_zoom
+		var lo := maxf(fighters[0].position.x, fighters[1].position.x) - reach
+		var hi := minf(fighters[0].position.x, fighters[1].position.x) + reach
+		if lo <= hi:
+			_cam_x = clampf(_cam_x, lo, hi)
+		_cam_x = clampf(_cam_x, bounds.x, bounds.y)
+	_apply_camera()
+
+
+## Snaps the camera to the fighters at the start of a bout.
+func reset_camera() -> void:
+	if _has_fighters():
+		var mid := (fighters[0].position.x + fighters[1].position.x) * 0.5
+		var dist := absf(fighters[0].position.x - fighters[1].position.x)
+		_cam_zoom = target_zoom_for_distance(dist)
+		var bounds := camera_bounds(_cam_zoom)
+		_cam_x = clampf(mid, bounds.x, bounds.y)
+	else:
+		_cam_x = WORLD_CENTER_X
+		_cam_zoom = ZOOM_MID
+	_apply_camera()
+	queue_redraw()
+
+
+func _apply_camera() -> void:
+	parallax = clampf((_cam_x - WORLD_CENTER_X) / (WORLD_CENTER_X - WIDTH * 0.5), -1.0, 1.0)
+	if combat_world != null and is_instance_valid(combat_world):
+		combat_world.transform = world_to_screen_transform()
+
+
+func camera_state() -> Dictionary:
+	return {
+		"x": _cam_x,
+		"zoom": _cam_zoom,
+		"floor_y": FLOOR_Y,
+		"bounds": camera_bounds(_cam_zoom),
+	}
+
+
+## World coordinates -> the 1280x720 arena view. Zoom pivots on FLOOR_Y.
+func world_to_screen_transform() -> Transform2D:
+	return Transform2D(
+		Vector2(_cam_zoom, 0.0), Vector2(0.0, _cam_zoom),
+		Vector2(WIDTH * 0.5 - _cam_x * _cam_zoom, FLOOR_Y * (1.0 - _cam_zoom)))
+
+
+func world_to_screen(p: Vector2) -> Vector2:
+	return world_to_screen_transform() * p
+
+
+func screen_to_world(p: Vector2) -> Vector2:
+	return world_to_screen_transform().affine_inverse() * p
+
+
+## Horizontal shift of a layer with the given parallax factor, before zoom.
 func layer_shift(factor: float) -> float:
-	var limit := minf(PARALLAX_MAX, ART_MARGIN * ART_SCALE)
-	return clampf(-parallax * PARALLAX_MAX * factor, -limit, limit)
+	return -(_cam_x - WORLD_CENTER_X) * factor
 
 
-func _draw_layer(tex: Texture2D, factor: float, tint: Color = Color.WHITE) -> void:
+## Maps the original centred artwork coordinates of a layer into the view.
+func layer_transform(factor: float) -> Transform2D:
+	return Transform2D(
+		Vector2(_cam_zoom, 0.0), Vector2(0.0, _cam_zoom),
+		Vector2(WIDTH * 0.5 + (-WIDTH * 0.5 + layer_shift(factor)) * _cam_zoom, FLOOR_Y * (1.0 - _cam_zoom)))
+
+
+## The whole device viewport in Main's coordinates. On phones this includes the
+## areas beside or below the 16:9 fighting view where the touch buttons sit.
+func visible_view_rect() -> Rect2:
+	var view := Rect2(Vector2.ZERO, Vector2(WIDTH, HEIGHT))
+	if is_inside_tree():
+		var parent := get_parent() as Node2D
+		if parent != null:
+			var vp := get_viewport().get_visible_rect()
+			var inv := parent.get_global_transform().affine_inverse()
+			var a := inv * vp.position
+			var b := inv * vp.end
+			if b.x > a.x and b.y > a.y:
+				view = view.merge(Rect2(a, b - a))
+	return view
+
+
+## Screen-space tiles covering the view, with alternating mirrored copies.
+func layer_tiles(tex: Texture2D, factor: float) -> Array[Dictionary]:
+	var tiles: Array[Dictionary] = []
 	var size := Vector2(tex.get_width(), tex.get_height()) * ART_SCALE
-	var x := -ART_MARGIN * ART_SCALE + layer_shift(factor)
-	draw_texture_rect(tex, Rect2(Vector2(x, 0.0), size), false, tint)
+	var t := layer_transform(factor)
+	var view := visible_view_rect().grow(OVERSCAN)
+	var inv := t.affine_inverse()
+	var left := (inv * view.position).x
+	var right := (inv * view.end).x
+	var origin := -ART_MARGIN * ART_SCALE
+	var first := int(floorf((left - origin) / size.x))
+	var last := int(floorf((right - origin) / size.x))
+	for k in range(first, last + 1):
+		var x := origin + float(k) * size.x
+		var p0 := t * Vector2(x, 0.0)
+		var p1 := t * Vector2(x + size.x, size.y)
+		tiles.append({
+			"index": k,
+			"local_x": x,
+			"mirrored": posmod(k, 2) == 1,
+			"rect": Rect2(p0, p1 - p0),
+		})
+	return tiles
+
+
+func _draw_layer_seamless(tex: Texture2D, factor: float, tint: Color = Color.WHITE, from_native_y: float = 0.0) -> void:
+	var t := layer_transform(factor)
+	var w := float(tex.get_width()) * ART_SCALE
+	var h := float(tex.get_height()) * ART_SCALE
+	var y := from_native_y * ART_SCALE
+	for tile in layer_tiles(tex, factor):
+		var x: float = tile["local_x"]
+		if bool(tile["mirrored"]):
+			var mirror := Transform2D(Vector2(-1.0, 0.0), Vector2(0.0, 1.0), Vector2(x + w, 0.0))
+			draw_set_transform_matrix(t * mirror)
+		else:
+			draw_set_transform_matrix(t * Transform2D(Vector2.RIGHT, Vector2.DOWN, Vector2(x, 0.0)))
+		if from_native_y <= 0.0:
+			draw_texture_rect(tex, Rect2(0.0, 0.0, w, h), false, tint)
+		else:
+			draw_texture_rect_region(tex, Rect2(0.0, y, w, h - y),
+				Rect2(0.0, from_native_y, float(tex.get_width()), float(tex.get_height()) - from_native_y), tint)
+	draw_set_transform_matrix(Transform2D.IDENTITY)
+
+
+## Fills the strips revealed above and below the artwork when zooming out, and
+## the rest of a portrait phone, by mirroring the sky and the sand vertically.
+func _draw_vertical_extensions(sky_tint: Color, podium_tint: Color) -> void:
+	var view := visible_view_rect().grow(8.0)
+	var t := layer_transform(PARALLAX_SKY)
+	var top := (t * Vector2(0.0, 0.0)).y
+	var bottom := (t * Vector2(0.0, HEIGHT)).y
+	if view.position.y < top:
+		_draw_vertical_strip(SKY, PARALLAX_SKY, sky_tint, 0.0, 33.0, top, view.position.y, true)
+	if view.end.y > bottom:
+		_draw_vertical_strip(PODIUM, PARALLAX_SAND, podium_tint, SAND_NATIVE_Y, float(PODIUM.get_height()) - SAND_NATIVE_Y, bottom, view.end.y, false)
+	# Portrait screens have large areas above and below the fighting view.
+	# Fade repeated artwork there into calm sky and sand tones.
+	var sky_col := Color(0.58, 0.72, 0.82) * sky_tint
+	sky_col.a = 1.0
+	var sand_col := Color(0.76, 0.59, 0.36) * podium_tint
+	sand_col.a = 1.0
+	if view.position.y < -120.0:
+		_draw_vertical_fade(view, 0.0, -240.0, sky_col)
+	if view.end.y > HEIGHT + 120.0:
+		_draw_vertical_fade(view, HEIGHT, HEIGHT + 160.0, sand_col)
+	draw_set_transform_matrix(Transform2D.IDENTITY)
+
+
+func _draw_vertical_fade(view: Rect2, start_y: float, end_y: float, col: Color) -> void:
+	draw_set_transform_matrix(Transform2D.IDENTITY)
+	var clear := Color(col.r, col.g, col.b, 0.0)
+	var x0 := view.position.x
+	var x1 := view.end.x
+	draw_polygon(PackedVector2Array([Vector2(x0, start_y), Vector2(x1, start_y), Vector2(x1, end_y), Vector2(x0, end_y)]),
+		PackedColorArray([clear, clear, col, col]))
+	if end_y < start_y and view.position.y < end_y:
+		draw_rect(Rect2(x0, view.position.y, view.size.x, end_y - view.position.y), col)
+	elif end_y > start_y and view.end.y > end_y:
+		draw_rect(Rect2(x0, end_y, view.size.x, view.end.y - end_y), col)
+
+
+func _draw_vertical_strip(tex: Texture2D, factor: float, tint: Color, src_y: float, src_h: float, edge: float, limit: float, upward: bool) -> void:
+	var h := src_h * ART_SCALE * _cam_zoom
+	var count := int(ceilf(absf(limit - edge) / h))
+	for tile in layer_tiles(tex, factor):
+		var r: Rect2 = tile["rect"]
+		var mirrored: bool = tile["mirrored"]
+		for k in count:
+			var flip := k % 2 == 0
+			var y0 := edge - float(k + 1) * h if upward else edge + float(k) * h
+			var sx := -1.0 if mirrored else 1.0
+			var sy := -1.0 if flip else 1.0
+			var origin := Vector2(r.end.x if mirrored else r.position.x, y0 + h if flip else y0)
+			draw_set_transform_matrix(Transform2D(Vector2(sx, 0.0), Vector2(0.0, sy), origin))
+			draw_texture_rect_region(tex, Rect2(0.0, 0.0, r.size.x, h),
+				Rect2(0.0, src_y, float(tex.get_width()), src_h), tint)
+	draw_set_transform_matrix(Transform2D.IDENTITY)
+
+
+## Screen rectangle of the visible pulvinar nearest the centre of the view.
+func pulvinar_screen_rect(base: Rect2) -> Rect2:
+	var t := layer_transform(PARALLAX_PODIUM)
+	var w := float(PODIUM.get_width()) * ART_SCALE
+	var best := Rect2(t * base.position, base.size * _cam_zoom)
+	var best_d := INF
+	for k in range(-3, 4):
+		var r := Rect2(base.position + Vector2(float(k) * w, 0.0), base.size)
+		var sr := Rect2(t * r.position, r.size * _cam_zoom)
+		var d := absf(sr.get_center().x - WIDTH * 0.5)
+		if d < best_d:
+			best_d = d
+			best = sr
+	return best
 
 
 func _draw_landmark(landmark: String) -> void:
-	var shift := layer_shift(PARALLAX_SKY * 0.9)
+	var shift := 0.0
+	draw_set_transform_matrix(layer_transform(PARALLAX_SKY))
 	match landmark:
 		"vesuvius":
 			# Smoking Mount Vesuvius silhouette behind Pompeii's upper arches
@@ -150,7 +415,7 @@ func _draw_landmark(landmark: String) -> void:
 			draw_circle(peak + Vector2(104.0, -30.0), 28.0, Color(0.88, 0.86, 0.88, 0.16))
 		"coastal_bay":
 			# Sunlit Bay of Pozzuoli shimmer strip on the horizon
-			draw_rect(Rect2(Vector2(-40.0 + shift, 148.0), Vector2(WIDTH + 80.0, 44.0)), Color(0.24, 0.52, 0.74, 0.38))
+			draw_rect(Rect2(Vector2(-4000.0 + shift, 148.0), Vector2(WIDTH + 8000.0, 44.0)), Color(0.24, 0.52, 0.74, 0.38))
 			draw_rect(Rect2(Vector2(180.0 + shift, 160.0), Vector2(260.0, 6.0)), Color(0.85, 0.94, 1.0, 0.30))
 			draw_rect(Rect2(Vector2(760.0 + shift, 168.0), Vector2(220.0, 6.0)), Color(0.85, 0.94, 1.0, 0.28))
 		"alpine_ridge":
@@ -166,7 +431,7 @@ func _draw_landmark(landmark: String) -> void:
 			]), Color(0.46, 0.52, 0.64, 0.42))
 		"desert_palms":
 			# Warm North African haze & distant oasis palms at El Djem
-			draw_rect(Rect2(Vector2(-40.0 + shift, 0.0), Vector2(WIDTH + 80.0, 190.0)), Color(0.95, 0.66, 0.28, 0.14))
+			draw_rect(Rect2(Vector2(-4000.0 + shift, 0.0), Vector2(WIDTH + 8000.0, 190.0)), Color(0.95, 0.66, 0.28, 0.14))
 			for px in [160.0, 230.0, 1060.0, 1130.0]:
 				var bx: float = px + shift
 				draw_rect(Rect2(Vector2(bx - 4.0, 128.0), Vector2(8.0, 64.0)), Color(0.44, 0.30, 0.16, 0.65))
@@ -199,11 +464,131 @@ func _draw() -> void:
 	var podium_tint: Color = _theme.get("podium_tint", Color.WHITE)
 	var landmark: String = str(_theme.get("landmark", "none"))
 
-	_draw_layer(SKY, PARALLAX_SKY, sky_tint)
+	_draw_vertical_extensions(sky_tint, podium_tint)
+	_draw_layer_seamless(SKY, PARALLAX_SKY, sky_tint)
 	if landmark != "none":
 		_draw_landmark(landmark)
-	_draw_layer(UPPER, PARALLAX_UPPER, upper_tint)
-	_draw_layer(VELARIUM[velarium_frame], PARALLAX_UPPER, velarium_tint)
-	_draw_layer(STANDS, PARALLAX_STANDS, stands_tint)
-	_draw_layer(CROWD_CHEER[crowd_frame] if is_excited() else CROWD_IDLE[crowd_frame], PARALLAX_STANDS, Color.WHITE)
-	_draw_layer(PODIUM, PARALLAX_PODIUM, podium_tint)
+		draw_set_transform_matrix(Transform2D.IDENTITY)
+	_draw_layer_seamless(UPPER, PARALLAX_UPPER, upper_tint)
+	_draw_layer_seamless(VELARIUM[velarium_frame], PARALLAX_UPPER, velarium_tint)
+	_draw_layer_seamless(STANDS, PARALLAX_STANDS, stands_tint)
+	_draw_layer_seamless(CROWD_CHEER[crowd_frame] if is_excited() else CROWD_IDLE[crowd_frame], PARALLAX_STANDS, Color.WHITE)
+	_draw_haze()
+	_draw_layer_seamless(PODIUM, PARALLAX_PODIUM, podium_tint)
+	# The foreground sand scrolls with the fighters; the podium wall above it
+	# moves more slowly.
+	_draw_layer_seamless(PODIUM, PARALLAX_SAND, podium_tint, SAND_NATIVE_Y)
+	_draw_sand_details()
+	_draw_sunlight_and_dust()
+	draw_set_transform_matrix(Transform2D.IDENTITY)
+
+
+func _draw_haze() -> void:
+	var view := visible_view_rect().grow(OVERSCAN)
+	var t := layer_transform(PARALLAX_STANDS)
+	draw_set_transform_matrix(Transform2D.IDENTITY)
+	var bands := 12
+	for i in bands:
+		var u := float(i) / float(bands - 1)
+		var y0 := lerpf(440.0, 604.0, float(i) / float(bands))
+		var y1 := lerpf(440.0, 604.0, float(i + 1) / float(bands))
+		var a := 0.16 * sin(u * PI * 0.85 + 0.15)
+		var sy0 := (t * Vector2(0.0, y0)).y
+		var sy1 := (t * Vector2(0.0, y1)).y
+		draw_rect(Rect2(view.position.x, sy0, view.size.x, sy1 - sy0), Color(1.0, 0.86, 0.62, maxf(a, 0.0)))
+
+
+func _pixel_rect(x: float, y: float, w: float, h: float, col: Color) -> void:
+	draw_rect(Rect2(_snap(x), _snap(y), w * DETAIL_PIXEL, h * DETAIL_PIXEL), col)
+
+
+func _draw_sand_details() -> void:
+	var t := world_to_screen_transform()
+	draw_set_transform_matrix(t)
+	var view := visible_view_rect()
+	var left := (t.affine_inverse() * view.position).x - 500.0
+	var right := (t.affine_inverse() * view.end).x + 500.0
+	var dark := Color(0.55, 0.40, 0.22, 0.20)
+	var light := Color(1.0, 0.91, 0.69, 0.25)
+	var chalk := Color(1.0, 0.95, 0.80, 0.20)
+
+	# Faint curved rake marks, fixed in world space across the fighting floor.
+	var spacing := 470.0
+	var first := int(floorf((left - WORLD_LEFT) / spacing)) - 1
+	var last := int(ceilf((right - WORLD_LEFT) / spacing)) + 1
+	for k in range(first, last + 1):
+		var cx := WORLD_LEFT + (float(k) + 0.5) * spacing
+		for ring in 3:
+			var rx := 150.0 + float(ring) * 55.0
+			var ry := 13.0 + float(ring) * 9.0
+			var cy := 657.0
+			for j in 48:
+				var angle := TAU * float(j) / 48.0
+				var x := cx + cos(angle) * rx
+				var y := cy + sin(angle) * ry
+				if y < SAND_NATIVE_Y * ART_SCALE + 4.0 or y > HEIGHT - 3.0:
+					continue
+				_pixel_rect(x, y, 5.0, 1.0, chalk if ring == 1 else dark)
+
+	# Short perspective furrows spreading toward the foreground.
+	for d in _sand_details:
+		var x: float = d["x"]
+		if x < left or x > right:
+			continue
+		var y: float = d["y"]
+		var kind: int = d["kind"]
+		var n := float(d["size"])
+		match kind:
+			0, 1:
+				var slope := (x - WORLD_CENTER_X) / WORLD_WIDTH
+				for j in 4:
+					_pixel_rect(x + float(j) * (4.0 + slope * 5.0) * DETAIL_PIXEL, y + float(j) * DETAIL_PIXEL * 0.5, 4.0, 1.0, dark if kind == 0 else light)
+			2, 3:
+				_pixel_rect(x, y, n + 1.0, 1.0, Color(0.48, 0.34, 0.19, 0.38))
+				_pixel_rect(x, y - DETAIL_PIXEL, n, 1.0, Color(0.96, 0.84, 0.59, 0.48))
+			4:
+				var tuft := Color(0.62, 0.49, 0.25, 0.42)
+				_pixel_rect(x, y, 1.0, 1.0, tuft)
+				_pixel_rect(x - DETAIL_PIXEL, y - DETAIL_PIXEL, 1.0, 1.0, tuft)
+				_pixel_rect(x + DETAIL_PIXEL, y - 2.0 * DETAIL_PIXEL, 1.0, 2.0, tuft)
+	draw_set_transform_matrix(Transform2D.IDENTITY)
+
+
+func _draw_sunlight_and_dust() -> void:
+	var t := layer_transform(PARALLAX_DUST)
+	draw_set_transform_matrix(t)
+	var view := visible_view_rect()
+	var inv := t.affine_inverse()
+	var left := (inv * view.position).x - 700.0
+	var right := (inv * view.end).x + 700.0
+
+	# Soft diagonal sunbeams, each made of nested translucent strips.
+	for i in range(-3, 6):
+		var x := float(i) * 430.0 + 120.0
+		if x < left - 500.0 or x > right + 500.0:
+			continue
+		var pulse := 0.85 + 0.15 * sin(_time * 0.45 + float(i) * 1.7)
+		for layer in 3:
+			var spread := 1.0 - float(layer) * 0.28
+			var w0 := 95.0 * spread
+			var w1 := 230.0 * spread
+			var pts := PackedVector2Array([
+				Vector2(x - w0 * 0.5, 0.0),
+				Vector2(x + w0 * 0.5, 0.0),
+				Vector2(x + 300.0 + w1 * 0.5, FLOOR_Y),
+				Vector2(x + 300.0 - w1 * 0.5, FLOOR_Y),
+			])
+			var top_col := Color(1.0, 0.91, 0.66, 0.045 * pulse)
+			var bot_col := Color(1.0, 0.91, 0.66, 0.008 * pulse)
+			draw_polygon(pts, PackedColorArray([top_col, top_col, bot_col, bot_col]))
+
+	for i in 90:
+		var base_x := float((i * 397) % 3000) - 700.0
+		var base_y := 90.0 + float((i * 173) % 550)
+		var x := base_x + sin(_time * 0.23 + float(i) * 1.31) * 38.0 + cos(_time * 0.17 + float(i)) * 30.0
+		var y := base_y + cos(_time * 0.31 + float(i) * 0.77) * 18.0
+		if x < left or x > right:
+			continue
+		var alpha := 0.22 + 0.20 * (0.5 + 0.5 * sin(_time * 1.1 + float(i) * 2.1))
+		_pixel_rect(x, y, 1.0, 1.0, Color(1.0, 0.87, 0.55, alpha))
+	draw_set_transform_matrix(Transform2D.IDENTITY)

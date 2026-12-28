@@ -123,8 +123,19 @@ func _run() -> void:
 
 		_main.player.is_left_handed = true
 		var p_sc: String = _main.player.option3_sheet_path()
-		_check(p_sc.find("/family_friendly/scaeva/") >= 0, "%s FF scaeva sheet path: %s" % [Fighter.class_name_of(kind), p_sc])
+		_check(p_sc == p_norm and p_sc.find("/family_friendly/sheets/") >= 0, "%s FF scaeva uses right-facing sheet: %s" % [Fighter.class_name_of(kind), p_sc])
 		_check(ResourceLoader.exists(p_sc), "FF scaeva sheet exists: %s" % p_sc)
+		var saved_p: Vector2 = _main.player.position
+		var saved_o: Vector2 = _main.opponent.position
+		for dir in [1, -1]:
+			_main.player.position.x = Arena.WORLD_CENTER_X
+			_main.opponent.position.x = Arena.WORLD_CENTER_X + float(dir) * 300.0
+			_main.player._face_opponent()
+			_check(_main.player.facing == dir and signf(_main.player.scale.x) == float(dir) and _main.player.option3_sheet_path() == p_norm,
+				"%s FF scaeva faces opponent when direction is %d" % [Fighter.class_name_of(kind), dir])
+		_main.player.position = saved_p
+		_main.opponent.position = saved_o
+		_main.player._face_opponent()
 		var tex_s := load(p_sc) as Texture2D
 		_check(tex_s != null and tex_s.get_width() == 1024 and tex_s.get_height() == 384, "FF scaeva sheet %s is 1024x384" % p_sc)
 
