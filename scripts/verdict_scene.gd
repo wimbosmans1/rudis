@@ -321,6 +321,22 @@ func _subtitle_base() -> String:
 ## Summa rudis: tunic, long wooden staff (rudis).
 func _draw_umpire(x: float) -> void:
 	var floor_y := Arena.FLOOR_Y
+	# Job 87: two-layer sunlit Roman arena contact shadow so the summa rudis sits planted on the sand.
+	var px := 4.0
+	for layer in [
+		{"hw": 64.0, "hh": 9.0, "cy": floor_y + 2.0, "col": Color(0.24, 0.17, 0.10, 0.42)},  # ASSUMED
+		{"hw": 44.0, "hh": 4.5, "cy": floor_y + 1.0, "col": Color(0.14, 0.09, 0.05, 0.62)},  # ASSUMED
+	]:
+		var hh: float = float(layer["hh"])
+		var hw: float = float(layer["hw"])
+		var cy: float = float(layer["cy"])
+		var rows := maxi(1, int(round(hh * 2.0 / px)))
+		for r in rows:
+			var yy := cy - hh + float(r) * px
+			var mid := (yy - cy + px * 0.5) / maxf(hh, 0.001)
+			var ww := floorf((hw * sqrt(maxf(0.0, 1.0 - mid * mid))) / px) * px
+			if ww > 0.0:
+				draw_rect(Rect2(floorf((x - ww) / px) * px, floorf(yy / px) * px, ww * 2.0, px), layer["col"])
 	if _tex_umpire != null:
 		# Face the fallen fighter when there is one, else face the arena centre.
 		var face_left := true

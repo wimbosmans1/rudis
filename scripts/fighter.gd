@@ -202,7 +202,21 @@ const SWING_FOLLOW_HOLD_FRAC := 0.24 ## ASSUMED: Job 86 fraction of recovery hol
 const SWING_FOLLOW_SMEAR_FRAC := 0.36 ## ASSUMED: Job 86 fraction of recovery where weapon smear fades out.
 const HITSTOP_CLEAN_HIT := 0.045  ## ASSUMED: Job 86 ~45 ms impact pause on clean weapon hit.
 const HITSTOP_BLOCK_HIT := 0.035  ## ASSUMED: Job 86 ~35 ms impact pause on shield block / parry.
-const STEP_BOB_PX := 4.0          ## ASSUMED: Job 86 subtle footwork step vertical bob (px).
+const STEP_BOB_PX := 4.0          ## ASSUMED: Job 86 legacy constant (Job 87 replaces upward bob with grounded compression).
+const WALK_CYCLE_HZ := 1.15       ## ASSUMED: Job 87 deliberate martial footwork cycle (~0.435 s per stride beat, ~2.3 Hz).
+const LOW_ATTACK_SCALE_Y := 0.82  ## ASSUMED: Job 87 deep crouching drop on LOW attacks so silhouette reads unmistakably low.
+const LOW_ATTACK_SCALE_X := 1.08  ## ASSUMED: Job 87 slight stance widen during deep LOW crouch.
+const LOW_ATTACK_LEAN_RAD := 0.21 ## ASSUMED: Job 87 ~+12 deg forward torso lean on LOW attacks.
+const HIGH_WINDUP_SCALE_Y := 1.06 ## ASSUMED: Job 87 tall upright stretch on HIGH cleave wind-up.
+const HIGH_COIL_LEAN_RAD := -0.11 ## ASSUMED: Job 87 ~-6.3 deg lean-back on HIGH cleave wind-up.
+const THRUST_LONG_LUNGE_PX := 34.0 ## ASSUMED: Job 87 long horizontal forward lunge (px) on thrusts.
+const THRUST_LONG_LEAN_RAD := 0.122 ## ASSUMED: Job 87 ~+7 deg tight forward lean on thrusts.
+const BASH_LUNGE_PX := 26.0       ## ASSUMED: Job 87 shield-first ram lunge (px) on Shield Bash.
+const CHARGE_LUNGE_PX := 34.0     ## ASSUMED: Job 87 aggressive sprint forward drive (px) on Charge.
+const CHARGE_LEAN_RAD := 0.21     ## ASSUMED: Job 87 ~+12 deg sprint-lean on Charge.
+const SHADOW_OUTER_COLOR := Color(0.24, 0.17, 0.10, 0.42) ## ASSUMED: Job 87 sunlit warm-umber outer arena shadow.
+const SHADOW_INNER_COLOR := Color(0.14, 0.09, 0.05, 0.62) ## ASSUMED: Job 87 dark inner sole contact occlusion.
+const SHADOW_SOLE_COLOR := Color(0.11, 0.07, 0.04, 0.68)  ## ASSUMED: Job 87 tight sandal-press contact anchor.
 
 const DODGE_COST := 14.0          ## Stamina spent on a dodge roll.
 const DODGE_TIME := 0.40          ## How long the roll lasts (you cannot be hit).
@@ -706,6 +720,8 @@ var last_killing_blow_was_special := false
 var _block_age := 0.0
 var _bout_fatigue := 0.0
 var _breathe_time := 0.0
+var _walk_anim_phase := 0.0
+var _walk_anim_dir := 1.0
 ## Job 86: crisp impact freeze (hitstop) timer and micro-shake on defender.
 var _hitstop_timer := 0.0
 var _hitstop_shake_amp := 0.0
@@ -1140,6 +1156,8 @@ func reset(start_x: float, start_facing: int) -> void:
 	_block_age = 0.0
 	_bout_fatigue = 0.0
 	_breathe_time = 0.0
+	_walk_anim_phase = 0.0
+	_walk_anim_dir = float(facing)
 	_hitstop_timer = 0.0
 	_hitstop_shake_amp = 0.0
 	_enter_state(State.IDLE)
@@ -1404,6 +1422,14 @@ func _physics_process(delta: float) -> void:
 		return
 	_state_time += delta
 	_breathe_time += delta
+	if state == State.WALK:
+		_walk_anim_phase = fmod(_walk_anim_phase + delta * WALK_CYCLE_HZ, 1.0)
+		if absf(move_input) > 0.05:
+			_walk_anim_dir = signf(move_input)
+		elif absf(_step_dir) > 0.05:
+			_walk_anim_dir = signf(_step_dir)
+	else:
+		_walk_anim_phase = 0.0
 	_block_age = (_block_age + delta) if state == State.BLOCK else 0.0
 	_flash = maxf(_flash - delta, 0.0)
 	_spark_time = maxf(_spark_time - delta, 0.0)
@@ -2994,9 +3020,35 @@ func option3_frame_index() -> int:
 		State.HURT:
 			return 20 if _hurt_duration >= PARRY_STAGGER_TIME * 0.9 else 11
 		State.SPECIAL:
-			if gladiator_class == GladiatorClass.MURMILLO or gladiator_class == GladiatorClass.SECUTOR or gladiator_class == GladiatorClass.PROVOCATOR:
-				return 9
-			return 13
+			var sig := signature_kind()
+			if sig == Signature.SHIELD_BASH:
+				var bash_end := BASH_WINDUP + BASH_STEP
+				if _state_time < bash_end + 0.06:
+					return 7  # Shield-first guard brace ram
+				return 14
+			if sig == Signature.CHARGE:
+				var rush_end := CHARGE_WINDUP + _charge_rush_time()
+				if _state_time < CHARGE_WINDUP:
+					return 7
+				if _state_time < rush_end:
+					return 9
+				return 14
+			if sig == Signature.NET:
+				if _state_time < NET_WINDUP:
+					return 3
+				if _state_time < NET_WINDUP + NET_RECOVERY * 0.55:
+					return 13
+				return 14
+			var is_sp := sig == Signature.SPEAR_THRUST
+			var w := THRUST_WINDUP if is_sp else CUT_WINDUP
+			var a := THRUST_ACTIVE if is_sp else CUT_ACTIVE
+			var r := (THRUST_RECOVERY if is_sp else CUT_RECOVERY) / maxf(skill, 0.5)
+			var follow_end := w + a + r * SWING_FOLLOW_HOLD_FRAC
+			if _state_time < w:
+				return 3
+			if _state_time < follow_end:
+				return 13
+			return 14
 		State.BLOCK:
 			return 8 if block_height == AttackKind.LOW else 7
 		State.ATTACK:
@@ -3015,18 +3067,22 @@ func option3_frame_index() -> int:
 			return 0
 		_:
 			var fat := _physique_fatigue_level()
-			if _stepping:
-				var t := clampf(_step_time / maxf(_step_duration, 0.001), 0.0, 1.0)
-				if fat >= 0.55 and t > 0.12 and t < 0.85:
-					return 21
-				var fwd := (_step_dir * float(facing) > 0.0)
-				if t > 0.10 and t < 0.48:
+			if state == State.WALK:
+				# Job 87: calm, deliberate martial footwork cadence (~2.3 Hz stride beats)
+				# driven by _walk_anim_phase instead of rapid 0.125s micro-step toggling.
+				if fat >= 0.55:
+					return 21 if (_walk_anim_phase >= 0.18 and _walk_anim_phase < 0.68) else 15
+				var fwd := (_walk_anim_dir * float(facing) > 0.0)
+				if _walk_anim_phase < 0.25:
+					return 0
+				if _walk_anim_phase < 0.50:
 					return 1 if fwd else 2
-				if t >= 0.48 and t < 0.86:
+				if _walk_anim_phase < 0.75:
 					return 22 if fwd else 23
+				return 1 if fwd else 2
 			if fat >= 0.50:
-				return 15 if fmod(_breathe_time * 2.2, 2.0) < 1.0 else 16
-			return 18 if fmod(_breathe_time * 1.1, 2.0) >= 1.25 else 0
+				return 15 if fmod(_breathe_time * 1.8, 2.0) < 1.0 else 16
+			return 18 if fmod(_breathe_time * 0.95, 2.0) >= 1.25 else 0
 
 
 static func option3_frame_rect(idx: int) -> Rect2:
@@ -3036,15 +3092,21 @@ static func option3_frame_rect(idx: int) -> Rect2:
 	return Rect2(col * OPT3_FRAME_W, row * OPT3_FRAME_H, OPT3_FRAME_W, OPT3_FRAME_H)
 
 
-## Job 86: Computes smooth eased body offset, foot-pivoted torso lean, step bob,
-## and weapon smear alpha across windup -> lunge -> follow-through -> recovery.
+## Job 86 & 87: Computes smooth eased body offset, foot-pivoted torso lean,
+## grounded crouch/stretch scale, distinct attack profile & smear band height,
+## and boot-level sand scuff alpha. Feet always stay planted at offset_y >= 0.0.
 func swing_motion_state() -> Dictionary:
 	var phase := "idle"
 	var offset_x := 0.0
 	var offset_y := 0.0
 	var lean_rad := 0.0
+	var scale_x := 1.0
+	var scale_y := 1.0
 	var smear_alpha := 0.0
 	var smear_progress := 0.0
+	var attack_profile := "none"
+	var smear_band_y := -136.0
+	var sand_scuff_alpha := 0.0
 
 	if state == State.ATTACK:
 		var data: Dictionary = attack_timing(_current_attack)
@@ -3053,9 +3115,50 @@ func swing_motion_state() -> Dictionary:
 		var rec: float = maxf(float(data["recovery"]), 0.001)
 		var active_end: float = windup + active
 		var is_thrust := attack_style(_current_attack) == AttackStyle.THRUST
-		var peak_lunge := THRUST_LUNGE_PX if is_thrust else SWING_LUNGE_PX
-		var coil_lean := THRUST_COIL_LEAN_RAD if is_thrust else SWING_COIL_LEAN_RAD
-		var strike_lean := THRUST_STRIKE_LEAN_RAD if is_thrust else SWING_STRIKE_LEAN_RAD
+		var is_low := _current_attack == AttackKind.LOW
+
+		var coil_x := SWING_COIL_PX
+		var peak_lunge := SWING_LUNGE_PX
+		var coil_lean := SWING_COIL_LEAN_RAD
+		var strike_lean := SWING_STRIKE_LEAN_RAD
+		var windup_sx := 1.0
+		var windup_sy := 1.0
+		var strike_sx := 1.0
+		var strike_sy := 1.0
+
+		if is_low:
+			attack_profile = "low_thrust" if is_thrust else "low_sweep"
+			smear_band_y = -72.0 if is_thrust else -66.0  # ASSUMED: bottom ~25-28% of fighter height (shin/knee level)
+			coil_x = -10.0                                # ASSUMED
+			peak_lunge = 30.0 if is_thrust else 26.0      # ASSUMED
+			coil_lean = 0.08                              # ASSUMED: crouches forward into low coil
+			strike_lean = LOW_ATTACK_LEAN_RAD
+			windup_sx = 1.05                              # ASSUMED
+			windup_sy = 0.85                              # ASSUMED: visible low crouch drop on wind-up
+			strike_sx = LOW_ATTACK_SCALE_X
+			strike_sy = LOW_ATTACK_SCALE_Y
+		elif is_thrust:
+			attack_profile = "high_thrust"
+			smear_band_y = -146.0                         # ASSUMED: ~56% mid-torso horizontal piercing line
+			coil_x = -14.0                                # ASSUMED
+			peak_lunge = THRUST_LONG_LUNGE_PX
+			coil_lean = -0.065                            # ASSUMED
+			strike_lean = THRUST_LONG_LEAN_RAD
+			windup_sx = 0.98                              # ASSUMED
+			windup_sy = 1.02                              # ASSUMED
+			strike_sx = 1.04                              # ASSUMED
+			strike_sy = 0.96                              # ASSUMED
+		else:
+			attack_profile = "high_cleave"
+			smear_band_y = -204.0                         # ASSUMED: ~78-92% overhead/helmet-to-shoulder cleave
+			coil_x = -14.0                                # ASSUMED
+			peak_lunge = 24.0                             # ASSUMED
+			coil_lean = HIGH_COIL_LEAN_RAD
+			strike_lean = SWING_STRIKE_LEAN_RAD
+			windup_sx = 0.97                              # ASSUMED
+			windup_sy = HIGH_WINDUP_SCALE_Y
+			strike_sx = 1.02                              # ASSUMED
+			strike_sy = 0.99                              # ASSUMED
 
 		if _state_time < windup:
 			phase = "windup"
@@ -3063,15 +3166,17 @@ func swing_motion_state() -> Dictionary:
 			if u < 0.75:
 				var c := u / 0.75
 				var ease_c := c * c * (3.0 - 2.0 * c)
-				offset_x = SWING_COIL_PX * ease_c
+				offset_x = coil_x * ease_c
 				lean_rad = coil_lean * ease_c
-				offset_y = 2.5 * ease_c
+				scale_x = lerpf(1.0, windup_sx, ease_c)
+				scale_y = lerpf(1.0, windup_sy, ease_c)
 			else:
 				var s := (u - 0.75) / 0.25
 				var ease_s := s * s
-				offset_x = lerpf(SWING_COIL_PX, -2.0, ease_s)
-				lean_rad = lerpf(coil_lean, strike_lean * 0.25, ease_s)
-				offset_y = lerpf(2.5, 1.0, ease_s)
+				offset_x = lerpf(coil_x, -2.0, ease_s)
+				lean_rad = lerpf(coil_lean, strike_lean * 0.30, ease_s)
+				scale_x = lerpf(windup_sx, strike_sx, ease_s * 0.45)
+				scale_y = lerpf(windup_sy, strike_sy, ease_s * 0.45)
 				if u >= 0.85:
 					smear_alpha = ((u - 0.85) / 0.15) * 0.45
 					smear_progress = 0.08 * ((u - 0.85) / 0.15)
@@ -3080,10 +3185,15 @@ func swing_motion_state() -> Dictionary:
 			var u := clampf((_state_time - windup) / active, 0.0, 1.0)
 			var ease_out := 1.0 - pow(1.0 - u, 3.0)
 			offset_x = lerpf(-2.0, peak_lunge, ease_out)
-			lean_rad = lerpf(strike_lean * 0.25, strike_lean, ease_out)
-			offset_y = lerpf(1.0, 3.0, ease_out)
+			lean_rad = lerpf(strike_lean * 0.30, strike_lean, ease_out)
+			scale_x = lerpf(lerpf(windup_sx, strike_sx, 0.45), strike_sx, ease_out)
+			scale_y = lerpf(lerpf(windup_sy, strike_sy, 0.45), strike_sy, ease_out)
 			smear_alpha = 1.0
 			smear_progress = 0.08 + 0.72 * ease_out
+			if is_low:
+				sand_scuff_alpha = 1.0
+			elif is_thrust:
+				sand_scuff_alpha = 0.65 * ease_out
 		else:
 			var rec_u := clampf((_state_time - active_end) / rec, 0.0, 1.0)
 			if rec_u < SWING_FOLLOW_SMEAR_FRAC:
@@ -3092,88 +3202,200 @@ func swing_motion_state() -> Dictionary:
 				var ease_f := ft * ft * (3.0 - 2.0 * ft)
 				offset_x = lerpf(peak_lunge, peak_lunge * 0.58, ease_f)
 				lean_rad = lerpf(strike_lean, strike_lean * 0.55, ease_f)
-				offset_y = lerpf(3.0, 1.5, ease_f)
+				scale_x = lerpf(strike_sx, lerpf(strike_sx, 1.0, 0.40), ease_f)
+				scale_y = lerpf(strike_sy, lerpf(strike_sy, 1.0, 0.40), ease_f)
 				smear_alpha = 1.0 - ease_f
 				smear_progress = 0.80 + 0.20 * ease_f
+				if is_low:
+					sand_scuff_alpha = 1.0 - ease_f
+				elif is_thrust:
+					sand_scuff_alpha = 0.5 * (1.0 - ease_f)
 			else:
 				phase = "recovery"
 				var r := (rec_u - SWING_FOLLOW_SMEAR_FRAC) / maxf(1.0 - SWING_FOLLOW_SMEAR_FRAC, 0.001)
 				var ease_r := r * r * (3.0 - 2.0 * r)
 				offset_x = lerpf(peak_lunge * 0.58, 0.0, ease_r)
 				lean_rad = lerpf(strike_lean * 0.55, 0.0, ease_r)
-				offset_y = lerpf(1.5, 0.0, ease_r)
+				scale_x = lerpf(lerpf(strike_sx, 1.0, 0.40), 1.0, ease_r)
+				scale_y = lerpf(lerpf(strike_sy, 1.0, 0.40), 1.0, ease_r)
 	elif state == State.SPECIAL:
 		var sig := signature_kind()
 		if sig == Signature.CURVED_CUT or sig == Signature.SPEAR_THRUST:
 			var is_sp := sig == Signature.SPEAR_THRUST
+			attack_profile = "spear_thrust" if is_sp else "hook"
+			smear_band_y = -148.0 if is_sp else -178.0  # ASSUMED
 			var w := THRUST_WINDUP if is_sp else CUT_WINDUP
 			var a := THRUST_ACTIVE if is_sp else CUT_ACTIVE
 			var r := (THRUST_RECOVERY if is_sp else CUT_RECOVERY) / maxf(skill, 0.5)
 			var a_end := w + a
-			var peak := (THRUST_LUNGE_PX + 6.0) if is_sp else (SWING_LUNGE_PX + 4.0)
+			var peak := 36.0 if is_sp else 26.0         # ASSUMED
+			var coil := -16.0 if is_sp else -14.0       # ASSUMED
+			var w_sy := 1.02 if is_sp else 1.05         # ASSUMED
+			var s_sy := 0.94 if is_sp else 0.97         # ASSUMED
+			var s_sx := 1.05 if is_sp else 1.03         # ASSUMED
+			var s_lean := 0.13 if is_sp else 0.12       # ASSUMED
 			if _state_time < w:
 				phase = "windup"
 				var u := clampf(_state_time / maxf(w, 0.001), 0.0, 1.0)
 				var e := u * u * (3.0 - 2.0 * u)
-				offset_x = SWING_COIL_PX * 1.15 * e
-				lean_rad = SWING_COIL_LEAN_RAD * e
+				offset_x = coil * e
+				lean_rad = (-0.08 if is_sp else -0.105) * e
+				scale_y = lerpf(1.0, w_sy, e)
+				scale_x = lerpf(1.0, 0.97, e)
 			elif _state_time < a_end:
 				phase = "active"
 				var u := clampf((_state_time - w) / maxf(a, 0.001), 0.0, 1.0)
 				var e := 1.0 - pow(1.0 - u, 3.0)
 				offset_x = lerpf(-2.0, peak, e)
-				lean_rad = lerpf(0.02, SWING_STRIKE_LEAN_RAD * 1.1, e)
+				lean_rad = lerpf(0.02, s_lean, e)
+				scale_y = lerpf(w_sy, s_sy, e)
+				scale_x = lerpf(0.97, s_sx, e)
 				smear_alpha = 1.0
 				smear_progress = 0.10 + 0.75 * e
+				sand_scuff_alpha = 0.85 * e if is_sp else 0.45 * e
 			else:
 				var ru := clampf((_state_time - a_end) / maxf(r, 0.001), 0.0, 1.0)
 				phase = "follow_through" if ru < SWING_FOLLOW_SMEAR_FRAC else "recovery"
 				var e := ru * ru * (3.0 - 2.0 * ru)
 				offset_x = lerpf(peak, 0.0, e)
-				lean_rad = lerpf(SWING_STRIKE_LEAN_RAD * 1.1, 0.0, e)
+				lean_rad = lerpf(s_lean, 0.0, e)
+				scale_y = lerpf(s_sy, 1.0, e)
+				scale_x = lerpf(s_sx, 1.0, e)
 				if ru < SWING_FOLLOW_SMEAR_FRAC:
 					smear_alpha = 1.0 - (ru / SWING_FOLLOW_SMEAR_FRAC)
 					smear_progress = 0.85 + 0.15 * (ru / SWING_FOLLOW_SMEAR_FRAC)
+					sand_scuff_alpha = (0.7 if is_sp else 0.35) * smear_alpha
 		elif sig == Signature.NET:
+			attack_profile = "net_cast"
+			smear_band_y = -168.0  # ASSUMED: chest-to-head sweeping cast arc
 			if _state_time < NET_WINDUP:
 				phase = "windup"
 				var u := clampf(_state_time / maxf(NET_WINDUP, 0.001), 0.0, 1.0)
-				offset_x = SWING_COIL_PX * u
-				lean_rad = SWING_COIL_LEAN_RAD * u
+				var e := u * u * (3.0 - 2.0 * u)
+				offset_x = -16.0 * e  # ASSUMED: wide back-swing
+				lean_rad = -0.14 * e  # ASSUMED: ~-8 deg back-swing
+				scale_y = lerpf(1.0, 1.04, e)
+				scale_x = lerpf(1.0, 0.97, e)
 			else:
 				var ru := clampf((_state_time - NET_WINDUP) / maxf(NET_RECOVERY / maxf(skill, 0.5), 0.001), 0.0, 1.0)
 				phase = "follow_through" if ru < 0.45 else "recovery"
-				offset_x = lerpf(16.0, 0.0, ru)
-				lean_rad = lerpf(0.07, 0.0, ru)
+				var e := ru * ru * (3.0 - 2.0 * ru)
+				offset_x = lerpf(20.0, 0.0, e)
+				lean_rad = lerpf(0.11, 0.0, e)
+				scale_y = lerpf(0.98, 1.0, e)
+				scale_x = lerpf(1.03, 1.0, e)
 				if ru < 0.45:
 					smear_alpha = 1.0 - (ru / 0.45)
 					smear_progress = ru / 0.45
-		elif sig == Signature.CHARGE or sig == Signature.SHIELD_BASH:
-			phase = "active"
-			offset_x = 12.0
-			lean_rad = 0.085
+		elif sig == Signature.SHIELD_BASH:
+			attack_profile = "shield_bash"
+			smear_band_y = -132.0  # ASSUMED: shield-face blunt shockwave height
+			var bash_end := BASH_WINDUP + BASH_STEP
+			var bash_rec := BASH_RECOVERY / maxf(skill, 0.5)
+			if _state_time < BASH_WINDUP:
+				phase = "windup"
+				var u := clampf(_state_time / maxf(BASH_WINDUP, 0.001), 0.0, 1.0)
+				var e := u * u * (3.0 - 2.0 * u)
+				offset_x = -8.0 * e
+				lean_rad = -0.05 * e
+				scale_y = lerpf(1.0, 0.95, e)
+				scale_x = lerpf(1.0, 1.03, e)
+			elif _state_time < bash_end:
+				phase = "active"
+				var u := clampf((_state_time - BASH_WINDUP) / maxf(BASH_STEP, 0.001), 0.0, 1.0)
+				var e := 1.0 - pow(1.0 - u, 3.0)
+				offset_x = lerpf(-2.0, BASH_LUNGE_PX, e)
+				lean_rad = lerpf(0.02, 0.105, e)
+				scale_y = 0.94
+				scale_x = 1.06
+				smear_alpha = 1.0
+				smear_progress = 0.15 + 0.70 * e
+				sand_scuff_alpha = 0.85
+			else:
+				var ru := clampf((_state_time - bash_end) / maxf(bash_rec, 0.001), 0.0, 1.0)
+				phase = "follow_through" if ru < 0.35 else "recovery"
+				var e := ru * ru * (3.0 - 2.0 * ru)
+				offset_x = lerpf(BASH_LUNGE_PX, 0.0, e)
+				lean_rad = lerpf(0.105, 0.0, e)
+				scale_y = lerpf(0.94, 1.0, e)
+				scale_x = lerpf(1.06, 1.0, e)
+				if ru < 0.35:
+					smear_alpha = 1.0 - (ru / 0.35)
+					smear_progress = 0.85 + 0.15 * (ru / 0.35)
+					sand_scuff_alpha = 0.7 * smear_alpha
+		elif sig == Signature.CHARGE:
+			attack_profile = "charge"
+			smear_band_y = -126.0  # ASSUMED: aggressive low-mid shoulder ram wake
+			var rush_end := CHARGE_WINDUP + _charge_rush_time()
+			var c_rec := CHARGE_RECOVERY / maxf(skill, 0.5)
+			if _state_time < CHARGE_WINDUP:
+				phase = "windup"
+				var u := clampf(_state_time / maxf(CHARGE_WINDUP, 0.001), 0.0, 1.0)
+				var e := u * u * (3.0 - 2.0 * u)
+				offset_x = -10.0 * e
+				lean_rad = 0.04 * e
+				scale_y = lerpf(1.0, 0.92, e)
+				scale_x = lerpf(1.0, 1.04, e)
+			elif _state_time < rush_end:
+				phase = "active"
+				var u := clampf((_state_time - CHARGE_WINDUP) / maxf(_charge_rush_time(), 0.001), 0.0, 1.0)
+				var e := 1.0 - pow(1.0 - u, 2.0)
+				offset_x = lerpf(6.0, CHARGE_LUNGE_PX, e)
+				lean_rad = lerpf(0.10, CHARGE_LEAN_RAD, e)
+				scale_y = 0.91
+				scale_x = 1.06
+				smear_alpha = 0.95
+				smear_progress = clampf(u, 0.0, 1.0)
+				sand_scuff_alpha = 1.0
+			else:
+				var ru := clampf((_state_time - rush_end) / maxf(c_rec, 0.001), 0.0, 1.0)
+				phase = "follow_through" if ru < 0.30 else "recovery"
+				var e := ru * ru * (3.0 - 2.0 * ru)
+				offset_x = lerpf(CHARGE_LUNGE_PX, 0.0, e)
+				lean_rad = lerpf(CHARGE_LEAN_RAD, 0.0, e)
+				scale_y = lerpf(0.91, 1.0, e)
+				scale_x = lerpf(1.06, 1.0, e)
+				if ru < 0.30:
+					smear_alpha = 0.8 * (1.0 - ru / 0.30)
+					smear_progress = 1.0
+					sand_scuff_alpha = 0.85 * (1.0 - ru / 0.30)
 	elif state == State.BLOCK:
 		phase = "block"
 		var b := clampf(_block_age / 0.08, 0.0, 1.0)
 		var eb := 1.0 - pow(1.0 - b, 2.0)
-		offset_x = -5.0 * eb
-		lean_rad = -0.035 * eb
+		if block_height == AttackKind.LOW:
+			# Job 87: Low Guard visibly crouches behind the lower shield rim.
+			offset_x = -4.0 * eb
+			lean_rad = 0.035 * eb
+			scale_y = lerpf(1.0, 0.90, eb)  # ASSUMED
+			scale_x = lerpf(1.0, 1.04, eb)  # ASSUMED
+		else:
+			# Job 87: High Guard braces tall behind the upper shield rim.
+			offset_x = -6.0 * eb
+			lean_rad = -0.045 * eb
+			scale_y = lerpf(1.0, 1.03, eb)  # ASSUMED
+			scale_x = lerpf(1.0, 0.99, eb)  # ASSUMED
 	elif state == State.HURT:
 		phase = "hurt"
 		var hu := clampf(_state_time / maxf(_hurt_duration, 0.001), 0.0, 1.0)
 		var recoil := 1.0 - hu * hu
 		offset_x = -9.0 * recoil
 		lean_rad = -0.12 * recoil
-	elif state == State.WALK and _stepping:
+	elif state == State.WALK:
+		# Job 87: calm grounded weight-shift (~2.3 Hz) with zero upward floating hover.
 		phase = "step"
-		var st := clampf(_step_time / maxf(_step_duration, 0.001), 0.0, 1.0)
-		var fwd := 1.0 if (_step_dir * float(facing) > 0.0) else -1.0
-		offset_y = -roundf(sin(st * PI) * STEP_BOB_PX)
-		lean_rad = fwd * 0.032 * sin(st * PI)
+		var fwd := 1.0 if (_walk_anim_dir * float(facing) > 0.0) else -1.0
+		var beat := absf(sin(_walk_anim_phase * TAU))
+		offset_y = 0.0
+		scale_y = 1.0 - 0.024 * beat  # ASSUMED: subtle weight-bearing compression into the sand
+		scale_x = 1.0 + 0.014 * beat  # ASSUMED
+		lean_rad = fwd * 0.032 * sin(_walk_anim_phase * TAU)  # ASSUMED
 	elif state == State.IDLE:
+		# Job 87: grounded chest breathing via foot-anchored scale_y (zero vertical hover!).
 		var fat := _physique_fatigue_level()
-		var rate := 5.2 if fat > 0.35 else 2.2
-		offset_y = roundf(sin(_breathe_time * rate) * (1.2 + 1.3 * fat))
+		var rate := 3.6 if fat > 0.35 else 1.8
+		offset_y = 0.0
+		scale_y = 1.0 + sin(_breathe_time * rate) * (0.008 + 0.008 * fat)  # ASSUMED
 
 	if _hitstop_timer > 0.0 and _hitstop_shake_amp > 0.0:
 		var pulse := 1.0 if fmod(_hitstop_timer * 120.0, 2.0) < 1.0 else -1.0
@@ -3182,10 +3404,15 @@ func swing_motion_state() -> Dictionary:
 	return {
 		"phase": phase,
 		"offset_x": offset_x,
-		"offset_y": offset_y,
+		"offset_y": maxf(offset_y, 0.0),
 		"lean_rad": lean_rad,
+		"scale_x": scale_x,
+		"scale_y": scale_y,
 		"smear_alpha": clampf(smear_alpha, 0.0, 1.0),
 		"smear_progress": clampf(smear_progress, 0.0, 1.0),
+		"attack_profile": attack_profile,
+		"smear_band_y": smear_band_y,
+		"sand_scuff_alpha": clampf(sand_scuff_alpha, 0.0, 1.0),
 		"hitstop": _hitstop_timer,
 	}
 
@@ -3194,88 +3421,201 @@ func weapon_smear_alpha() -> float:
 	return float(swing_motion_state()["smear_alpha"])
 
 
-## Job 86: Crisp 16-bit pixel-snapped weapon motion-blur / smear arc aligned to
-## each weapon's real swing or thrust path. Uses warm Roman steel/gold in
-## Historical modes and cheerful toy-whoosh colors in Family-Friendly Mode.
+## Job 87: Crisp pixel-snapped boot-level sand scuff dust puffs right at y = 0
+## (FLOOR_Y) during low attacks, charges, shield bashes, and heavy thrust lunges
+## so boots visibly grip and kick the arena sand.
+func _draw_boot_sand_scuff(motion: Dictionary) -> void:
+	var a: float = float(motion["sand_scuff_alpha"])
+	if a <= 0.04:
+		return
+	var ox: float = float(motion["offset_x"])
+	var prog: float = float(motion["smear_progress"])
+	var px := OPT3_SCALE
+	var sand_hi := Color(0.93, 0.84, 0.62, a * 0.82)
+	var sand_mid := Color(0.82, 0.69, 0.45, a * 0.72)
+	var sand_dark := Color(0.66, 0.52, 0.32, a * 0.58)
+	# Rear push-off boot kick-up (behind anchor) + lead boot forward scuff.
+	var puffs := [
+		{"x": -52.0 + ox * 0.4 - prog * 18.0, "y": -2.0 - prog * 10.0, "w": 3.0, "h": 2.0, "c": sand_mid},
+		{"x": -66.0 + ox * 0.3 - prog * 26.0, "y": -6.0 - prog * 16.0, "w": 2.0, "h": 2.0, "c": sand_hi},
+		{"x": -40.0 + ox * 0.5 - prog * 10.0, "y": 0.0, "w": 4.0, "h": 1.5, "c": sand_dark},
+		{"x": 42.0 + ox * 0.9 + prog * 14.0, "y": -3.0 - prog * 8.0, "w": 3.0, "h": 2.0, "c": sand_hi},
+		{"x": 58.0 + ox * 0.95 + prog * 22.0, "y": -1.0 - prog * 5.0, "w": 2.0, "h": 1.5, "c": sand_mid},
+	]
+	for pf in puffs:
+		var sx_p := floorf(float(pf["x"]) / px) * px
+		var sy_p := floorf(float(pf["y"]) / px) * px
+		draw_rect(Rect2(sx_p, sy_p, float(pf["w"]) * px, float(pf["h"]) * px), pf["c"])
+
+
+## Job 86 & 87: Crisp 16-bit pixel-snapped weapon motion-blur / smear / shockwave
+## tailored to each attack profile (Low Sweep, Low Thrust, High Overhead Cleave,
+## Horizontal Thrust, Shield Bash Shockwave, Thraex Hook, Net Cast, Charge Wake).
 func _draw_weapon_smear(motion: Dictionary) -> void:
 	var alpha: float = float(motion["smear_alpha"])
 	if alpha <= 0.02:
 		return
 	var prog: float = float(motion["smear_progress"])
 	var ox: float = float(motion["offset_x"])
+	var profile: String = String(motion["attack_profile"])
+	var band_y: float = float(motion["smear_band_y"])
 	var px := OPT3_SCALE  # 1 native Option 3 pixel = ~2.667 screen px
 
 	var c_lead := Color(0.96, 0.94, 0.88, alpha * 0.92)
-	var c_mid := Color(0.90, 0.69, 0.30, alpha * 0.72)
-	var c_tail := Color(0.72, 0.42, 0.17, alpha * 0.44)
+	var c_mid := Color(0.90, 0.69, 0.30, alpha * 0.74)
+	var c_tail := Color(0.72, 0.42, 0.17, alpha * 0.46)
 	if family_friendly_sprites:
 		c_lead = Color(0.32, 0.84, 1.0, alpha * 0.92)
-		c_mid = Color(1.0, 0.88, 0.28, alpha * 0.78)
-		c_tail = Color(1.0, 0.42, 0.55, alpha * 0.52)
+		c_mid = Color(1.0, 0.88, 0.28, alpha * 0.80)
+		c_tail = Color(1.0, 0.42, 0.55, alpha * 0.54)
 
-	var is_net := state == State.SPECIAL and signature_kind() == Signature.NET
-	if is_net:
-		var net_c := Color(0.91, 0.84, 0.66, alpha * 0.82) if not family_friendly_sprites else c_mid
-		var pivot := Vector2(18.0 + ox, -138.0)
-		for i in 10:
-			var f := float(i) / 9.0
-			var ang := lerpf(-2.1, 0.45, f * (0.4 + 0.6 * prog))
-			var rad := 78.0 + 18.0 * f
-			var p := pivot + Vector2(cos(ang) * rad, sin(ang) * rad * 0.72)
-			var sx_p := floorf(p.x / px) * px
-			var sy_p := floorf(p.y / px) * px
-			draw_rect(Rect2(sx_p, sy_p, px * 2.0, px * 2.0), net_c)
-		return
+	match profile:
+		"net_cast":
+			# Broad sweeping woven-rope cast arc at chest-to-head height.
+			var net_c := Color(0.91, 0.84, 0.66, alpha * 0.86) if not family_friendly_sprites else c_mid
+			var knot_c := Color(0.72, 0.60, 0.40, alpha * 0.72) if not family_friendly_sprites else c_lead
+			var pivot := Vector2(18.0 + ox, band_y)
+			for i in 12:
+				var f := float(i) / 11.0
+				var ang := lerpf(-2.25, 0.52, f * (0.35 + 0.65 * prog))
+				var rad := 82.0 + 22.0 * f
+				var p := pivot + Vector2(cos(ang) * rad, sin(ang) * rad * 0.72)
+				var sx_p := floorf(p.x / px) * px
+				var sy_p := floorf(p.y / px) * px
+				draw_rect(Rect2(sx_p, sy_p, px * 2.0, px * 2.0), net_c)
+				if i % 2 == 0:
+					var p2 := pivot + Vector2(cos(ang) * (rad - 12.0), sin(ang) * (rad - 12.0) * 0.72)
+					draw_rect(Rect2(floorf(p2.x / px) * px, floorf(p2.y / px) * px, px * 1.5, px * 1.5), knot_c)
+			return
 
-	var is_thrust := false
-	var is_high := true
-	if state == State.ATTACK:
-		is_thrust = attack_style(_current_attack) == AttackStyle.THRUST
-		is_high = _current_attack == AttackKind.HIGH
-	elif state == State.SPECIAL:
-		is_thrust = signature_kind() == Signature.SPEAR_THRUST
-		is_high = true
+		"shield_bash":
+			# Wide blunt curved shockwave + dust burst right in front of the shield rim (NO sword slash!).
+			var rim_x := 56.0 + ox + prog * 18.0
+			var rim_y := band_y
+			var shock_c := Color(0.95, 0.89, 0.74, alpha * 0.90) if not family_friendly_sprites else c_lead
+			var dust_c := Color(0.84, 0.72, 0.48, alpha * 0.65) if not family_friendly_sprites else c_mid
+			for ring in 2:
+				var r_x := 22.0 + float(ring) * 16.0 + prog * 14.0
+				var r_y := 54.0 + float(ring) * 10.0
+				var col := shock_c if ring == 0 else dust_c
+				for i in 11:
+					var f := float(i) / 10.0
+					var ang := lerpf(-1.05, 1.05, f)
+					var p := Vector2(rim_x + cos(ang) * r_x, rim_y + sin(ang) * r_y)
+					draw_rect(Rect2(floorf(p.x / px) * px, floorf(p.y / px) * px, px * 2.5, px * 2.5), col)
+			# Horizontal blunt impact bursts
+			for k in [-26.0, 0.0, 26.0]:
+				var bx := floorf((rim_x + 28.0 + prog * 16.0) / px) * px
+				var by := floorf((rim_y + k) / px) * px
+				draw_rect(Rect2(bx, by, px * 4.0, px * 1.5), dust_c)
+			return
 
-	if is_thrust:
-		var base_y := -144.0 if is_high else -92.0
-		var reach_len := 136.0 if (gladiator_class == GladiatorClass.HOPLOMACHUS or gladiator_class == GladiatorClass.RETIARIUS) else 102.0
-		var tip_x := 46.0 + ox + reach_len * (0.35 + 0.65 * prog)
-		var streaks := [
-			{"dy": -3.0 * px, "len": reach_len * 0.52, "col": c_tail, "h": 1.0},
-			{"dy": -1.0 * px, "len": reach_len * 0.82, "col": c_mid, "h": 2.0},
-			{"dy": 0.0, "len": reach_len * 0.96, "col": c_lead, "h": 2.0},
-			{"dy": 2.0 * px, "len": reach_len * 0.62, "col": c_mid, "h": 1.0},
-			{"dy": 4.0 * px, "len": reach_len * 0.36, "col": c_tail, "h": 1.0},
-		]
-		for st in streaks:
-			var w := floorf(float(st["len"]) / px) * px
-			var sx_p := floorf((tip_x - w) / px) * px
-			var sy_p := floorf((base_y + float(st["dy"])) / px) * px
-			draw_rect(Rect2(sx_p, sy_p, w, float(st["h"]) * px), st["col"])
-		var gx := floorf(tip_x / px) * px
-		var gy := floorf((base_y - px) / px) * px
-		draw_rect(Rect2(gx, gy, 3.0 * px, 3.0 * px), c_lead)
-		return
+		"charge":
+			# Forward shoulder-ram air-wake speed lines (blunt forward drive).
+			var wake_c := Color(0.92, 0.86, 0.70, alpha * 0.78) if not family_friendly_sprites else c_lead
+			var wake_tail := Color(0.82, 0.68, 0.44, alpha * 0.48) if not family_friendly_sprites else c_mid
+			for row_i in 4:
+				var dy := (float(row_i) - 1.5) * 26.0
+				var line_len := (72.0 - absf(dy) * 0.6) * (0.5 + 0.5 * prog)
+				var sx_p := floorf((44.0 + ox - line_len) / px) * px
+				var sy_p := floorf((band_y + dy) / px) * px
+				draw_rect(Rect2(sx_p, sy_p, floorf(line_len / px) * px, px * 1.5), wake_c if row_i == 1 or row_i == 2 else wake_tail)
+			return
 
-	var pivot := Vector2(14.0 + ox, -124.0 if is_high else -92.0)
-	var a_start := -1.85 if is_high else 1.25
-	var a_end := 0.58 if is_high else -0.55
-	var head_ang := lerpf(a_start, a_end, prog)
-	var tail_ang := lerpf(a_start, head_ang, 0.28)
-	var steps := 14
-	for i in steps:
-		var t := float(i) / float(steps - 1)
-		var ang := lerpf(tail_ang, head_ang, t)
-		var r_outer := (112.0 if is_high else 104.0) + sin(t * PI) * 14.0
-		var col := c_lead if t > 0.68 else (c_mid if t > 0.32 else c_tail)
-		var thick := 4.0 if t > 0.68 else (3.0 if t > 0.32 else 2.0)
-		for band in int(thick):
-			var rr := r_outer - float(band) * px * 1.45
-			var p := pivot + Vector2(cos(ang) * rr, sin(ang) * rr * 0.88)
-			var sx_p := floorf(p.x / px) * px
-			var sy_p := floorf(p.y / px) * px
-			var bcol := col if band == 0 else (c_mid if band == 1 else c_tail)
-			draw_rect(Rect2(sx_p, sy_p, px * 2.0, px * 2.0), bcol)
+		"high_thrust", "low_thrust", "spear_thrust":
+			# Razor-sharp horizontal piercing speed-streaks & tip flash — zero curved slash arc!
+			var base_y := band_y
+			var reach_len := 158.0 if profile == "spear_thrust" else (146.0 if (gladiator_class == GladiatorClass.HOPLOMACHUS or gladiator_class == GladiatorClass.RETIARIUS) else 110.0)
+			if profile == "low_thrust":
+				reach_len = 104.0
+			var tip_x := 48.0 + ox + reach_len * (0.35 + 0.65 * prog)
+			var streaks := [
+				{"dy": -3.0 * px, "len": reach_len * 0.52, "col": c_tail, "h": 1.0},
+				{"dy": -1.0 * px, "len": reach_len * 0.84, "col": c_mid, "h": 2.0},
+				{"dy": 0.0, "len": reach_len * 1.0, "col": c_lead, "h": 2.0},
+				{"dy": 2.0 * px, "len": reach_len * 0.64, "col": c_mid, "h": 1.0},
+				{"dy": 4.0 * px, "len": reach_len * 0.38, "col": c_tail, "h": 1.0},
+			]
+			for st in streaks:
+				var w := floorf(float(st["len"]) / px) * px
+				var sx_p := floorf((tip_x - w) / px) * px
+				var sy_p := floorf((base_y + float(st["dy"])) / px) * px
+				draw_rect(Rect2(sx_p, sy_p, w, float(st["h"]) * px), st["col"])
+			# Crisp diamond spear/blade tip flash
+			var gx := floorf(tip_x / px) * px
+			var gy := floorf((base_y - px) / px) * px
+			draw_rect(Rect2(gx, gy, 3.5 * px, 3.0 * px), c_lead)
+			draw_rect(Rect2(gx + 3.0 * px, floorf(base_y / px) * px, 2.0 * px, px), c_lead)
+			return
+
+		"low_sweep":
+			# Unmistakable LOW shin/knee-level sweeping crescent right above the sand!
+			var pivot := Vector2(18.0 + ox, band_y)
+			var a_start := 2.15
+			var a_end := -0.24
+			var head_ang := lerpf(a_start, a_end, prog)
+			var tail_ang := lerpf(a_start, head_ang, 0.24)
+			var steps := 15
+			for i in steps:
+				var t := float(i) / float(steps - 1)
+				var ang := lerpf(tail_ang, head_ang, t)
+				var rx := 116.0 + sin(t * PI) * 14.0
+				var ry := 34.0 + sin(t * PI) * 6.0
+				var col := c_lead if t > 0.65 else (c_mid if t > 0.30 else c_tail)
+				var thick := 4 if t > 0.65 else (3 if t > 0.30 else 2)
+				for band in thick:
+					var scale_b := 1.0 - float(band) * 0.09
+					var p := pivot + Vector2(cos(ang) * rx * scale_b, sin(ang) * ry * scale_b)
+					p.y = minf(p.y, -4.0)  # Skims right above the sand, never below floor
+					var sx_p := floorf(p.x / px) * px
+					var sy_p := floorf(p.y / px) * px
+					var bcol := col if band == 0 else (c_mid if band == 1 else c_tail)
+					draw_rect(Rect2(sx_p, sy_p, px * 2.0, px * 2.0), bcol)
+			return
+
+		"hook":
+			# Thraex sica: tight overhead-and-inward curling sickle arc around opponent's shield edge.
+			var pivot := Vector2(22.0 + ox, band_y)
+			var a_start := -2.35
+			var a_end := 0.42
+			var head_ang := lerpf(a_start, a_end, prog)
+			var tail_ang := lerpf(a_start, head_ang, 0.26)
+			var steps := 15
+			for i in steps:
+				var t := float(i) / float(steps - 1)
+				var ang := lerpf(tail_ang, head_ang, t)
+				# Curls sharply inward at the tip like a curved sica hook
+				var curl_in := maxf(0.0, (t - 0.60) / 0.40) * 26.0
+				var r_outer := 104.0 - curl_in + sin(t * PI) * 10.0
+				var col := c_lead if t > 0.65 else (c_mid if t > 0.30 else c_tail)
+				var thick := 4 if t > 0.65 else (3 if t > 0.30 else 2)
+				for band in thick:
+					var rr := r_outer - float(band) * px * 1.4
+					var p := pivot + Vector2(cos(ang) * rr - curl_in * 0.45, sin(ang) * rr * 0.86)
+					draw_rect(Rect2(floorf(p.x / px) * px, floorf(p.y / px) * px, px * 2.0, px * 2.0), col if band == 0 else (c_mid if band == 1 else c_tail))
+			return
+
+		_:
+			# "high_cleave": Steep high overhead-to-shoulder diagonal crescent arc!
+			var pivot := Vector2(10.0 + ox, -162.0)
+			var a_start := -2.28  # High above helmet/crest (~y = -245)
+			var a_end := 0.18     # Down across shoulder/chest (~y = -142)
+			var head_ang := lerpf(a_start, a_end, prog)
+			var tail_ang := lerpf(a_start, head_ang, 0.26)
+			var steps := 15
+			for i in steps:
+				var t := float(i) / float(steps - 1)
+				var ang := lerpf(tail_ang, head_ang, t)
+				var r_outer := 112.0 + sin(t * PI) * 14.0
+				var col := c_lead if t > 0.68 else (c_mid if t > 0.32 else c_tail)
+				var thick := 4 if t > 0.68 else (3 if t > 0.32 else 2)
+				for band in thick:
+					var rr := r_outer - float(band) * px * 1.45
+					var p := pivot + Vector2(cos(ang) * rr, sin(ang) * rr * 0.88)
+					var sx_p := floorf(p.x / px) * px
+					var sy_p := floorf(p.y / px) * px
+					var bcol := col if band == 0 else (c_mid if band == 1 else c_tail)
+					draw_rect(Rect2(sx_p, sy_p, px * 2.0, px * 2.0), bcol)
 
 
 func _draw_option3_fighter() -> bool:
@@ -3299,6 +3639,8 @@ func _draw_option3_fighter() -> bool:
 	var ox: float = float(motion["offset_x"])
 	var oy: float = float(motion["offset_y"])
 	var lean: float = float(motion["lean_rad"])
+	var pose_sx: float = float(motion["scale_x"])
+	var pose_sy: float = float(motion["scale_y"])
 	var dest := Rect2(
 		-OPT3_ANCHOR.x * sx,
 		-OPT3_ANCHOR.y * sy,
@@ -3306,7 +3648,8 @@ func _draw_option3_fighter() -> bool:
 		OPT3_FRAME_H * sy
 	)
 	var mod := Color(1.0, 1.0, 1.0, 0.72) if state == State.DODGE else Color.WHITE
-	draw_set_transform(Vector2(ox, oy), lean, Vector2.ONE)
+	# Pivot at (ox, oy) on FLOOR_Y = 661.0 so crouch/stretch/lean keeps soles planted on the sand.
+	draw_set_transform(Vector2(ox, oy), lean, Vector2(pose_sx, pose_sy))
 	draw_texture_rect_region(tex, dest, src, mod)
 	if _flash > 0.0:
 		var ftex := _option3_flash_texture(path)
@@ -3314,10 +3657,10 @@ func _draw_option3_fighter() -> bool:
 			var flash_alpha := clampf(_flash / FLASH_TIME, 0.0, 1.0)
 			draw_texture_rect_region(ftex, dest, src, Color(1.0, 1.0, 1.0, flash_alpha))
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	_draw_boot_sand_scuff(motion)
 	_draw_weapon_smear(motion)
 	_draw_physique_cues(ps)
 	return true
-
 
 func _draw() -> void:
 	_draw_shadow()
@@ -3385,36 +3728,79 @@ func _draw_net_break_particles() -> void:
 		draw_line(pos, pos + Vector2(6, -4), Color(0.92, 0.87, 0.7, 1.0 - t), 2.5)
 
 
-func _draw_shadow() -> void:
-	var half_w := 54.0
-	var half_h := 8.0
-	var centre := Vector2.ZERO
-	var alpha := 0.28
+## Job 87: Computes the two-layer sunlit Roman arena contact shadow geometry
+## directly beneath the fighter's soles (aligned to Option 3 boot span).
+func ground_shadow_spec() -> Dictionary:
+	var motion := swing_motion_state()
+	var m_ox: float = float(motion["offset_x"])
+	var pose_sx: float = float(motion["scale_x"])
+	var half_w := 88.0 if use_option3_sprites else 54.0  # ASSUMED: matches ~170-187 px Option 3 boot span
+	var half_h := 11.0 if use_option3_sprites else 8.0   # ASSUMED
+	var centre := Vector2((-10.0 if use_option3_sprites else 0.0) + m_ox * 0.85, 2.0)  # ASSUMED: boots sit INTO shadow
+	var outer_alpha := SHADOW_OUTER_COLOR.a
+	var inner_alpha := SHADOW_INNER_COLOR.a
+
 	if state == State.DODGE:
-		half_w = 58.0
-		half_h = 6.0
-		alpha = 0.22
+		half_w = 94.0 if use_option3_sprites else 58.0
+		half_h = 8.0
+		outer_alpha *= 0.80
+		inner_alpha *= 0.72
 	elif state == State.DEAD:
-		half_w = 84.0
-		half_h = 9.0
-		# The fallen sprite is turned a quarter turn; the body lies ahead.
-		centre.x = 26.0
+		half_w = 116.0 if use_option3_sprites else 84.0
+		half_h = 12.0
+		centre.x = 22.0
 	elif state == State.HURT:
-		half_w = 46.0
+		half_w = 80.0 if use_option3_sprites else 46.0
 	else:
-		var m_ox: float = float(swing_motion_state()["offset_x"])
-		centre.x = m_ox * 0.75
-	var pixel := 4.0
-	var rows := int(round(half_h * 2.0 / pixel))
-	var colour := Color(0.08, 0.05, 0.03, alpha)
+		half_w *= pose_sx
+		var prof := String(motion["attack_profile"])
+		if prof == "low_sweep" or prof == "low_thrust":
+			half_w += 10.0  # ASSUMED: wider planted crouch footprint
+			half_h += 1.5
+		elif prof == "charge" or prof == "shield_bash":
+			half_w += 8.0
+
+	return {
+		"centre": centre,
+		"outer_half_w": half_w,
+		"outer_half_h": half_h,
+		"inner_half_w": half_w * 0.72,  # ASSUMED
+		"inner_half_h": half_h * 0.50,  # ASSUMED
+		"outer_alpha": outer_alpha,
+		"inner_alpha": inner_alpha,
+		"two_layer": true,
+	}
+
+
+func _draw_shadow_oval(centre: Vector2, half_w: float, half_h: float, pixel: float, colour: Color) -> void:
+	var rows := maxi(1, int(round(half_h * 2.0 / pixel)))
 	for r in rows:
-		var y := -half_h + r * pixel
-		var mid := (y + pixel * 0.5) / half_h
+		var y := centre.y - half_h + float(r) * pixel
+		var mid := (y - centre.y + pixel * 0.5) / maxf(half_h, 0.001)
 		var w := half_w * sqrt(maxf(0.0, 1.0 - mid * mid))
 		w = floorf(w / pixel) * pixel
 		if w <= 0.0:
 			continue
-		draw_rect(Rect2(centre.x - w, y, w * 2.0, pixel), colour)
+		draw_rect(Rect2(floorf((centre.x - w) / pixel) * pixel, floorf(y / pixel) * pixel, w * 2.0, pixel), colour)
+
+
+func _draw_shadow() -> void:
+	var spec := ground_shadow_spec()
+	var centre: Vector2 = spec["centre"]
+	var pixel := 4.0
+	var outer_col := Color(SHADOW_OUTER_COLOR.r, SHADOW_OUTER_COLOR.g, SHADOW_OUTER_COLOR.b, float(spec["outer_alpha"]))
+	var inner_col := Color(SHADOW_INNER_COLOR.r, SHADOW_INNER_COLOR.g, SHADOW_INNER_COLOR.b, float(spec["inner_alpha"]))
+	# Layer 1: Wide sunlit warm-umber outer shadow across full stance width.
+	_draw_shadow_oval(centre, float(spec["outer_half_w"]), float(spec["outer_half_h"]), pixel, outer_col)
+	# Layer 2: Darker inner contact occlusion directly under the soles/sandals.
+	var inner_centre := Vector2(centre.x, centre.y - 1.0)
+	_draw_shadow_oval(inner_centre, float(spec["inner_half_w"]), float(spec["inner_half_h"]), pixel, inner_col)
+	# Twin sandal contact pads when standing/fighting so boots visibly press into the sand.
+	if use_option3_sprites and state != State.DEAD and state != State.DODGE:
+		var hw: float = float(spec["outer_half_w"])
+		var sole_col := SHADOW_SOLE_COLOR
+		_draw_shadow_oval(Vector2(centre.x - hw * 0.44, 0.0), 22.0, 3.5, pixel, sole_col)
+		_draw_shadow_oval(Vector2(centre.x + hw * 0.40, 0.0), 22.0, 3.5, pixel, sole_col)
 
 
 ## How far the body sits lower in the fighting stance (bent knees).

@@ -72,7 +72,10 @@ func _watch(f: Fighter, delta: float) -> void:
 		if st == Fighter.State.DODGE:
 			_burst(feet, 7, "roll", -float(f._dodge_direction))
 		elif st == Fighter.State.ATTACK:
-			_burst(feet + Vector2(-float(f.facing) * 10.0, 0.0), 4, "lunge", -float(f.facing))
+			var is_low := f._current_attack == Fighter.AttackKind.LOW
+			_burst(feet + Vector2(-float(f.facing) * 10.0, 0.0), 7 if is_low else 4, "lunge", -float(f.facing))
+			if is_low:
+				_burst(feet + Vector2(float(f.facing) * 28.0, 0.0), 3, "step", float(f.facing))
 		elif st == Fighter.State.SPECIAL:
 			var sig := f.signature_kind()
 			if sig == Fighter.Signature.CHARGE or sig == Fighter.Signature.SHIELD_BASH:
