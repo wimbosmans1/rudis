@@ -1,0 +1,13 @@
+{
+  "glb_path": "/workspace/rudis/assets/art/arena/colosseum_3d/colosseum.glb",
+  "size_bytes": 2416132,
+  "size_mb": 2.304,
+  "total_tris": 35219,
+  "mesh_count": 6,
+  "draw_calls": 6,
+  "elapsed_s": 76.09,
+  "arena_id": "colosseum",
+  "major_m": 50,
+  "minor_m": 48,
+  "podium_height_m": 4
+}

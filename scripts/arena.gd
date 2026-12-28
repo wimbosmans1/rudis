@@ -160,6 +160,10 @@ const SINGLE_OVAL_ARENAS := {
 const OVAL_ZOOM_CLOSE := 0.72
 const OVAL_ZOOM_WIDE := 0.70
 const OVAL_HUD_BOTTOM := 98.0
+## Job 91 Live-3D (HD-2D) prototype: baked low-poly GLB backdrops (reusable for Job 85).
+const LIVE_3D_ARENAS := {
+	"colosseum": "res://assets/art/arena/colosseum_3d/colosseum.glb",
+}
 ## ASSUMED: only the distant sky moves more slowly than the arena.
 const OVAL_SKY_PARALLAX := 0.35
 const OVAL_EDGE_COLOR := Color(0.30, 0.24, 0.18)
@@ -180,6 +184,8 @@ var combat_world: Node2D = null
 var _sand_details: Array[Dictionary] = []
 var _oval: Dictionary = {}
 var _oval_textures: Array = []
+var use_live_3d: bool = true
+var _backdrop_3d: Arena3DBackdrop = null
 var arena_camera_x: float:
 	get:
 		return _cam_x
@@ -232,6 +238,7 @@ func _load_single_oval() -> void:
 	_oval = {}
 	_oval_textures = []
 	if not SINGLE_OVAL_ARENAS.has(arena_id):
+		_load_live_3d()
 		return
 	var cfg: Dictionary = SINGLE_OVAL_ARENAS[arena_id]
 	var loaded: Array = []
@@ -247,6 +254,32 @@ func _load_single_oval() -> void:
 		loaded.append(tiles)
 	_oval = cfg
 	_oval_textures = loaded
+	_load_live_3d()
+
+
+func _load_live_3d() -> void:
+	if not use_live_3d or not LIVE_3D_ARENAS.has(arena_id):
+		if _backdrop_3d != null:
+			_backdrop_3d.clear_arena()
+		return
+	if _backdrop_3d == null:
+		_backdrop_3d = Arena3DBackdrop.new()
+		_backdrop_3d.name = "Arena3DBackdrop"
+		add_child(_backdrop_3d)
+	var path: String = str(LIVE_3D_ARENAS[arena_id])
+	_backdrop_3d.load_arena_glb(path)
+	if _backdrop_3d.is_loaded:
+		_backdrop_3d.sync_camera(_cam_x, _cam_zoom, world_center_x())
+
+
+func is_live_3d() -> bool:
+	return use_live_3d and _backdrop_3d != null and _backdrop_3d.is_loaded
+
+
+func set_use_live_3d(enabled: bool) -> void:
+	use_live_3d = enabled
+	_load_live_3d()
+	queue_redraw()
 
 
 func is_single_oval() -> bool:
@@ -373,6 +406,8 @@ func _apply_camera() -> void:
 	parallax = clampf((_cam_x - world_center_x()) / (world_center_x() - WIDTH * 0.5), -1.0, 1.0)
 	if combat_world != null and is_instance_valid(combat_world):
 		combat_world.transform = world_to_screen_transform()
+	if is_live_3d():
+		_backdrop_3d.sync_camera(_cam_x, _cam_zoom, world_center_x())
 
 
 func camera_state() -> Dictionary:
@@ -585,6 +620,16 @@ func single_oval_tile(layer: int, k: int) -> Dictionary:
 
 func _draw_single_oval() -> void:
 	draw_set_transform_matrix(Transform2D.IDENTITY)
+	if is_live_3d():
+		var vp_tex := _backdrop_3d.get_texture()
+		if vp_tex != null:
+			var view3d := visible_view_rect().grow(8.0)
+			if view3d.position.y < 0.0:
+				draw_rect(Rect2(view3d.position.x, view3d.position.y, view3d.size.x, -view3d.position.y + 2.0), Color(0.24, 0.47, 0.76))
+			if view3d.end.y > HEIGHT:
+				draw_rect(Rect2(view3d.position.x, HEIGHT - 2.0, view3d.size.x, view3d.end.y - HEIGHT + 2.0), Color(0.76, 0.59, 0.36))
+			draw_texture_rect(vp_tex, Rect2(0.0, 0.0, WIDTH, HEIGHT), false)
+			return
 	var view := visible_view_rect().grow(8.0)
 	draw_rect(view, OVAL_EDGE_COLOR)
 	var left := WIDTH * 0.5 - _cam_x * _cam_zoom
