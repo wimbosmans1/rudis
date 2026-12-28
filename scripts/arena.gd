@@ -90,6 +90,10 @@ var _time := 0.0
 var _cam_x := WORLD_CENTER_X
 var _cam_zoom := ZOOM_MID
 var combat_world: Node2D = null
+## Job 92: sunlight from the upper left casts shadows toward world +x. ASSUMED.
+const SUN_SHADOW_PROJECTION := Vector2(0.62, 0.105)
+const FOREGROUND_MOTES := 40  ## ASSUMED
+var foreground_dust: Node2D = null
 var _sand_details: Array[Dictionary] = []
 var arena_camera_x: float:
 	get:
@@ -166,6 +170,9 @@ func _process(delta: float) -> void:
 		crowd_frame = int(_time / IDLE_FRAME_TIME) % CROWD_IDLE.size()
 	update_camera(delta)
 	queue_redraw()
+	if foreground_dust != null and is_instance_valid(foreground_dust):
+		foreground_dust.visible = is_visible_in_tree()
+		foreground_dust.queue_redraw()
 
 
 static func target_zoom_for_distance(dist: float) -> float:
@@ -552,6 +559,52 @@ func _draw_sand_details() -> void:
 				_pixel_rect(x - DETAIL_PIXEL, y - DETAIL_PIXEL, 1.0, 1.0, tuft)
 				_pixel_rect(x + DETAIL_PIXEL, y - 2.0 * DETAIL_PIXEL, 1.0, 2.0, tuft)
 	draw_set_transform_matrix(Transform2D.IDENTITY)
+
+
+## Job 92: sparse foreground dust and sand, drawn above the fighters and below the HUD.
+class ForegroundDust extends Node2D:
+	var arena: Node2D
+
+	func _draw() -> void:
+		if arena != null:
+			arena.call("draw_foreground_dust", self)
+
+
+func create_foreground_dust(world: Node2D) -> Node2D:
+	if foreground_dust != null and is_instance_valid(foreground_dust):
+		return foreground_dust
+	var layer := ForegroundDust.new()
+	layer.name = "ForegroundSandDust"
+	layer.arena = self
+	layer.z_index = 3
+	layer.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	world.add_child(layer)
+	foreground_dust = layer
+	return layer
+
+
+func draw_foreground_dust(layer: Node2D) -> void:
+	var px := ART_SCALE
+	var left := _cam_x - WIDTH * 0.5 / maxf(_cam_zoom, 0.01)
+	var span := WIDTH / maxf(_cam_zoom, 0.01)
+	for i in FOREGROUND_MOTES:
+		var seed_x := float((i * 397) % 997) / 997.0
+		var seed_y := float((i * 173) % 991) / 991.0
+		# Foreground motes drift slightly faster than the fighting plane.
+		var drift := _time * (12.0 + float(i % 5) * 5.0) - (_cam_x - WORLD_CENTER_X) * 0.18
+		var x := left + fposmod(seed_x * span + drift, span)
+		var y := lerpf(390.0, HEIGHT - 8.0, seed_y) + sin(_time * 0.7 + float(i) * 1.7) * 8.0
+		var alpha := 0.20 + 0.18 * (0.5 + 0.5 * sin(_time * 1.1 + float(i) * 2.1))
+		var w := 2.0 if i % 4 == 0 else 1.0
+		layer.draw_rect(Rect2(floorf(x / px) * px, floorf(y / px) * px, w * px, px),
+			Color(1.0, 0.92, 0.72, alpha))
+	# Low, sparse sand grains in front of the fighters' feet.
+	for i in 24:
+		var seed_x := float((i * 613) % 991) / 991.0
+		var x := left + fposmod(seed_x * span - (_cam_x - WORLD_CENTER_X) * 0.18, span)
+		var y := FLOOR_Y + 10.0 + float((i * 37) % 45)
+		layer.draw_rect(Rect2(floorf(x / px) * px, floorf(y / px) * px, float(1 + i % 3) * px, px),
+			Color(0.68, 0.53, 0.32, 0.30))
 
 
 func _draw_sunlight_and_dust() -> void:

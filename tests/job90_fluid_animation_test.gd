@@ -20,7 +20,7 @@ func _check(cond: bool, msg: String) -> void:
 
 func _run() -> void:
 	await process_frame
-	_check(Fighter.OPT3_COLS == 8 and Fighter.OPT3_ROWS == 4 and Fighter.OPT3_FRAME_COUNT == 32, "Fighter grid is 8x4 = 32 frames")
+	_check(Fighter.OPT3_COLS == 8 and Fighter.OPT3_ROWS == 5 and Fighter.OPT3_FRAME_COUNT == 40, "Fighter grid is 8x5 = 40 frames")
 	_check(is_equal_approx(Fighter.WALK_CYCLE_HZ, 1.15), "Walk cadence remains 1.15 Hz")
 	_check(is_equal_approx(ArenaScript.FLOOR_Y, 661.0), "Arena floor remains 661")
 	_test_sheets("res://assets/art/fighters")
@@ -59,15 +59,15 @@ func _test_sheets(dir: String) -> void:
 		_sheet_count += 1
 		var path := dir.path_join(file)
 		var img := _image(path)
-		var ok := img != null and img.get_size() == Vector2i(1024, 512)
-		_check(ok, "%s loads as a 1024x512 sheet" % path)
+		var ok := img != null and img.get_size() == Vector2i(1024, 640)
+		_check(ok, "%s loads as a 1024x640 sheet" % path)
 		if not ok:
 			continue
 		var aligned := true
 		var seen := {}
 		for idx in 32:
 			var r := Fighter.option3_frame_rect(idx)
-			if r != Rect2((idx % 8) * 128, int(idx / 8) * 128, 128, 128) or not Rect2(0, 0, 1024, 512).encloses(r):
+			if r != Rect2((idx % 8) * 128, int(idx / 8) * 128, 128, 128) or not Rect2(0, 0, 1024, 640).encloses(r):
 				aligned = false
 			var fr := img.get_region(Rect2i(r))
 			var used := fr.get_used_rect()
@@ -102,7 +102,7 @@ func _test_sheets(dir: String) -> void:
 
 func _record(a: Fighter, seq: Array, flags: Dictionary) -> void:
 	var idx := a.option3_frame_index()
-	if idx < 0 or idx >= 32:
+	if idx < 0 or idx >= 40:
 		flags["bad"] = true
 	if seq.is_empty() or int(seq[seq.size() - 1]) != idx:
 		seq.append(idx)
@@ -162,7 +162,10 @@ func _test_fighter(cls: int, family: bool, lefty: bool) -> void:
 				walked = false
 			_record(a, seq, flags)
 		var expected: Array = [1, 24, 22, 25, 1] if direction == 1 else [2, 25, 23, 24, 2]
-		var matches := seq.size() >= 5
+		var entered := not seq.is_empty() and int(seq[0]) == 35
+		if entered:
+			seq = seq.slice(1)
+		var matches := entered and seq.size() >= 5
 		if matches:
 			for i in seq.size():
 				if int(seq[i]) != int(expected[i % 4]):
@@ -173,7 +176,7 @@ func _test_fighter(cls: int, family: bool, lefty: bool) -> void:
 		_reset(a, b, lefty)
 		var started := a.try_attack(kind)
 		var result := _simulate(a, Fighter.State.ATTACK)
-		var expected: Array = [3, 26, 4, 27, 14, 0] if kind == Fighter.AttackKind.HIGH else [5, 28, 6, 29, 14, 0]
+		var expected: Array = [38, 3, 26, 4, 27, 38, 30, 0] if kind == Fighter.AttackKind.HIGH else [38, 5, 28, 6, 29, 38, 30, 0]
 		_check(started and bool(result[1]) and bool(result[2]) and result[0] == expected,
 			"%s attack %d plays %s (got %s)" % [label, kind, str(expected), str(result)])
 
@@ -193,12 +196,12 @@ func _test_fighter(cls: int, family: bool, lefty: bool) -> void:
 	_reset(a, b, lefty)
 	var sig_started := a.try_signature()
 	var sig_result := _simulate(a, Fighter.State.SPECIAL)
-	var sig_expected: Array = [3, 31, 13, 14]
+	var sig_expected: Array = [3, 31, 13, 39, 38, 0]
 	match a.signature_kind():
 		Fighter.Signature.SHIELD_BASH:
-			sig_expected = [7, 31, 7, 14]
+			sig_expected = [7, 31, 7, 39, 38, 0]
 		Fighter.Signature.CHARGE:
-			sig_expected = [7, 31, 9, 14]
+			sig_expected = [7, 31, 9, 39, 38, 0]
 	_check(sig_started and bool(sig_result[1]) and bool(sig_result[2]) and sig_result[0] == sig_expected,
 		"%s signature plays %s (got %s)" % [label, str(sig_expected), str(sig_result)])
 

@@ -80,6 +80,7 @@ func _ready() -> void:
 	sfx.watch(opponent)
 	arena.setup([player, opponent])
 	sand_fx.setup([player, opponent])
+	arena.create_foreground_dust(combat_world)
 
 	legacy = LegacyState.load_or_default()
 

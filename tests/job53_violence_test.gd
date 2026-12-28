@@ -119,7 +119,7 @@ func _run() -> void:
 		_check(p_norm.find("/family_friendly/sheets/") >= 0, "%s FF normal sheet path: %s" % [Fighter.class_name_of(kind), p_norm])
 		_check(ResourceLoader.exists(p_norm), "FF normal sheet exists: %s" % p_norm)
 		var tex_n := load(p_norm) as Texture2D
-		_check(tex_n != null and tex_n.get_width() == 1024 and tex_n.get_height() == 512, "FF normal sheet %s is 1024x512 (8x4 of 128x128)" % p_norm)
+		_check(tex_n != null and tex_n.get_width() == 1024 and tex_n.get_height() == 640, "FF normal sheet %s is 1024x640 (8x5 of 128x128)" % p_norm)
 
 		_main.player.is_left_handed = true
 		var p_sc: String = _main.player.option3_sheet_path()
@@ -137,7 +137,7 @@ func _run() -> void:
 		_main.opponent.position = saved_o
 		_main.player._face_opponent()
 		var tex_s := load(p_sc) as Texture2D
-		_check(tex_s != null and tex_s.get_width() == 1024 and tex_s.get_height() == 512, "FF scaeva sheet %s is 1024x512" % p_sc)
+		_check(tex_s != null and tex_s.get_width() == 1024 and tex_s.get_height() == 640, "FF scaeva sheet %s is 1024x640" % p_sc)
 
 	_main.player.is_left_handed = false
 	_main.player.gladiator_class = (Fighter.GladiatorClass.MURMILLO)

@@ -44,7 +44,7 @@ func _test_job72_fighters() -> void:
 		Fighter.GladiatorClass.PROVOCATOR,
 	]
 	_check(Fighter.OPT3_FRAME_W == 128 and Fighter.OPT3_FRAME_H == 128, "Option 3 frame size is 128x128")
-	_check(Fighter.OPT3_COLS == 8 and Fighter.OPT3_ROWS == 4 and Fighter.OPT3_FRAME_COUNT == 32, "Option 3 grid is 8x4 = 32 frames")
+	_check(Fighter.OPT3_COLS == 8 and Fighter.OPT3_ROWS == 5 and Fighter.OPT3_FRAME_COUNT == 40, "Option 3 grid is 8x5 = 40 frames")
 	_check(Fighter.OPT3_ANCHOR == Vector2(64.0, 120.0), "Option 3 ground anchor is (64, 120)")
 
 	for cls in classes:
@@ -58,7 +58,7 @@ func _test_job72_fighters() -> void:
 		var base_path := f.option3_sheet_path()
 		_check(ResourceLoader.exists(base_path), "Base sheet exists: " + base_path)
 		var base_tex := load(base_path) as Texture2D
-		_check(base_tex != null and base_tex.get_width() == 1024 and base_tex.get_height() == 512, "Base sheet 1024x512: " + base_path)
+		_check(base_tex != null and base_tex.get_width() == 1024 and base_tex.get_height() == 640, "Base sheet 1024x640: " + base_path)
 
 		# Height variants
 		f.height_cm = 160.0
@@ -101,6 +101,8 @@ func _test_job72_fighters() -> void:
 		var fat_idx := f.option3_frame_index()
 		_check(fat_idx == 15 or fat_idx == 16, "Low stamina triggers fatigued idle frame (got %d)" % fat_idx)
 		f.victory_pose = true
+		_check(f.option3_frame_index() == 39, "Victory begins with salute frame 39")
+		f._physics_process(0.16)
 		_check(f.option3_frame_index() == 17, "Victory pose uses frame 17")
 		f.victory_pose = false
 		f.appeal_pose = true

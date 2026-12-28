@@ -102,7 +102,7 @@ func _test_sheets() -> void:
 			var family: bool = e[1]
 			var mirrored: bool = e[2]
 			var img := _load_sheet(rel)
-			_check(img != null and img.get_size() == Vector2i(1024, 512), "%s is a 1024x512 sheet" % rel)
+			_check(img != null and img.get_size() == Vector2i(1024, 640), "%s is a 1024x640 sheet" % rel)
 			if img == null:
 				continue
 			count += 1
