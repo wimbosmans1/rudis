@@ -8,6 +8,7 @@ var _failures := 0
 
 
 func _initialize() -> void:
+	CareerState.summons_test_default = 0  # Regression suite: random summons are tested in sprint11_polish_test.
 	_main = load("res://scenes/main.tscn").instantiate()
 	root.add_child(_main)
 	_run.call_deferred()
@@ -114,10 +115,10 @@ func _check_ludus_alignment(view: SceneHotspotView, slave: bool, label: String) 
 	var landmarks := {
 		"ludus_courtyard/palus_training": Vector2(280, 200) / Vector2(480, 270),
 		"ludus_courtyard/edictum_board": Vector2(112, 140) / Vector2(480, 270),
-		"ludus_courtyard/arena_gate": Vector2(320, 90) / Vector2(480, 270),
 		"ludus_courtyard/cella_door": Vector2(35, 140) / Vector2(480, 270),
 	}
 	if not slave:
+		landmarks["ludus_courtyard/arena_gate"] = Vector2(320, 90) / Vector2(480, 270)
 		landmarks["ludus_courtyard/armoury_door"] = Vector2(414, 125) / Vector2(480, 270)
 		landmarks["ludus_courtyard/valetudinarium_door"] = Vector2(150, 120) / Vector2(480, 270)
 	var rects := view.get_visible_hotspot_rects()
@@ -166,11 +167,12 @@ func _run() -> void:
 		var slave: bool = role == CareerState.Role.SLAVE
 		ludus.navigate_hub(true)
 		await _wait(2)
-		_check_hotspots_clean(ludus.get_hub_scene(), 4 if slave else 6, "%s Ludus Courtyard" % c.role_name())
+		_check_hotspots_clean(ludus.get_hub_scene(), 3 if slave else 6, "%s Ludus Courtyard" % c.role_name())
 		var vis: Dictionary = ludus.get_hub_scene().get_visible_hotspot_rects()
-		var hidden_ids := ["ludus_courtyard/armoury_door", "ludus_courtyard/valetudinarium_door"] if slave else ["milestone"]
-		var shown_ids := ["ludus_courtyard/palus_training", "ludus_courtyard/edictum_board", "ludus_courtyard/arena_gate", "ludus_courtyard/cella_door"]
+		var hidden_ids := ["ludus_courtyard/armoury_door", "ludus_courtyard/valetudinarium_door", "ludus_courtyard/arena_gate"] if slave else ["milestone"]
+		var shown_ids := ["ludus_courtyard/palus_training", "ludus_courtyard/edictum_board", "ludus_courtyard/cella_door"]
 		if not slave:
+			shown_ids.append("ludus_courtyard/arena_gate")
 			shown_ids.append_array(["ludus_courtyard/armoury_door", "ludus_courtyard/valetudinarium_door"])
 		var hid_ok := true
 		for id in hidden_ids:
@@ -184,10 +186,8 @@ func _run() -> void:
 		_check(shown_ok, "%s Ludus Courtyard shows %s" % [c.role_name(), ", ".join(shown_ids)])
 		if slave:
 			var gate: Button = ludus.get_hub_hotspot("arena_gate")
-			_check(not gate.disabled and Terminology.source_of(ludus._enter_arena_button) == "IUSSU LANISTAE",
-				"Slave arena gate follows the trainer's orders and is ready (%s)" % gate.text)
-			_check(ludus.get_hub_scene().get_hotspot_subtitle("ludus_courtyard/arena_gate").begins_with("March to"),
-				"Slave gate caption names the lanista-assigned venue (%s)" % ludus.get_hub_scene().get_hotspot_subtitle("ludus_courtyard/arena_gate"))
+			_check(gate == null or not gate.is_visible_in_tree(), "Slave arena gate is hidden")
+			_check(not ludus._enter_arena_button.is_visible_in_tree(), "Slave has no manual Enter Arena button")
 			var sub := ludus.get_hub_scene().get_scene_subtitle()
 			_check(not sub.contains("Armoury") and not sub.contains("Infirmary") and not sub.contains("Cella") and not sub.contains("Milestone"),
 				"Slave courtyard caption does not advertise hidden hotspots (%s)" % sub)

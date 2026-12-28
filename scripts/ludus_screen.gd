@@ -112,7 +112,6 @@ var _premises_buyout_button: Button
 var _workout_hours_label: Label
 var _train_grid: GridContainer
 var _drill_buttons: Dictionary = {}
-var _recover_ludus_button: Button
 var _empty_roster_label: Label
 var _free_progression_row: HBoxContainer
 var _free_doctor_button: Button
@@ -207,7 +206,8 @@ func _ready() -> void:
 	_minigame_overlay = MinigameScript.new()
 	_minigame_overlay.drill_completed.connect(func(did: String, sc: float) -> void:
 		action_requested.emit("drill_result:%s:%.3f" % [did, sc])
-		_restore_focus_after_drill())
+		_restore_focus_after_drill()
+		_check_slave_summons())
 	_minigame_overlay.drill_cancelled.connect(_restore_focus_after_drill)
 	add_child(_minigame_overlay)
 	_sacramentum_overlay = _build_sacramentum_overlay()
@@ -233,6 +233,7 @@ func show_ludus(career: CareerState) -> void:
 		_sacramentum_overlay.visible = need_oath
 		if need_oath:
 			_refresh_sacramentum_overlay(career)
+	_hide_summons()
 	var initial_focus: Button = null
 	for id in _hub_scene.get_visible_hotspot_rects().keys():
 		var candidate := _hub_scene.get_hotspot_button(str(id))
@@ -241,6 +242,9 @@ func show_ludus(career: CareerState) -> void:
 			break
 	if initial_focus != null:
 		initial_focus.grab_focus()
+	# A Slave whose pre-bout time is already used up is summoned immediately.
+	if career != null and career.role == CareerState.Role.SLAVE and career.slave_prebout_time_exhausted():
+		_check_slave_summons()
 
 
 static func _format_popularity_breakdown(outcome: Dictionary) -> String:
@@ -261,6 +265,7 @@ static func _format_popularity_breakdown(outcome: Dictionary) -> String:
 
 func show_career_result(career: CareerState, outcome: Dictionary) -> void:
 	visible = true
+	_hide_summons()
 	_s11_in_courtyard = false
 	close_hub_panel()
 	_status_bar.visible = true
@@ -547,15 +552,24 @@ func show_career_result(career: CareerState, outcome: Dictionary) -> void:
 func _refresh_sprint3(career: CareerState) -> void:
 	if _edictum_label == null:
 		return
-	var arena_name := str(career.current_arena_data().get("name", "the arena"))
-	_edictum_label.text = FactionsRituals.edictum_text(arena_name, career.current_date_label(),
-		career.active_fighter_display_name(), career.player_kind, career.opponent_rank,
-		career.opponent_kind, career.crowd_scutarii_share(), career.editor_poster_name(),
-		career.opponent_name,
-		"%s (%s) vs. %s (%s)" % [career.school_name, career.lanista_name, career.opponent_school, career.opponent_lanista])
-	if _cena_button != null:
-		_cena_button.text = "CENA LIBERA: %s" % FactionsRituals.cena_label(career.cena_choice).to_upper() 			if career.cena_choice != "" else "CENA LIBERA (eve banquet)"
-		_cena_button.disabled = not career.can_enter_arena()
+	var spec := career.current_bout_spec()
+	var payout := career.compute_bout_payout(int(spec["purse"]))
+	var la := Terminology.use_latin()
+	var text := ("Adversarius: %s — %s\nLocus: %s\nDies: %s\nPraemium: %d Denarii" if la else
+		"Opponent: %s — %s\nVenue: %s\nDate: %s\nWin: %d Denarii") % [
+		career.opponent_plain_name(),
+		Fighter.class_name_of(career.opponent_kind),
+		career.current_venue_label(),
+		career.current_date_label(),
+		int(payout["total_payout"]),
+	]
+	_edictum_label.text = text
+	if _edict_arena_button != null:
+		var slave := career.role == CareerState.Role.SLAVE
+		_edict_arena_button.visible = not slave
+		_edict_arena_button.disabled = not career.can_enter_arena()
+		_edict_arena_button.text = "Host Munus" if career.is_political_role() else "Enter Arena"
+		_edict_slave_note.visible = slave
 
 
 func _refresh_gate_label(career: CareerState, outcome: String) -> void:
@@ -647,6 +661,7 @@ func get_result_gate_text() -> String:
 
 
 func hide_screen() -> void:
+	_hide_summons()
 	close_hub_panel()
 	close_world()
 	close_ledger()
@@ -746,6 +761,8 @@ func get_terms_button() -> Button:
 
 func _on_terms_changed(_latin: bool) -> void:
 	Terminology.apply_tree(self)
+	if _current_hub_career() != null:
+		_refresh_sprint3(_current_hub_career())
 	if is_gear_visible():
 		_refresh_armoury_scene()
 	_refresh_infirmary_scene()
@@ -801,6 +818,8 @@ func _note_slave_lanista_control() -> void:
 func open_hub_panel(panel_id: String) -> void:
 	if _hub_panel_overlay == null or not _hub_panel_sections.has(panel_id):
 		return
+	if is_summons_visible():
+		return
 	if panel_id == "hospital" and _slave_blocks(_current_hub_career()):
 		_note_slave_lanista_control()
 		return
@@ -810,10 +829,14 @@ func open_hub_panel(panel_id: String) -> void:
 	if _infirmary_view != null:
 		_infirmary_view.visible = false
 	_show_hub_panel(panel_id)
+	_check_slave_summons()
 
 
 func _show_hub_panel(panel_id: String) -> void:
 	_active_hub_panel = panel_id
+	for meta in ["terms_custom", "terms_la_custom", "terms_en_custom"]:
+		if _hub_panel_title.has_meta(meta):
+			_hub_panel_title.remove_meta(meta)
 	for k in _hub_panel_sections.keys():
 		(_hub_panel_sections[k] as Control).visible = (k == panel_id)
 	match panel_id:
@@ -824,7 +847,9 @@ func _show_hub_panel(panel_id: String) -> void:
 		"cella":
 			_hub_panel_title.text = "YARD ROSTER & BARRACKS" if (_cena_career != null and (_cena_career.role == CareerState.Role.LANISTA or _cena_career.is_political_role())) else "CELLA BARRACKS — FIGHTER & CONTRACTS"
 		"edictum":
-			_hub_panel_title.text = "WALL EDICTUM — NEXT BOUT & CENA LIBERA"
+			Terminology.set_bilingual(_hub_panel_title, "WALL EDICTUM — NEXT BOUT", "ARENA FIGHT POSTER — NEXT BOUT")
+		"slave_career":
+			_hub_panel_title.text = "ACTA — PAST FIGHTS" if Terminology.use_latin() else "CAREER — PAST FIGHTS"
 		"balcony":
 			_hub_panel_title.text = "SENATE BALCONY — OPINION & PROMOTIONS"
 	if _hub_panel_scroll != null:
@@ -852,10 +877,13 @@ func is_hub_panel_visible(panel_id: String = "") -> bool:
 
 
 func _on_hub_panel_back() -> void:
+	if is_summons_visible():
+		return
 	if _hub_panel_overlay != null and _hub_panel_overlay.visible and _active_hub_panel == "hospital" and not _slave_blocks(_current_hub_career()):
 		_show_infirmary_scene()
 		return
 	close_hub_panel()
+	_check_slave_summons()
 
 
 func _restore_focus_after_drill() -> void:
@@ -1285,9 +1313,16 @@ func refresh(career: CareerState) -> void:
 		var school_tag := "Real Ludus" if career.owned_by_real_ludus else "Small Provincial Yard"
 		_workout_hours_label.text = "Workout Hours: %dh / %dh  ·  Fatigue: %d%%  ·  %s%s" % [
 			career.quarter_hours_left, career.quarter_hours_max, int(round(career.fatigue)), school_tag, decay_tail]
+	# Job 82: show every training action offered by this lanista's school, for every role.
 	if _train_grid != null:
-		# Slave training uses the interactive mini-game drills (passive single-stat buttons hidden for Slave).
-		_train_grid.visible = (career.role != CareerState.Role.SLAVE)
+		_train_grid.visible = true
+	for tid in LT.STAT_TRAINING_FACILITY.keys():
+		var tb: Button = _action_buttons.get(tid)
+		if tb == null:
+			continue
+		tb.visible = career.training_available_at_ludus(str(tid))
+		var cost := int(LT.DRILL_SPECS["palus"]["hours"]) if tid == "palus_train" else LT.SINGLE_STAT_TRAIN_HOURS
+		tb.text = "%s · -%dh" % [tb.text, cost]
 	for did in ["palus", "conditioning", "sparring"]:
 		var dbtn: Button = _drill_buttons.get(did)
 		if dbtn == null:
@@ -1295,15 +1330,16 @@ func refresh(career: CareerState) -> void:
 		var spec_d: Dictionary = LT.DRILL_SPECS[did]
 		var gate := career.can_run_drill(did)
 		var title_d := str(spec_d["name_la"] if use_la else spec_d["name_en"])
+		dbtn.visible = career.training_available_at_ludus(str(did))
 		if bool(gate["ok"]):
 			dbtn.text = "%s\n-%dh · +%d%% Fatigue" % [title_d, int(spec_d["hours"]), int(round(float(spec_d["fatigue"])))]
 			dbtn.disabled = false
+			dbtn.tooltip_text = ""
 		else:
 			var rsn := str(gate["reason_la"] if use_la else gate["reason_en"])
-			dbtn.text = "%s (Locked)\n%s" % [title_d, rsn]
+			dbtn.text = "%s\n%s" % [title_d, rsn]
 			dbtn.disabled = true
-	if _recover_ludus_button != null:
-		_recover_ludus_button.disabled = (career.quarter_hours_left < LT.RECOVERY_HOURS or not career.active or (career.manages_roster() and career.living_roster_count() == 0))
+			dbtn.tooltip_text = Terminology.display(rsn)
 
 	if _empty_roster_label != null:
 		_empty_roster_label.visible = (career.manages_roster() and career.living_roster_count() == 0)
@@ -1428,6 +1464,13 @@ Max Tier" % [str(finfo["label"]), t_cur, t_max]
 		if is_ledger_visible():
 			close_ledger()
 
+	if is_hub_panel_visible("slave_career"):
+		if career.role == CareerState.Role.SLAVE:
+			_refresh_slave_career(career)
+		else:
+			close_hub_panel()
+	if is_summons_visible() and (career.role != CareerState.Role.SLAVE or not career.can_enter_arena()):
+		_hide_summons()
 	_refresh_hub_scene(career)
 	_refresh_infirmary_scene()
 	_refresh_era_dispatch(career)
@@ -1631,7 +1674,7 @@ func _build_ludus_view() -> Control:
 
 	_enter_arena_button = _make_styled_button("ENTER ARENA (Q+1)", Vector2(286, 84), 19,
 		Color(0.55, 0.16, 0.10, 0.96), Color(0.96, 0.78, 0.36, 1.0))
-	_enter_arena_button.pressed.connect(func() -> void: enter_arena_pressed.emit())
+	_enter_arena_button.pressed.connect(_manual_enter_arena)
 	_hub_scene.register_hotspot("gate", _enter_arena_button, Rect2(910, 360, 286, 84),
 		"Iron Arena Gate · Fight!", "gate", true)
 
@@ -1748,15 +1791,15 @@ func _build_hub_panel_overlay() -> Control:
 		dbtn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		var drill_key := str(did)
 		dbtn.pressed.connect(func() -> void:
+			var c := _current_hub_career()
+			if c != null and not bool(c.can_run_drill(drill_key)["ok"]):
+				return
+			if _check_slave_summons():
+				return
 			if _minigame_overlay != null:
 				_minigame_overlay.start_drill(drill_key))
 		_drill_buttons[drill_key] = dbtn
 		drill_row.add_child(dbtn)
-	_recover_ludus_button = _make_styled_button("Ludus Recovery\n-16h · Drop Fatigue", Vector2(160, 96), 15,
-		Color(0.14, 0.22, 0.16, 0.96), Color(0.55, 0.82, 0.52, 1.0))
-	_recover_ludus_button.pressed.connect(func() -> void: action_requested.emit("recover_ludus"))
-	drill_row.add_child(_recover_ludus_button)
-
 	var train_grid := GridContainer.new()
 	_train_grid = train_grid
 	train_grid.columns = 2
@@ -1766,7 +1809,11 @@ func _build_hub_panel_overlay() -> Control:
 	for id in ["palus_train", "train_strength", "train_speed", "train_endurance", "train_toughness", "train_skill"]:
 		var btn := _make_styled_button(id, Vector2(280, 68), 16)
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		btn.pressed.connect(func() -> void: action_requested.emit(id))
+		btn.pressed.connect(func() -> void:
+			if is_summons_visible():
+				return
+			action_requested.emit(id)
+			_check_slave_summons())
 		_action_buttons[id] = btn
 		train_grid.add_child(btn)
 
@@ -1814,8 +1861,9 @@ func _build_hub_panel_overlay() -> Control:
 	_slave_rest_button.visible = false
 	_slave_rest_button.pressed.connect(func() -> void:
 		var c := _current_hub_career()
-		if c != null and c.role == CareerState.Role.SLAVE and not _recover_ludus_button.disabled:
-			action_requested.emit("recover_ludus"))
+		if c != null and not is_summons_visible() and c.can_recover_in_bed():
+			action_requested.emit("recover_ludus")
+			_check_slave_summons())
 	cella_sec.add_child(_slave_rest_button)
 
 	# Sprint 10 (Job 51): Free Gladiator Residence (Barracks Bunk / Rented Insula / Owned Domus)
@@ -1986,16 +2034,18 @@ func _build_hub_panel_overlay() -> Control:
 	_log_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	cella_sec.add_child(_log_label)
 
-	# --- Section 4: Wall Edictum Poster (Next Bout, Cena Libera, Sponsio, Atlas) ---
+	# --- Section 4: Wall Edictum Poster (Next Bout) ---
 	var edict_sec := VBoxContainer.new()
-	edict_sec.add_theme_constant_override("separation", 10)
+	edict_sec.add_theme_constant_override("separation", 18)
 	col.add_child(edict_sec)
 	_hub_panel_sections["edictum"] = edict_sec
 
 	_bout_header_label = _make_left_label("SCHEDULED BOUT (REALISTIC PAIRING)", 16, Color(0.95, 0.62, 0.45))
+	_bout_header_label.visible = false
 	edict_sec.add_child(_bout_header_label)
 	_bout_label = _make_left_label("", 17, Color(0.96, 0.90, 0.82))
 	_bout_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_bout_label.visible = false
 	edict_sec.add_child(_bout_label)
 
 	_edictum_panel = PanelContainer.new()
@@ -2003,46 +2053,43 @@ func _build_hub_panel_overlay() -> Control:
 	edict_style.bg_color = Color(0.94, 0.88, 0.72, 0.96)
 	edict_style.border_color = Color(0.55, 0.20, 0.10, 1.0)
 	edict_style.set_border_width_all(3)
-	edict_style.content_margin_left = 10
-	edict_style.content_margin_right = 10
-	edict_style.content_margin_top = 8
-	edict_style.content_margin_bottom = 8
+	edict_style.set_content_margin_all(24)
 	_edictum_panel.add_theme_stylebox_override("panel", edict_style)
 	edict_sec.add_child(_edictum_panel)
 	_edictum_label = Label.new()
 	_edictum_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_edictum_label.add_theme_font_size_override("font_size", 14)
-	_edictum_label.add_theme_color_override("font_color", Color(0.52, 0.12, 0.07))
+	_edictum_label.add_theme_font_size_override("font_size", 26)
+	_edictum_label.add_theme_constant_override("line_spacing", 12)
+	_edictum_label.add_theme_color_override("font_color", Color(0.40, 0.10, 0.06))
 	_edictum_panel.add_child(_edictum_label)
 
+	_edict_slave_note = _make_left_label("Your lanista will summon you when it is time to fight.", 20, Color(0.96, 0.90, 0.82))
+	_edict_slave_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	edict_sec.add_child(_edict_slave_note)
+
 	var edict_actions := HBoxContainer.new()
-	edict_actions.add_theme_constant_override("separation", 10)
+	edict_actions.add_theme_constant_override("separation", 12)
 	edict_sec.add_child(edict_actions)
 
-	_cena_button = _make_styled_button("CENA LIBERA (eve banquet)", Vector2(280, 58), 17)
-	_cena_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_cena_button.pressed.connect(func() -> void:
-		close_hub_panel()
-		open_cena())
-	edict_actions.add_child(_cena_button)
+	_edict_arena_button = _make_styled_button("Enter Arena", Vector2(280, 96), 22,
+		Color(0.55, 0.16, 0.10, 0.96), Color(0.96, 0.78, 0.36, 1.0))
+	_edict_arena_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_edict_arena_button.pressed.connect(_manual_enter_arena)
+	edict_actions.add_child(_edict_arena_button)
 
-	_edict_ledger_btn = _make_styled_button("Ledger & Sponsio Bets", Vector2(240, 58), 17)
+	var edict_close := _make_styled_button("Close", Vector2(280, 96), 22)
+	edict_close.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	edict_close.pressed.connect(_on_hub_panel_back)
+	edict_actions.add_child(edict_close)
+
+	# Job 80: the ledger moves to Quarters so the bout announcement stays concise.
+	_edict_ledger_btn = _make_styled_button("Ledger & Sponsio Bets", Vector2(240, 56), 17)
 	_edict_ledger_btn.pressed.connect(func() -> void:
 		close_hub_panel()
-		if _ledger_career != null:
-			open_ledger(_ledger_career)
-		elif _cena_career != null:
-			open_ledger(_cena_career))
-	edict_actions.add_child(_edict_ledger_btn)
-
-	_arenas_button = _make_styled_button("Amphitheatres Atlas", Vector2(220, 58), 17)
-	_arenas_button.icon = UiArt.tex(UiArt.ICON_ARENAS)
-	_arenas_button.add_theme_constant_override("icon_max_width", 26)
-	_arenas_button.add_theme_constant_override("h_separation", 6)
-	_arenas_button.pressed.connect(func() -> void:
-		close_hub_panel()
-		amphitheatres_pressed.emit())
-	edict_actions.add_child(_arenas_button)
+		var c := _current_hub_career()
+		if c != null:
+			open_ledger(c))
+	(_hub_panel_sections["cella"] as Control).add_child(_edict_ledger_btn)
 
 	# --- Section 5: Senate Balcony (Public Opinion & Political Promotions) ---
 	var balc_sec := VBoxContainer.new()
@@ -2067,7 +2114,7 @@ func _build_hub_panel_overlay() -> Control:
 	balc_roster.pressed.connect(func() -> void: open_hub_panel("cella"))
 	balc_row.add_child(balc_roster)
 
-	var balc_edict := _make_styled_button("Edictum & Cena", Vector2(200, 62), 17)
+	var balc_edict := _make_styled_button("Next Bout", Vector2(200, 62), 17)
 	balc_edict.pressed.connect(func() -> void: open_hub_panel("edictum"))
 	balc_row.add_child(balc_edict)
 
@@ -2098,6 +2145,12 @@ func _build_hub_panel_overlay() -> Control:
 	_s11_imperial_button = _make_styled_button("Imperial Stand", Vector2(260, 96), 17)
 	_s11_imperial_button.pressed.connect(_on_imperial_stand_pressed)
 	political_row.add_child(_s11_imperial_button)
+
+	# --- Job 80: Slave Career — past fights only ---
+	_slave_career_sec = VBoxContainer.new()
+	_slave_career_sec.add_theme_constant_override("separation", 10)
+	col.add_child(_slave_career_sec)
+	_hub_panel_sections["slave_career"] = _slave_career_sec
 
 	return overlay
 
@@ -3781,7 +3834,16 @@ func _ensure_world_overlay() -> void:
 
 
 func open_world(career: CareerState) -> void:
-	if career == null:
+	if career == null or is_summons_visible():
+		return
+	# Job 80: a Slave's Career is only the log of his past fights.
+	if _slave_blocks(career) or _slave_blocks(_current_hub_career()):
+		if _world_overlay != null:
+			_world_overlay.visible = false
+		_cena_career = career
+		_refresh_slave_career(career)
+		_show_hub_panel("slave_career")
+		_check_slave_summons()
 		return
 	_ensure_world_overlay()
 	_world_career = career
@@ -4070,6 +4132,8 @@ func get_era_dispatch() -> PanelContainer:
 
 
 func set_world_chronicle_tab(open: bool) -> void:
+	if _slave_blocks(_current_hub_career()):
+		return
 	_ensure_world_overlay()
 	# Job 77: Slaves stay on the read-only Chronicle.
 	if _slave_blocks(_world_career):
@@ -4426,7 +4490,7 @@ func _s11_home_scene(career: CareerState) -> String:
 
 func navigate_hub(to_courtyard: bool) -> void:
 	var c := _current_hub_career()
-	if c == null:
+	if c == null or is_summons_visible():
 		return
 	close_hub_panel()
 	var focused := get_viewport().gui_get_focus_owner() if is_inside_tree() else null
@@ -4435,6 +4499,7 @@ func navigate_hub(to_courtyard: bool) -> void:
 	_s11_in_courtyard = to_courtyard
 	_refresh_hub_scene(c)
 	Terminology.apply_tree(self)
+	_check_slave_summons()
 
 
 func _s11_show(hotspot: String, subtitle: String, label_en: String = "", label_la: String = "") -> void:
@@ -4465,7 +4530,7 @@ func _refresh_sprint11_hub(career: CareerState) -> void:
 			title = "LUDUS COURTYARD"
 			hint = "Tap a station in the Ludus Courtyard"
 			if career.role == CareerState.Role.SLAVE:
-				hint = "Train at the Palus, read the Wall Edictum, or march to the Arena on your lanista's orders"
+				hint = "Train at the Palus or read the Wall Edictum until your lanista summons you"
 		"lanista_yard":
 			kind = "lanista"
 			title = "LANISTA'S YARD & OFFICE"
@@ -4483,7 +4548,7 @@ func _refresh_sprint11_hub(career: CareerState) -> void:
 			_s11_show("cella_rest", "HP %d · Fatigue %d%%" % [int(round(career.health)), int(round(career.fatigue))])
 			_s11_show("palus_training", "Courtyard · %dh Left" % career.quarter_hours_left)
 			_s11_show("edictum_bout", "Lanista's Booked Bout")
-			_s11_show("career_info", career.ludus_rank_name())
+			_s11_show("career_info", "Past fights")
 		"free_house":
 			_s11_show("housing_desk", career.free_housing_label(latin))
 			_s11_show("ludus_commute", "Contracted Ludus · %dh" % career.quarter_hours_left)
@@ -4505,38 +4570,47 @@ func _refresh_sprint11_hub(career: CareerState) -> void:
 			if not is_slave:
 				_s11_show("valetudinarium_door", ("Contracted Ludus · HP %d" if career.role == CareerState.Role.FREE_GLADIATOR else "HP %d / 100") % int(round(career.health)))
 				_s11_show("armoury_door", "%d%% condition" % int(round(career.gear_condition)))
-			_s11_show("edictum_board", "Read Only" if is_slave else "Next Bout & Cena")
-			var gate_sub := ""
-			if career.is_political_role():
-				gate_sub = "Host Munus" if not _enter_arena_button.disabled else "Assemble Munus Card first"
-			elif _enter_arena_button.disabled:
-				gate_sub = "Not available now"
-			elif is_slave:
-				gate_sub = "March to %s" % str(career.current_arena_data().get("name", "the arena"))
-			else:
-				gate_sub = "Enter Arena (Q+1)"
-			_s11_show("arena_gate", gate_sub)
-			var gate := get_hub_hotspot("arena_gate")
-			gate.disabled = _enter_arena_button.disabled
+			_s11_show("edictum_board", "Read Only" if is_slave else "Next Bout")
+			# Job 81: a Slave has no Arena Gate; the lanista summons him.
+			if not is_slave:
+				var gate_sub := ""
+				if career.is_political_role():
+					gate_sub = "Host Munus" if not _enter_arena_button.disabled else "Assemble Munus Card first"
+				elif _enter_arena_button.disabled:
+					gate_sub = "Not available now"
+				else:
+					gate_sub = "Enter Arena (Q+1)"
+				_s11_show("arena_gate", gate_sub)
+				var gate := get_hub_hotspot("arena_gate")
+				gate.disabled = _enter_arena_button.disabled
 		"lanista_yard":
 			_s11_show("lanista_desk", "%d Denarii · Ledger" % career.denarii)
 			_s11_show("private_quarters", "%d Living · Roster & Facilities" % career.living_roster_count())
 			_s11_show("ludus_yard", "Training · %dh Left" % career.quarter_hours_left)
 			_s11_show("stair_down", "Recruiting Market & World")
-			_s11_show("edictum_scrolls", "Next Bout & Cena Libera")
+			_s11_show("edictum_scrolls", "Next Bout")
 		"curia_pulvinar":
-			_s11_show("edicts", "Next Bout & Cena")
+			_s11_show("edicts", "Next Bout")
 			_s11_show("games_sponsor", "Munera Hosted: %d" % career.editor_munera_hosted)
 			_s11_show("senate_politics", "Opinion %d · Promotions" % career.public_opinion)
 			_s11_show("world_map", "Roman Empire")
 			_s11_show("exit", "Go to Ludus Courtyard")
 
 	if _slave_rest_button != null:
-		_slave_rest_button.visible = is_slave
-		_slave_rest_button.disabled = _recover_ludus_button.disabled
+		_slave_rest_button.visible = true
+		_slave_rest_button.disabled = not career.can_recover_in_bed()
+		var rest_h := mini(LT.RECOVERY_HOURS, career.quarter_hours_left)
+		var en_bed := "Rest in Cella"
+		var la_bed := "Quiescere in Cella"
+		if career.role == CareerState.Role.FREE_GLADIATOR:
+			en_bed = "Rest in Bed (%s)" % career.free_housing_label(false)
+			la_bed = "Quiescere in Lecto (%s)" % career.free_housing_label(true)
+		elif career.role != CareerState.Role.SLAVE:
+			en_bed = "Rest in Barracks Bed"
+			la_bed = "Quiescere in Lecto"
 		Terminology.set_bilingual(_slave_rest_button,
-			"Quiescere in Cella\n-%dh · Fatiga %d%%" % [LT.RECOVERY_HOURS, int(round(career.fatigue))],
-			"Rest in Cella\n-%dh · Fatigue %d%%" % [LT.RECOVERY_HOURS, int(round(career.fatigue))])
+			"%s\n-%dh · Fatiga %d%%" % [la_bed, rest_h, int(round(career.fatigue))],
+			"%s\n-%dh · Fatigue %d%%" % [en_bed, rest_h, int(round(career.fatigue))])
 	if _s11_imperial_button != null:
 		_s11_imperial_button.visible = career.role == CareerState.Role.EMPEROR
 		_s11_imperial_button.text = "Imperial Stand: ON" if career.emperor_steps_in else "Imperial Stand"
@@ -4544,7 +4618,7 @@ func _refresh_sprint11_hub(career: CareerState) -> void:
 
 func activate_sprint11_hotspot(scene: String, hotspot: String) -> void:
 	var c := _current_hub_career()
-	if c == null or scene != _s11_scene:
+	if c == null or scene != _s11_scene or is_summons_visible():
 		return
 	if not Sprint11Scenes.SCENES.has(scene) or not (Sprint11Scenes.SCENES[scene]["hotspots"] as Dictionary).has(hotspot):
 		return
@@ -4570,8 +4644,7 @@ func activate_sprint11_hotspot(scene: String, hotspot: String) -> void:
 		"ludus_courtyard/valetudinarium_door":
 			open_hub_panel("hospital")
 		"ludus_courtyard/arena_gate":
-			if not _enter_arena_button.disabled:
-				enter_arena_pressed.emit()
+			_manual_enter_arena()
 		"lanista_yard/lanista_desk":
 			open_ledger(c)
 		"curia_pulvinar/games_sponsor":
@@ -4705,7 +4778,7 @@ func _refresh_infirmary_scene() -> void:
 		quarter.visible = _infirmary_focus != "treatment_table"
 	if _infirmary_recover_button != null:
 		_infirmary_recover_button.visible = _infirmary_focus != "treatment_table"
-		_infirmary_recover_button.disabled = _recover_ludus_button.disabled
+		_infirmary_recover_button.disabled = not c.can_recover_in_bed()
 		Terminology.set_bilingual(_infirmary_recover_button,
 			"Recuperatio\n-%dh · Fatiga %d%%" % [LT.RECOVERY_HOURS, int(round(c.fatigue))],
 			"Rest & Recover\n-%dh · Fatigue %d%%" % [LT.RECOVERY_HOURS, int(round(c.fatigue))])
@@ -4713,3 +4786,189 @@ func _refresh_infirmary_scene() -> void:
 		_infirmary_log_label.text = c.last_log
 	_layout_infirmary()
 	_infirmary_scene.queue_redraw()
+
+
+# ---------------------------------------------------------------------------
+# Sprint 11 Polish (Jobs 80 & 81): Slave fight log and Lanista's Summons
+# ---------------------------------------------------------------------------
+var _slave_career_sec: VBoxContainer
+var _edict_arena_button: Button
+var _edict_slave_note: Label
+var _summons_overlay: Control
+var _summons_title: Label
+var _summons_body: Label
+var _summons_go: Button
+var _summons_previous_focus: Dictionary = {}
+var summons_checks := 0
+
+
+func _refresh_slave_career(career: CareerState) -> void:
+	if _slave_career_sec == null:
+		return
+	for child in _slave_career_sec.get_children():
+		_slave_career_sec.remove_child(child)
+		child.queue_free()
+	if career.fight_history.is_empty() and career.legacy_fights_unrecorded == 0:
+		_slave_career_sec.add_child(_make_left_label("No bouts fought yet.", 22, Color(0.96, 0.90, 0.82)))
+		return
+	if career.legacy_fights_unrecorded > 0:
+		var old := _make_left_label("Details of %d earlier bout(s) were not recorded in this older save." % career.legacy_fights_unrecorded, 18, Color(0.86, 0.82, 0.74))
+		old.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_slave_career_sec.add_child(old)
+	# Most recent fight first.
+	for i in range(career.fight_history.size() - 1, -1, -1):
+		var f: Dictionary = career.fight_history[i]
+		var card := _make_card(12)
+		card.name = "Fight%d" % (i + 1)
+		_slave_career_sec.add_child(card)
+		var grid := GridContainer.new()
+		grid.columns = 2
+		grid.add_theme_constant_override("h_separation", 24)
+		grid.add_theme_constant_override("v_separation", 6)
+		card.add_child(grid)
+		var venue := str(f.get("venue", "Not recorded"))
+		var city := str(f.get("city", ""))
+		if not city.is_empty():
+			venue += ", " + city
+		var fields := [
+			"Who: %s" % str(f.get("opponent", "Not recorded")),
+			"When: %s" % str(f.get("date", "Not recorded")),
+			"Where: %s" % venue,
+			"Type: %s" % str(f.get("type", "Not recorded")),
+			"Result: %s" % str(f.get("result", "Not recorded")),
+			"Money won: %d Denarii" % int(f.get("money", 0)),
+		]
+		for field in fields:
+			var lbl := _make_left_label(str(field), 20, Color(0.96, 0.92, 0.84))
+			lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			lbl.custom_minimum_size = Vector2(0, 0)
+			grid.add_child(lbl)
+
+
+func get_slave_career_text() -> String:
+	var lines: Array[String] = []
+	if _slave_career_sec != null:
+		for n in _slave_career_sec.find_children("*", "Label", true, false):
+			lines.append((n as Label).text)
+	return "\n".join(lines)
+
+
+func _manual_enter_arena() -> void:
+	var c := _current_hub_career()
+	if c == null or c.role == CareerState.Role.SLAVE:
+		return
+	if not _enter_arena_button.disabled and c.can_enter_arena():
+		enter_arena_pressed.emit()
+
+
+## Deterministic test hook: -1 = random, 0 = no random summons, 1 = always summon.
+func set_slave_summons_mode(mode: int) -> void:
+	var c := _current_hub_career()
+	if c != null:
+		c.summons_forced = mode
+
+
+func is_summons_visible() -> bool:
+	return _summons_overlay != null and _summons_overlay.visible
+
+
+func get_summons_go_button() -> Button:
+	return _summons_go
+
+
+func _check_slave_summons() -> bool:
+	if is_summons_visible():
+		return true
+	var c := _current_hub_career()
+	if c == null or c.role != CareerState.Role.SLAVE:
+		return false
+	if _sacramentum_overlay != null and _sacramentum_overlay.visible:
+		return false
+	if _minigame_overlay != null and _minigame_overlay.visible:
+		return false
+	summons_checks += 1
+	if not c.roll_slave_summons():
+		return false
+	_show_summons(c)
+	return true
+
+
+func _show_summons(c: CareerState) -> void:
+	if _summons_overlay == null:
+		_summons_overlay = Control.new()
+		_summons_overlay.name = "LanistaSummons"
+		_summons_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_summons_overlay.z_index = 100
+		_summons_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+		add_child(_summons_overlay)
+		var dim := ColorRect.new()
+		dim.color = Color(0.02, 0.01, 0.01, 0.86)
+		dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		dim.mouse_filter = Control.MOUSE_FILTER_STOP
+		_summons_overlay.add_child(dim)
+		var center := CenterContainer.new()
+		center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_summons_overlay.add_child(center)
+		var card := _make_card(24)
+		card.custom_minimum_size = Vector2(760, 0)
+		center.add_child(card)
+		var col := VBoxContainer.new()
+		col.add_theme_constant_override("separation", 18)
+		card.add_child(col)
+		_summons_title = _make_label("", 30, Color(0.98, 0.84, 0.42))
+		col.add_child(_summons_title)
+		_summons_body = _make_label("", 22, Color(0.96, 0.92, 0.84))
+		_summons_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_summons_body.custom_minimum_size = Vector2(700, 0)
+		col.add_child(_summons_body)
+		_summons_go = _make_styled_button("Go to Fight", Vector2(320, 96), 24,
+			Color(0.55, 0.16, 0.10, 0.96), Color(0.96, 0.78, 0.36, 1.0))
+		_summons_go.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		_summons_go.pressed.connect(_on_summons_go)
+		col.add_child(_summons_go)
+	var la := Terminology.use_latin()
+	_summons_title.text = "IUSSU LANISTAE" if la else "LANISTA'S SUMMONS"
+	_summons_body.text = "Your lanista has matched you — march to the arena now.\n\n%s — %s\n%s" % [
+		c.opponent_plain_name(), Fighter.class_name_of(c.opponent_kind), c.current_venue_label()]
+	Terminology.set_bilingual(_summons_go, "Ad Pugnam", "Go to Fight")
+
+	# Keep keyboard focus inside the modal while it is open.
+	_summons_previous_focus.clear()
+	for n in find_children("*", "Control", true, false):
+		var ctl := n as Control
+		if ctl == _summons_overlay or _summons_overlay.is_ancestor_of(ctl):
+			continue
+		if ctl.focus_mode != Control.FOCUS_NONE:
+			_summons_previous_focus[ctl] = ctl.focus_mode
+			ctl.focus_mode = Control.FOCUS_NONE
+	_summons_overlay.visible = true
+	_summons_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	move_child(_summons_overlay, get_child_count() - 1)
+	_summons_go.grab_focus()
+	Terminology.apply_tree(_summons_overlay)
+
+
+func _hide_summons() -> void:
+	if _summons_overlay != null:
+		_summons_overlay.visible = false
+	for key in _summons_previous_focus.keys():
+		if is_instance_valid(key):
+			(key as Control).focus_mode = _summons_previous_focus[key]
+	_summons_previous_focus.clear()
+
+
+func _on_summons_go() -> void:
+	if not is_summons_visible():
+		return
+	var c := _current_hub_career()
+	_hide_summons()
+	close_hub_panel()
+	close_world()
+	if c != null and c.can_enter_arena():
+		enter_arena_pressed.emit()
+
+
+func _input(event: InputEvent) -> void:
+	if is_summons_visible() and is_visible_in_tree() and event.is_action_pressed("ui_cancel"):
+		get_viewport().set_input_as_handled()

@@ -11,6 +11,7 @@ var _failures := 0
 
 
 func _initialize() -> void:
+	CareerState.summons_test_default = 0  # Regression suite: random summons are tested in sprint11_polish_test.
 	_cleanup()
 	_run.call_deferred()
 
@@ -270,9 +271,9 @@ func _run() -> void:
 	main.start_career_mode(true)
 	await _wait(2)
 	var ludus_arenas_btn: Button = menu._ludus_screen.get_arenas_button()
-	_check(ludus_arenas_btn != null and ludus_arenas_btn.is_visible_in_tree(),
-		"Ludus screen displays Arenas button")
-	ludus_arenas_btn.pressed.emit()
+	_check(ludus_arenas_btn == null,
+		"Job 80: Ludus Next Bout no longer displays the Arenas button")
+	menu._ludus_screen.amphitheatres_pressed.emit()
 	await _wait(2)
 	_check(menu.is_amphitheatres_visible() and atlas.get_selected_id() == main.career.current_arena_id,
 		"Ludus Arenas button opens Atlas focused on current career arena (%s)" % main.career.current_arena_id)

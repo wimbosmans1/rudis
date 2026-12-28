@@ -17,6 +17,7 @@ var _failures := 0
 
 
 func _initialize() -> void:
+	CareerState.summons_test_default = 0  # Regression suite: random summons are tested in sprint11_polish_test.
 	_main = load("res://scenes/main.tscn").instantiate()
 	root.add_child(_main)
 	_run.call_deferred()
@@ -185,8 +186,10 @@ func _run() -> void:
 	var d_before_q := fg.denarii
 	fg.fatigue = 40.0
 	fg.advance_quarter()
-	_check(fg.denarii == d_before_q - LT.INSULA_RENT_QUARTERLY and fg.fatigue < 40.0,
-		"Job 51: insula deducts quarterly rent and grants home fatigue recovery")
+	var rent_ok := fg.denarii == d_before_q - LT.INSULA_RENT_QUARTERLY and fg.fatigue == 40.0
+	fg.recover_in_ludus()
+	_check(rent_ok and fg.fatigue < 40.0,
+		"Job 51/82: insula deducts quarterly rent and home fatigue recovery happens in bed")
 	# Broke fallback to bunk
 	fg.denarii = 2
 	fg.advance_quarter()
@@ -470,9 +473,9 @@ func _run() -> void:
 	ludus.navigate_hub(true)
 	var s77_court: Dictionary = ludus.get_hub_scene().get_visible_hotspot_rects()
 	_check(s77_vis.has("slave_cella/cella_rest") and s77_vis.has("slave_cella/palus_training") and s77_vis.has("slave_cella/edictum_bout")
-			and s77_court.has("ludus_courtyard/arena_gate") and s77_court.has("ludus_courtyard/palus_training")
+			and not s77_court.has("ludus_courtyard/arena_gate") and s77_court.has("ludus_courtyard/palus_training")
 			and not s77_court.has("ludus_courtyard/valetudinarium_door") and not s77_court.has("ludus_courtyard/armoury_door"),
-		"Job 77: Slave keeps Cella, Palus, Edictum and the arena gate")
+		"Job 77/81: Slave keeps Cella, Palus and Edictum, with no arena gate")
 	ludus.navigate_hub(false)
 	var s77_sub := ludus.get_hub_scene().get_scene_subtitle()
 	_check(not s77_sub.contains("Valetudinarium") and not s77_sub.contains("Armamentarium"),
@@ -530,12 +533,13 @@ func _run() -> void:
 
 	ludus.open_world(s77)
 	await _wait(1)
-	_check(ludus.is_world_visible() and ludus._wld_era_open and not ludus._wld_cols.visible,
-		"Job 77: Slave World access is limited to the read-only Chronicle")
+	_check(ludus.is_hub_panel_visible("slave_career") and not ludus.is_world_visible(),
+		"Job 77/80: Slave Career access is limited to the past-fights log")
 	ludus.set_world_chronicle_tab(false)
 	await _wait(1)
-	_check(ludus._wld_era_open and not ludus._wld_cols.visible and not ludus._wld_era_button.visible,
-		"Job 77: Slave cannot switch the Chronicle back to the World directory / market")
+	_check(ludus.is_hub_panel_visible("slave_career") and not ludus.is_world_visible(),
+		"Job 77/80: Slave cannot switch the Career log to the World directory / market")
+	ludus.close_hub_panel()
 	ludus.close_world()
 
 	# Free Gladiator keeps Infirmary, Armoury and housing.
@@ -722,17 +726,21 @@ func _j78_layout(ludus: LudusScreen, c: CareerState, vp: Vector2, tag: String) -
 		tag + ": training uses a single, non-nested ScrollContainer")
 	_check(scroll.get_node_or_null("TouchScroll") == ludus._hub_panel_touch, tag + ": TouchScroll is attached to training scroll")
 
-	var is_slave := c.role == CareerState.Role.SLAVE
-	_check(ludus._train_grid.visible == not is_slave, tag + ": single-stat training grid follows role rules")
+	_check(ludus._train_grid.visible, tag + ": single-stat training grid is shown for every role")
 	var expected: Array[Button] = []
 	for did in ["palus", "conditioning", "sparring"]:
 		var b := ludus._drill_buttons[did] as Button
-		expected.append(b)
+		if c.training_available_at_ludus(did):
+			expected.append(b)
+		else:
+			_check(not b.is_visible_in_tree(), tag + ": unavailable " + did + " is hidden")
 		_check(b.disabled == not bool(c.can_run_drill(did)["ok"]), tag + ": " + did + " enabled state matches drill rules")
-	expected.append(ludus._recover_ludus_button)
-	if not is_slave:
-		for id in ["palus_train", "train_strength", "train_speed", "train_endurance", "train_toughness", "train_skill"]:
-			expected.append(ludus._action_buttons[id] as Button)
+	for id in ["palus_train", "train_strength", "train_speed", "train_endurance", "train_toughness", "train_skill"]:
+		var sb := ludus._action_buttons[id] as Button
+		if c.training_available_at_ludus(id):
+			expected.append(sb)
+		else:
+			_check(not sb.is_visible_in_tree(), tag + ": unavailable " + id + " is hidden")
 	var visible_buttons: Array[Button] = []
 	_collect_buttons(sec, visible_buttons)
 	var shown := 0
@@ -857,8 +865,12 @@ func _test_job78_training_input(ludus: LudusScreen) -> void:
 			ludus.refresh(c)
 			await _wait(2)
 			var before_recovery := c.quarter_hours_left
-			await _j78_press(ludus._recover_ludus_button, "mouse")
-			_check(c.quarter_hours_left < before_recovery and c.fatigue < 30.0, tag + ": Recovery button runs recovery")
+			ludus.open_hub_panel("cella")
+			await _wait(2)
+			await _j78_press(ludus._slave_rest_button, "mouse")
+			_check(c.quarter_hours_left < before_recovery and c.fatigue < 30.0, tag + ": Bed rest runs recovery")
+			ludus.open_hub_panel("training")
+			await _wait(2)
 
 			if role != CareerState.Role.SLAVE:
 				var actions: Array[String] = []
@@ -913,8 +925,10 @@ func _test_job78_training_input(ludus: LudusScreen) -> void:
 		var fresh_tag := "Job 78 (%dx%d starting Slave)" % [int(vp.x), int(vp.y)]
 		await _j78_open(ludus, CareerState.Role.SLAVE, "mouse", fresh_tag)
 		await _j78_layout(ludus, fresh, vp, fresh_tag)
-		await _j78_press(ludus._drill_buttons["conditioning"] as Button, "touch")
-		_check(not ov.is_drill_active(), fresh_tag + ": locked drill does not launch")
+		var hidden_drill := ludus._drill_buttons["conditioning"] as Button
+		hidden_drill.pressed.emit()
+		await _wait(2)
+		_check(not hidden_drill.is_visible_in_tree() and not ov.is_drill_active(), fresh_tag + ": unavailable drill is hidden and does not launch")
 		await _j78_press(ludus.get_hub_panel_close_button(), "touch")
 
 	# Resizing while a drill is open keeps the overlay fitted.

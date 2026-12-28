@@ -123,7 +123,8 @@ var _arena_value_button: Button
 var _about_screen: AboutScreen
 var _about_button: Button
 var _amphitheatres_in_about := false
-const ABOUT_CONTENT_TOP := 84.0
+var _amphitheatres_return_to_about := false
+const ABOUT_CONTENT_TOP := 132.0
 
 
 func _ready() -> void:
@@ -281,6 +282,7 @@ func show_options() -> void:
 
 func show_amphitheatres(career: CareerState = null, return_to_ludus: bool = false) -> void:
 	_hide_pages()
+	_amphitheatres_return_to_about = false
 	_result_screen.visible = false
 	_ludus_screen.hide_screen()
 	_amphitheatres_return_to_ludus = return_to_ludus
@@ -295,7 +297,16 @@ func open_amphitheatres(career: CareerState = null, return_to_ludus: bool = fals
 	show_amphitheatres(career, return_to_ludus)
 
 
+func _open_amphitheatres_from_about() -> void:
+	show_amphitheatres()
+	_amphitheatres_return_to_about = true
+
+
 func _on_amphitheatres_back() -> void:
+	if _amphitheatres_return_to_about:
+		_amphitheatres_return_to_about = false
+		show_about(AboutScreen.Tab.AMPHITHEATRES)
+		return
 	if _amphitheatres_return_to_ludus:
 		_amphitheatres_return_to_ludus = false
 		slots_back_to_ludus_pressed.emit()
@@ -312,12 +323,14 @@ func _ensure_about_screen() -> void:
 	add_child(_about_screen)
 	_about_screen.back_pressed.connect(show_title)
 	_about_screen.tab_selected.connect(func(tab: int) -> void: show_about(tab))
+	_about_screen.arenas_pressed.connect(_open_amphitheatres_from_about)
 
 
 ## Job 43: About section. Amphitheatres view shows the existing atlas below
 ## the About tab bar; Latin Vocabulary shows the glossary.
 func show_about(tab: int = AboutScreen.Tab.AMPHITHEATRES) -> void:
 	_ensure_about_screen()
+	_amphitheatres_return_to_about = false
 	_hide_pages()
 	_result_screen.visible = false
 	_ludus_screen.hide_screen()
@@ -1026,29 +1039,8 @@ func _build_title_screen() -> Control:
 	_entry_scene.show_fitted_hotspot("arena_arch", "entry_forum", "free_play", "Quick Bout")
 	_entry_scene.show_fitted_hotspot("scholars_column", "entry_forum", "about", "Atlas & Latin")
 	_entry_scene.show_fitted_hotspot("tuning_lyre", "entry_forum", "options", "Audio & Violence")
-
-	var arenas := UiArt.make_button("Arenas", Vector2(200, 96), 20)
-	arenas.name = "EntryArenas"
-	arenas.pressed.connect(func() -> void: show_amphitheatres())
-	_entry_scene.register_hotspot("arenas", arenas, Rect2(0, 0, 1, 1))
-	_entry_scene.show_fitted_hotspot("arenas", "entry_forum", "arenas", "Amphitheatre Atlas")
-
-	# The approved Entry art has no separate Load object; keep Load Career as a
-	# standalone control in the open upper-left sky.
-	_entry_scene.unregister_hotspot("wax_tablets")
-	screen.add_child(_load_career_button)
-	_load_career_button.visible = true
-	for state in ["normal", "hover", "pressed", "focus", "disabled", "hover_pressed"]:
-		_load_career_button.remove_theme_stylebox_override(state)
-	UiArt.style_button(_load_career_button, false)
-	_load_career_button.icon = UiArt.tex(UiArt.ICON_LOAD_CAREER)
-	_load_career_button.add_theme_font_size_override("font_size", 20)
-	_load_career_button.add_theme_constant_override("icon_max_width", 36)
-	_load_career_button.autowrap_mode = TextServer.AUTOWRAP_OFF
-	_load_career_button.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	_load_career_button.position = Vector2(16, 14)
-	_load_career_button.custom_minimum_size = Vector2(210, 96)
-	_load_career_button.size = Vector2(210, 96)
+	# Job 79: the Retiarius loads a career; the Colosseum starts Free Play.
+	_entry_scene.show_fitted_hotspot("wax_tablets", "entry_forum", "load_career", "Load Career · 10 Slots")
 
 	_start_button = _free_play_button
 

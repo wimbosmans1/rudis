@@ -5,52 +5,14 @@ extends SceneTree
 # Independent copy of the approved normalized hotspot coordinates.
 const APPROVED := {
  "entry_forum": {
-  "career": [
-   [
-    0.183333,
-    0.466667,
-    0.183333,
-    0.481481
-   ]
+  "career": [[0.183333, 0.466667, 0.183333, 0.481481]],
+  "free_play": [[0.383333, 0.318519, 0.2625, 0.251852]],
+  "load_career": [
+   [0.654167, 0.496296, 0.1875, 0.459259],
+   [0.589583, 0.703704, 0.064583, 0.177778]
   ],
-  "free_play": [
-   [
-    0.654167,
-    0.496296,
-    0.1875,
-    0.459259
-   ],
-   [
-    0.589583,
-    0.703704,
-    0.064583,
-    0.177778
-   ]
-  ],
-  "arenas": [
-   [
-    0.383333,
-    0.318519,
-    0.2625,
-    0.251852
-   ]
-  ],
-  "options": [
-   [
-    0.875,
-    0.47037,
-    0.125,
-    0.362963
-   ]
-  ],
-  "about": [
-   [
-    0.0,
-    0.47037,
-    0.158333,
-    0.362963
-   ]
-  ]
+  "options": [[0.875, 0.47037, 0.125, 0.362963]],
+  "about": [[0.0, 0.47037, 0.158333, 0.362963]]
  },
  "slave_cella": {
   "cella_rest": [
@@ -592,6 +554,7 @@ func _career(role: int) -> CareerState:
 		c.roster.append(c._make_roster_fighter("Marcus Testus", Fighter.GladiatorClass.MURMILLO, 1, 0.0, 0.0, 0.0))
 		c.selected_fighter_index = 0
 		c._sync_from_selected_fighter()
+	c.summons_forced = 0  # Navigation regression test; summons are covered by sprint11_polish_test.
 	_main.career = c
 	_menu.show_ludus(c)
 	return c
@@ -713,16 +676,19 @@ func _run() -> void:
 		_check_view(entry, "entry_forum", tag)
 		var load_btn: Button = _menu.get_load_career_button()
 		_check(load_btn.is_visible_in_tree(), tag + ": Load Career remains available on the title screen")
-		var load_clear := true
+		var load_clear: bool = entry.get_hotspot_button("wax_tablets") == load_btn
 		for key in entry.get_visible_hotspot_rects().keys():
+			if str(key) == "wax_tablets":
+				continue
 			for b in entry.get_fitted_hotspot_buttons(str(key)):
-				if (b as Button).visible and load_btn.get_global_rect().intersects((b as Button).get_global_rect()):
-					load_clear = false
+				for own in entry.get_fitted_hotspot_buttons("wax_tablets"):
+					if (b as Button).visible and (own as Button).get_global_rect().intersects((b as Button).get_global_rect()):
+						load_clear = false
 		_check(load_clear, tag + ": Load Career does not overlap title hotspots")
 		var entry_routes := {
 			"recruitment_notice": 2,
 			"arena_arch": 1,
-			"arenas": 6,
+			"wax_tablets": 3,
 			"tuning_lyre": 5,
 			"scholars_column": 8,
 		}
@@ -760,7 +726,7 @@ func _run() -> void:
 				door = "exit"
 			await _tap_hub(door)
 			_check(_ludus.get_active_hub_scene_name() == "ludus_courtyard", rt + ": home hotspot leads to Ludus Courtyard")
-			var hidden: Array = ["valetudinarium_door", "armoury_door"] if role == CareerState.Role.SLAVE else []
+			var hidden: Array = ["valetudinarium_door", "armoury_door", "arena_gate"] if role == CareerState.Role.SLAVE else []
 			_check_view(_ludus.get_hub_scene(), "ludus_courtyard", rt, hidden)
 
 			await _tap_hub("palus_training")
@@ -849,8 +815,8 @@ func _run() -> void:
 					_check(_ludus.is_hub_panel_visible("edictum"), rt + ": Cella notice opens next bout")
 					_ludus.close_hub_panel()
 					await _tap_hub("career_info")
-					_check(_ludus.is_world_visible() and _ludus._wld_era_open and not _ludus._wld_cols.visible, rt + ": Career opens read-only Chronicle")
-					_ludus.close_world()
+					_check(_ludus.is_hub_panel_visible("slave_career") and not _ludus.is_world_visible(), rt + ": Career opens the past-fights log")
+					_ludus.close_hub_panel()
 				CareerState.Role.FREE_GLADIATOR:
 					await _tap_hub("housing_desk")
 					_check(_ludus.is_hub_panel_visible("cella") and _ludus._free_housing_row.is_visible_in_tree(), rt + ": Housing desk opens housing")

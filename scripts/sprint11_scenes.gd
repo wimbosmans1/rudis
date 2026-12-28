@@ -7,8 +7,8 @@ const SCENES := {
 		"path": "res://assets/art/scenes/entry_forum.png",
 		"hotspots": {
 			"career": {"en": "Career", "la": "Cursus", "caption": Vector2(132, 238), "rects": [Rect2(0.183333, 0.466667, 0.183333, 0.481481)]},
-			"free_play": {"en": "Free Play", "la": "Ludus liber", "caption": Vector2(359, 238), "rects": [Rect2(0.654167, 0.496296, 0.1875, 0.459259), Rect2(0.589583, 0.703704, 0.064583, 0.177778)]},
-			"arenas": {"en": "Arenas", "la": "Amphitheatra", "caption": Vector2(247, 101), "rects": [Rect2(0.383333, 0.318519, 0.2625, 0.251852)]},
+			"free_play": {"en": "Free Play", "la": "Ludus liber", "caption": Vector2(247, 101), "rects": [Rect2(0.383333, 0.318519, 0.2625, 0.251852)]},
+			"load_career": {"en": "Load Career", "la": "Cursus servatus", "caption": Vector2(359, 238), "rects": [Rect2(0.654167, 0.496296, 0.1875, 0.459259), Rect2(0.589583, 0.703704, 0.064583, 0.177778)]},
 			"options": {"en": "Options", "la": "Optiones", "caption": Vector2(445, 211), "rects": [Rect2(0.875, 0.47037, 0.125, 0.362963)]},
 			"about": {"en": "About", "la": "De ludo", "caption": Vector2(39, 211), "rects": [Rect2(0.0, 0.47037, 0.158333, 0.362963)]},
 		},

@@ -8,6 +8,7 @@ var _failures := 0
 
 
 func _initialize() -> void:
+	CareerState.summons_test_default = 0  # Regression suite: random summons are tested in sprint11_polish_test.
 	_clear_storage()
 	_main = load("res://scenes/main.tscn").instantiate()
 	root.add_child(_main)
@@ -128,8 +129,8 @@ func _test_edictum() -> void:
 	_check(txt.contains("Crowd: scutarii"), "poster shows the crowd split of the day")
 	_main.start_career_mode(true)
 	var ludus: LudusScreen = _main.menu.get_ludus_screen()
-	_check(ludus.get_edictum_text().begins_with("EDICTUM MUNERIS") and ludus.get_edictum_text().contains("Faction buzz"),
-		"Ludus screen shows the edictum poster card")
+	_check(ludus.get_edictum_text().begins_with("Opponent:") and ludus.get_edictum_text().contains(_main.career.current_venue_label()),
+		"Ludus screen shows the concise edictum poster card")
 
 
 func _test_cena() -> void:
@@ -311,8 +312,8 @@ func _test_ludus_and_career_flow() -> void:
 	_main.menu.get_start_career_button().pressed.emit()
 	await _wait(3)
 	var ludus: LudusScreen = _main.menu.get_ludus_screen()
-	_check(ludus.get_cena_button() != null and not ludus.is_cena_visible(), "Ludus offers an optional cena libera button (closed by default)")
-	ludus.get_cena_button().pressed.emit()
+	_check(ludus.get_cena_button() == null and not ludus.is_cena_visible(), "Job 80: Ludus no longer offers the cena libera button")
+	ludus.open_cena()
 	await _wait(1)
 	_check(ludus.is_cena_visible(), "cena libera card opens")
 	ludus.get_cena_choice_button("light").pressed.emit()
@@ -320,18 +321,26 @@ func _test_ludus_and_career_flow() -> void:
 	_check(not ludus.is_cena_visible() and _main.career.cena_choice == "light", "choosing eat light stores the bout choice")
 	var reload := CareerState.new()
 	_check(reload.load_from_disk() and reload.cena_choice == "light", "cena choice is autosaved")
-	ludus.get_cena_button().pressed.emit()
+	ludus.open_cena()
 	await _wait(1)
 	ludus.get_cena_choice_button("").pressed.emit()
 	await _wait(1)
 	_check(_main.career.cena_choice == "", "skip clears the cena choice")
-	ludus.get_cena_button().pressed.emit()
+	ludus.open_cena()
 	await _wait(1)
 	ludus.get_cena_choice_button("crowd").pressed.emit()
 	await _wait(1)
 
-	# Existing flow: ENTER ARENA directly.
-	ludus.get_enter_arena_button().pressed.emit()
+	# Job 81: the Slave enters through the lanista's summons; other roles use Enter Arena.
+	if _main.career.role == CareerState.Role.SLAVE:
+		_main.career.take_sacramentum()
+		ludus.get_sacramentum_overlay().visible = false
+		_main.career.summons_forced = 1
+		ludus.open_hub_panel("edictum")
+		_main.career.summons_forced = 0
+		ludus.get_summons_go_button().pressed.emit()
+	else:
+		ludus.get_enter_arena_button().pressed.emit()
 	await _wait(2)
 	_check(_main.round_active and _main.in_career_mode, "ENTER ARENA still starts the career bout directly")
 	_check(_main.faction_hud.shown, "career bout shows the faction banner (%s)" % _main.faction_hud.banner)

@@ -321,6 +321,15 @@ var owned_by_real_ludus: bool = false ## Job 61: false in small provincial yard;
 var slave_region_tier: int = 0        ## Job 61: 0 = Provincial Yard, 1 = Regional Ludus (Capua), 2 = Rome Imperial Ludus.
 var last_transfer_record: Dictionary = {}
 var transfer_history: Array[Dictionary] = []
+## Job 80: persistent record of every completed bout, captured before the next bout is scheduled.
+var fight_history: Array[Dictionary] = []
+var legacy_fights_unrecorded := 0
+
+const SLAVE_SUMMONS_CHANCE := 0.25  ## ASSUMED: chance per screen click that the lanista orders a slave gladiator straight to the arena
+var _summons_rng := RandomNumberGenerator.new()
+var _summons_rng_ready := false
+static var summons_test_default := -1
+var summons_forced := -1  ## Test hook: -1 = random, 0 = never summon, 1 = always summon.
 var last_slave_upgrade_note := ""
 var slave_origin_id: String = "market" ## Job 41: "pow", "criminal", "market".
 var sacramentum_taken: bool = true    ## Job 41: false on fresh Slave start until oath is sworn/skipped.
@@ -422,10 +431,7 @@ func advance_quarter() -> void:
 			else:
 				free_housing = "bunk"
 				last_log = "Could not cover %dd insula rent — moved back to the ludus barracks bunk." % LT.INSULA_RENT_QUARTERLY
-		var h_fat := float(LT.HOUSING_RECOVERY_BONUS.get(free_housing, 0.0))
 		var h_hp := float(LT.HOUSING_HP_BONUS.get(free_housing, 0.0))
-		if h_fat > 0.0:
-			fatigue = maxf(0.0, fatigue - h_fat)
 		if h_hp > 0.0 and health > 0.0:
 			health = minf(100.0, health + h_hp)
 	if manages_roster():
@@ -660,6 +666,8 @@ func start_role(new_role: int, kind: int, rng_seed: int = 0, era_id: String = ""
 	slave_region_tier = 0
 	last_transfer_record = {}
 	transfer_history.clear()
+	fight_history.clear()
+	legacy_fights_unrecorded = 0
 	last_slave_upgrade_note = ""
 	fatigue = 0.0
 	neglect_counts = {"strength": 0, "conditioning": 0, "weapon": 0}
@@ -877,7 +885,6 @@ func work_as_hired_doctor() -> Dictionary:
 	denarii += wage
 	hired_doctor_quarters += 1
 	health = minf(START_HEALTH, health + 20.0)
-	fatigue = maxf(0.0, fatigue - 35.0)
 	record_ledger("doctor_wage", wage, "Quarter wage as hired doctor in a ludus")
 	advance_quarter()
 	actions_left = ACTIONS_PER_WEEK
@@ -1623,8 +1630,18 @@ func _max_bonus_for_ceiling(stat: String, cap: float) -> float:
 	return minf(cap, ceil_bonus)
 
 
+## Job 82: training availability depends only on the current lanista's facilities.
+func training_available_at_ludus(action_id: String) -> bool:
+	var drill := str(LT.STAT_TRAINING_FACILITY.get(action_id, action_id))
+	return bool(LT.is_drill_unlocked(drill, ludus_tier, training_tools_tier, owned_by_real_ludus, false)["unlocked"])
+
+
 func can_train(stat: String) -> bool:
 	if not active or actions_left <= 0 or not _has_living_active_fighter():
+		return false
+	if quarter_hours_left < LT.SINGLE_STAT_TRAIN_HOURS or fatigue >= LT.FATIGUE_HARD_LIMIT:
+		return false
+	if not training_available_at_ludus("train_" + stat):
 		return false
 	var cap := train_cap_for_role()
 	var max_b := _max_bonus_for_ceiling(stat, cap)
@@ -1682,7 +1699,9 @@ func train(stat: String) -> Dictionary:
 ## Sprint 2: Authentic Roman palus post training using double-weight wooden
 ## weapons (rudis) and wicker shield against the wooden post.
 func can_palus_train() -> bool:
-	return active and actions_left > 0 and _has_living_active_fighter()
+	return active and actions_left > 0 and _has_living_active_fighter() \
+		and quarter_hours_left >= int(LT.DRILL_SPECS["palus"]["hours"]) \
+		and fatigue < LT.FATIGUE_HARD_LIMIT and training_available_at_ludus("palus_train")
 
 
 func palus_train() -> Dictionary:
@@ -2038,7 +2057,9 @@ func record_bout_result(player_won: bool, remaining_health: float) -> Dictionary
 	var fought_as := active_fighter_display_name()
 	var fought_school := opponent_school
 	var pop_summary := compute_popularity_bonuses(last_bout_stats, player_won, int(current_bout_spec()["purse"]))
+	var fight_record := _fight_snapshot()
 	var res := _record_bout_result_core(player_won, remaining_health)
+	_append_fight_record(fight_record, res)
 	res["popularity_breakdown"] = pop_summary
 	if not res.has("fighter_name"):
 		res["fighter_name"] = fought_as
@@ -2387,6 +2408,84 @@ func _record_missus_periit(opp_name: String, chance: float, wear: float) -> Dict
 		"gear_wear": int(round(wear)), "remaining_hp": 0}
 
 
+func opponent_plain_name() -> String:
+	var n := opponent_name
+	if RN.is_generic_fighter(n):
+		n = RN.gladiator("%d:opponent:%d:%d" % [name_seed, week, bout_number], [player_name])
+	return n
+
+
+func current_venue_label() -> String:
+	var a := current_arena_data()
+	var venue := str(a.get("name", "the arena"))
+	var city := str(a.get("location", "")).split(",")[0].strip_edges()
+	return venue if city.is_empty() else "%s, %s" % [venue, city]
+
+
+func _fight_snapshot() -> Dictionary:
+	var a := current_arena_data()
+	return {
+		"opponent": opponent_plain_name(),
+		"date": current_date_label(),
+		"year": year,
+		"quarter": quarter,
+		"bout": bout_number,
+		"venue": str(a.get("name", "Unknown arena")),
+		"city": str(a.get("location", "")).split(",")[0].strip_edges(),
+		"arena_id": current_arena_id,
+		"type": Fighter.class_name_of(opponent_kind),
+		"role": role,
+	}
+
+
+func _append_fight_record(record: Dictionary, res: Dictionary) -> void:
+	var oc := str(res.get("outcome", ""))
+	var result := "Loss"
+	match oc:
+		"win", "freed", "free_champion", "lanista_milestone":
+			result = "Win"
+		"missio":
+			result = "Missio (spared)"
+		"missus_periit":
+			result = "Missio (died of wounds)"
+		"dead", "fighter_dead", "bankrupt":
+			result = "Loss (killed)"
+		"draw":
+			result = "Draw (stantes missi)"
+	record["result"] = result
+	record["outcome"] = oc
+	record["money"] = int(res.get("purse", 0))
+	fight_history.append(record)
+
+
+## Job 81: the lanista, not the Slave, decides when he goes to the arena (Fik Meijer).
+func seed_slave_summons(seed_value: int) -> void:
+	_summons_rng.seed = seed_value
+	_summons_rng_ready = true
+
+
+func slave_prebout_time_exhausted() -> bool:
+	# The smallest training session is the single-stat session; with fewer hours
+	# left the Slave cannot train any more.
+	return quarter_hours_left < LT.SINGLE_STAT_TRAIN_HOURS
+
+
+func roll_slave_summons() -> bool:
+	if role != Role.SLAVE or not active or not sacramentum_taken or not can_enter_arena():
+		return false
+	if slave_prebout_time_exhausted():
+		return true
+	var mode := summons_forced if summons_forced != -1 else summons_test_default
+	if mode == 0:
+		return false
+	if mode == 1:
+		return true
+	if not _summons_rng_ready:
+		_summons_rng.randomize()
+		_summons_rng_ready = true
+	return _summons_rng.randf() < SLAVE_SUMMONS_CHANCE
+
+
 ## Stantes missi: time expired with both standing. Both are spared; the career
 ## continues without a win or a loss. ASSUMED: small fame for a brave draw.
 const DRAW_FAME := 3  ## ASSUMED
@@ -2396,7 +2495,9 @@ func record_draw(ovation: bool) -> Dictionary:
 	var political := is_political_role()
 	var pk := player_kind
 	var ok_ := opponent_kind
+	var fight_record := _fight_snapshot()
 	var res := _record_draw_core(ovation)
+	_append_fight_record(fight_record, res)
 	var nk := player_kind
 	var no := opponent_kind
 	player_kind = pk
@@ -2570,6 +2671,8 @@ func save_to_disk(path: String = SAVE_PATH) -> bool:
 	cfg.set_value("career", "slave_region_tier", slave_region_tier)
 	cfg.set_value("career", "last_transfer_record", last_transfer_record)
 	cfg.set_value("career", "transfer_history", transfer_history)
+	cfg.set_value("career", "fight_history", fight_history)
+	cfg.set_value("career", "legacy_fights_unrecorded", legacy_fights_unrecorded)
 	cfg.set_value("career", "slave_origin_id", slave_origin_id)
 	cfg.set_value("career", "sacramentum_taken", sacramentum_taken)
 	cfg.set_value("career", "emperor_abolition_phase", emperor_abolition_phase)
@@ -2794,6 +2897,37 @@ func load_from_disk(path: String = SAVE_PATH) -> bool:
 		for item in raw_th:
 			if item is Dictionary:
 				transfer_history.append(item)
+	fight_history.clear()
+	var raw_fh = cfg.get_value("career", "fight_history", [])
+	if raw_fh is Array:
+		for item in raw_fh:
+			if item is Dictionary:
+				fight_history.append((item as Dictionary).duplicate(true))
+	legacy_fights_unrecorded = int(cfg.get_value("career", "legacy_fights_unrecorded", 0))
+	if not cfg.has_section_key("career", "fight_history"):
+		# Older saves did not store individual bouts. Keep only the known winning purses.
+		for entry in economy_ledger:
+			if str(entry.get("kind", "")) == "purse":
+				var detail := str(entry.get("detail", ""))
+				if detail.begins_with("Bout purse vs "):
+					var who := detail.trim_prefix("Bout purse vs ")
+					var old_type := "Not recorded"
+					var paren := who.rfind(" (")
+					if paren > 0 and who.ends_with(")"):
+						var inside := who.substr(paren + 2, who.length() - paren - 3)
+						who = who.substr(0, paren)
+						var space := inside.rfind(" ")
+						old_type = inside.substr(space + 1) if space >= 0 else inside
+					fight_history.append({
+						"opponent": who,
+						"date": str(entry.get("date", "Not recorded")),
+						"venue": "Not recorded",
+						"city": "",
+						"type": old_type,
+						"result": "Win",
+						"money": int(entry.get("delta", 0)),
+					})
+		legacy_fights_unrecorded = maxi(0, wins + losses - fight_history.size())
 	last_slave_upgrade_note = ""
 	slave_origin_id = str(cfg.get_value("career", "slave_origin_id", "market"))
 	if not LT.ORIGINS.has(slave_origin_id):
@@ -4418,8 +4552,7 @@ func _apply_quarterly_decay_and_reset_hours() -> void:
 		speed_bonus = maxf(LT.DECAY_FLOOR_BONUS, snappedf(speed_bonus + float(d["speed"]), 0.005))
 		_sync_to_selected_fighter()
 	trained_this_quarter = {"strength": false, "conditioning": false, "weapon": false}
-	var nat_drop := 24.0 * LT.kitchen_recovery_mult(kitchen_tier)
-	fatigue = maxf(0.0, snappedf(fatigue - nat_drop, 0.5))
+	# Job 82: passing time alone does not reduce fatigue; only bed rest does.
 	_refresh_quarter_hours()
 
 
@@ -4431,7 +4564,7 @@ func take_sacramentum() -> void:
 func can_run_drill(drill_id: String) -> Dictionary:
 	if not active or not _has_living_active_fighter():
 		return {"ok": false, "reason_en": "No active fighter ready to train.", "reason_la": "Nullus gladiator paratus."}
-	var unlock := LT.is_drill_unlocked(drill_id, ludus_tier, training_tools_tier, owned_by_real_ludus, role == Role.SLAVE)
+	var unlock := LT.is_drill_unlocked(drill_id, ludus_tier, training_tools_tier, owned_by_real_ludus, false)
 	if not bool(unlock["unlocked"]):
 		return {"ok": false, "reason_en": str(unlock["reason_en"]), "reason_la": str(unlock["reason_la"])}
 	var spec: Dictionary = LT.DRILL_SPECS[drill_id]
@@ -4445,7 +4578,7 @@ func can_run_drill(drill_id: String) -> Dictionary:
 	if fatigue >= LT.FATIGUE_HARD_LIMIT:
 		return {
 			"ok": false,
-			"reason_en": "Too fatigued (%d%%) — recover in the infirmary or barracks first." % int(round(fatigue)),
+			"reason_en": "Too fatigued (%d%%) — rest in bed first." % int(round(fatigue)),
 			"reason_la": "Nimis fessus (%d%%) — requiesce primum." % int(round(fatigue)),
 		}
 	return {"ok": true, "reason_en": "", "reason_la": ""}
@@ -4528,24 +4661,33 @@ func complete_training_drill(drill_id: String, score_0_to_1: float) -> Dictionar
 	return res
 
 
-## Job 39: Spend workout hours on structured recovery (barley meal, massage, infirmary rest).
+func can_recover_in_bed() -> bool:
+	return active and _has_living_active_fighter() and quarter_hours_left > 0
+
+
+## Job 39 / 82: the only way to reduce fatigue is resting in bed
+## (Cella cot, home bed, or Valetudinarium recovery cot).
 func recover_in_ludus() -> Dictionary:
 	if not active or not _has_living_active_fighter():
 		return {"ok": false, "message": "No active fighter."}
-	if quarter_hours_left < LT.RECOVERY_HOURS:
+	if quarter_hours_left <= 0:
 		return {"ok": false, "message": "Not enough hours left this quarter (%dh left)." % quarter_hours_left}
-	quarter_hours_left -= LT.RECOVERY_HOURS
+	var rest_hours := mini(LT.RECOVERY_HOURS, quarter_hours_left)
+	quarter_hours_left -= rest_hours
 	var k_mult := LT.kitchen_recovery_mult(kitchen_tier)
 	var f_drop := snappedf(LT.RECOVERY_BASE_FATIGUE_DROP * k_mult + float(infirmary_tier) * 5.0, 0.5)
+	if role == Role.FREE_GLADIATOR:
+		f_drop += float(LT.HOUSING_RECOVERY_BONUS.get(free_housing, 0.0))
+	if rest_hours < LT.RECOVERY_HOURS:
+		f_drop = snappedf(f_drop * float(rest_hours) / float(LT.RECOVERY_HOURS), 0.5)
 	var hp_gain := snappedf((12.0 + float(infirmary_tier) * 8.0) * k_mult, 0.5)
 	var before_hp := health
 	var before_fat := fatigue
 	fatigue = maxf(0.0, fatigue - f_drop)
 	health = minf(START_HEALTH, health + hp_gain)
 	_sync_to_selected_fighter()
-	last_log = "Ludus recovery (%s): -%d%% fatigue, +%d HP [-%dh]." % [
-		LT.facility_tier_label("kitchen", kitchen_tier, false),
-		int(round(before_fat - fatigue)), int(round(health - before_hp)), LT.RECOVERY_HOURS]
+	last_log = "Rested in bed: -%d%% fatigue, +%d HP [-%dh]." % [
+		int(round(before_fat - fatigue)), int(round(health - before_hp)), rest_hours]
 	save_to_disk()
 	return {
 		"ok": true,

@@ -58,6 +58,15 @@ const DRILL_SPECS := {
 }
 
 const SINGLE_STAT_TRAIN_HOURS := 20        ## ASSUMED: hours for a focused single-stat drill.
+## ASSUMED: focused stat training uses the same school facilities as the related drill.
+const STAT_TRAINING_FACILITY := {
+	"palus_train": "palus",
+	"train_skill": "palus",
+	"train_strength": "conditioning",
+	"train_speed": "conditioning",
+	"train_endurance": "conditioning",
+	"train_toughness": "conditioning",
+}
 const SINGLE_STAT_TRAIN_FATIGUE := 14.0    ## ASSUMED: fatigue added by a focused single-stat drill.
 const RECOVERY_HOURS := 16                 ## ASSUMED: hours spent on infirmary / rest session.
 const RECOVERY_BASE_FATIGUE_DROP := 32.0   ## ASSUMED: fatigue removed by a recovery session.

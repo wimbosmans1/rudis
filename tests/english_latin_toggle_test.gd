@@ -10,6 +10,7 @@ var _failures := 0
 
 
 func _initialize() -> void:
+	CareerState.summons_test_default = 0  # Regression suite: random summons are tested in sprint11_polish_test.
 	_delete_settings()
 	_main = load("res://scenes/main.tscn").instantiate()
 	root.add_child(_main)
@@ -129,15 +130,15 @@ func _run() -> void:
 	var hub2: SceneHotspotView = ludus.get_hub_scene()
 	_check(Terminology.display(hub2.scene_title) == "TRAINER'S YARD & OFFICE", "Lanista hub title in English (%s)" % Terminology.display(hub2.scene_title))
 	_check(hub2.get_hotspot_subtitle("lanista_yard/lanista_desk").contains("Coins"), "Lanista desk caption in English (%s)" % hub2.get_hotspot_subtitle("desk"))
-	_check(hub2.get_hotspot_subtitle("lanista_yard/edictum_scrolls").contains("Pre-Fight Feast"), "Edictum caption in English (%s)" % hub2.get_hotspot_subtitle("edictum"))
+	_check(hub2.get_hotspot_subtitle("lanista_yard/edictum_scrolls") == "Next Bout", "Edictum caption in English (%s)" % hub2.get_hotspot_subtitle("edictum"))
 	ludus.open_hub_panel("edictum")
 	await _wait(3)
 	var panel_title: Label = ludus._hub_panel_title
-	_check(panel_title.text.contains("ARENA FIGHT POSTER") and panel_title.text.contains("PRE-FIGHT FEAST"),
+	_check(panel_title.text.contains("ARENA FIGHT POSTER") and not panel_title.text.contains("PRE-FIGHT FEAST"),
 		"Edictum modal title in plain English (%s)" % panel_title.text)
 	Terminology.set_use_latin(true)
 	await _wait(3)
-	_check(panel_title.text.contains("WALL EDICTUM") and panel_title.text.contains("CENA LIBERA"),
+	_check(panel_title.text.contains("WALL EDICTUM") and not panel_title.text.contains("CENA LIBERA"),
 		"Edictum modal title in Latin after switching (%s)" % panel_title.text)
 	_check(hub2.get_hotspot_subtitle("lanista_yard/lanista_desk").contains("Denarii"), "Lanista desk caption in Latin (%s)" % hub2.get_hotspot_subtitle("desk"))
 	Terminology.set_use_latin(false)
@@ -195,7 +196,7 @@ func _run() -> void:
 	ludus.navigate_hub(true)
 	var sg: Button = ludus._enter_arena_button
 	_check(sg.text == "TRAINER'S ORDERS", "Slave gate reads 'TRAINER'S ORDERS' in English (%s)" % sg.text)
-	_check(sh.get_scene_subtitle().contains("lanista's orders") or sh.get_scene_subtitle().contains("trainer's orders"),
+	_check(sh.get_scene_subtitle().contains("lanista's orders") or sh.get_scene_subtitle().contains("trainer's orders") or sh.get_scene_subtitle().contains("trainer summons"),
 		"Slave courtyard caption mentions the orders in English (%s)" % sh.get_scene_subtitle())
 	var fc := CareerState.new()
 	fc.start_role(CareerState.Role.FREE_GLADIATOR, Fighter.GladiatorClass.MURMILLO, 607)

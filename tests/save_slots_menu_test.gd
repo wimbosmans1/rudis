@@ -10,6 +10,7 @@ var _failures := 0
 
 
 func _initialize() -> void:
+	CareerState.summons_test_default = 0  # Regression suite: random summons are tested in sprint11_polish_test.
 	_clear_storage()
 	_main = load("res://scenes/main.tscn").instantiate()
 	root.add_child(_main)

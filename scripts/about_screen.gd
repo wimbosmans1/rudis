@@ -11,10 +11,11 @@ extends Control
 
 signal back_pressed
 signal tab_selected(tab: int)
+signal arenas_pressed
 
 enum Tab { AMPHITHEATRES, VOCABULARY }
 
-const TOP_BAR_HEIGHT := 64.0
+const TOP_BAR_HEIGHT := 112.0
 const ROW_PICTURE := Vector2(104, 84)
 
 var _tab: int = Tab.AMPHITHEATRES
@@ -59,15 +60,17 @@ func _ready() -> void:
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bar.add_child(title)
 
-	_amph_tab_button = UiArt.make_button("Amphitheatres", Vector2(250, 52), 22, UiArt.ICON_ARENAS)
-	_amph_tab_button.pressed.connect(func() -> void: tab_selected.emit(Tab.AMPHITHEATRES))
+	_amph_tab_button = UiArt.make_button("Arenas / Amphitheatre Atlas", Vector2(420, 96), 22, UiArt.ICON_ARENAS)
+	_amph_tab_button.name = "AboutArenas"
+	_amph_tab_button.add_theme_constant_override("icon_max_width", 40)
+	_amph_tab_button.pressed.connect(func() -> void: arenas_pressed.emit())
 	bar.add_child(_amph_tab_button)
 
-	_vocab_tab_button = UiArt.make_button("Latin Vocabulary", Vector2(270, 52), 22)
+	_vocab_tab_button = UiArt.make_button("Latin Vocabulary", Vector2(270, 96), 22)
 	_vocab_tab_button.pressed.connect(func() -> void: tab_selected.emit(Tab.VOCABULARY))
 	bar.add_child(_vocab_tab_button)
 
-	_back_button = UiArt.make_button("Back", Vector2(150, 52), 22, UiArt.ICON_BACK)
+	_back_button = UiArt.make_button("Back", Vector2(150, 96), 22, UiArt.ICON_BACK)
 	_back_button.pressed.connect(func() -> void: back_pressed.emit())
 	bar.add_child(_back_button)
 	_refresh_tabs()

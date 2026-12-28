@@ -8,6 +8,7 @@ var _failures := 0
 
 
 func _initialize() -> void:
+	CareerState.summons_test_default = 0  # Regression suite: random summons are tested in sprint11_polish_test.
 	_run.call_deferred()
 
 
@@ -50,6 +51,12 @@ func _run() -> void:
 		menu_texts.append((b as Button).text)
 	_check(not menu_texts.has("Amphitheatres"), "Main Menu no longer shows a separate Amphitheatres button (%s)" % str(menu_texts))
 	# Job 45 adds the English / Latin terminology pill beside the five hotspots.
+	# The Retiarius Load Career hotspot has a second, unlabelled hit region.
+	var load_parts: Array = menu.get_entry_scene().get_fitted_hotspot_buttons("wax_tablets")
+	var primary: Button = menu.get_entry_scene().get_hotspot_button("wax_tablets")
+	for part in load_parts:
+		if part != primary and (part as Button).text == "":
+			menu_texts.erase("")
 	_check(menu_texts.size() == 6 and menu_texts.has("Terms: English"),
 		"Main Menu keeps five hotspots plus the Job 45 Terms pill (got %d: %s)" % [menu_texts.size(), str(menu_texts)])
 	_check(menu.get_about_screen() == null, "About screen is not built at startup (lazy)")
@@ -192,11 +199,15 @@ func _run() -> void:
 	_check(about.get_category() == "All" and about.glossary_row_count() == entries.size(), "Filter All restores every term")
 	_check(_inside_viewport(scroll), "Glossary scroll area fits inside 1280x720")
 
-	# 5. Switch back to Amphitheatres, then Back to the Main Menu.
+	# 5. Open Arenas from About, return to About, then Back to the Main Menu.
 	about.get_amphitheatres_tab_button().pressed.emit()
 	await _wait(3)
-	_check(about.get_active_tab() == AboutScreen.Tab.AMPHITHEATRES and atlas.visible and atlas.visible_list_count() == 45,
-		"Switching back to Amphitheatres restores the 45-venue atlas")
+	_check(menu.get_page() == menu.Page.AMPHITHEATRES and atlas.visible and atlas.visible_list_count() == 45,
+		"About Arenas button opens the 45-venue atlas")
+	atlas.get_back_button().pressed.emit()
+	await _wait(3)
+	_check(menu.is_about_visible() and about.get_active_tab() == AboutScreen.Tab.AMPHITHEATRES and atlas.visible,
+		"Atlas Back returns to About")
 	about.get_back_button().pressed.emit()
 	await _wait(3)
 	_check(not menu.is_about_visible() and not atlas.visible and menu.get_page() == menu.Page.MAIN
@@ -214,7 +225,7 @@ func _run() -> void:
 		"Standalone atlas Back returns to the Main Menu")
 	main.start_career_mode(true)
 	await _wait(2)
-	menu._ludus_screen.get_arenas_button().pressed.emit()
+	menu._ludus_screen.amphitheatres_pressed.emit()
 	await _wait(2)
 	_check(menu.is_amphitheatres_visible() and atlas.offset_top == 0.0 and atlas.get_back_button().visible,
 		"Ludus Arenas button still opens the full-screen atlas")
