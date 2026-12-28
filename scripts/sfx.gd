@@ -31,6 +31,23 @@ const SOUNDS := {
 }
 ## Loudness in decibels. 0 = full volume, -6 = about half as loud.
 const VOLUME_DB := {"swing": -10.0, "hit": -4.0, "clang": -8.0}
+## Job 53: Family-Friendly squeaky toy / balloon / cardboard / boing SFX.
+const FF_SOUNDS := {
+	"swing": [preload("res://assets/audio/sfx/family_friendly/balloon_swing.wav")],
+	"hit": [
+		preload("res://assets/audio/sfx/family_friendly/squeak_hit_1.wav"),
+		preload("res://assets/audio/sfx/family_friendly/squeak_hit_2.wav"),
+	],
+	"clang": [preload("res://assets/audio/sfx/family_friendly/cardboard_block.wav")],
+	"ko": [preload("res://assets/audio/sfx/family_friendly/comic_ko_boing.wav")],
+}
+const FF_SOUND_NAMES := {
+	"swing": ["balloon_swing"],
+	"hit": ["squeak_hit_1", "squeak_hit_2"],
+	"clang": ["cardboard_block"],
+	"ko": ["comic_ko_boing"],
+}
+const FF_VOLUME_DB := {"swing": -8.0, "hit": -3.5, "clang": -6.0, "ko": -2.5}
 ## How many sounds can play at the same moment.
 const VOICES := 6
 
@@ -72,8 +89,12 @@ var sfx_enabled := true:
 		if not sfx_enabled:
 			_stop_all_effects()
 
+## Job 53: when true (Violence = Family Friendly), plays squeaky/balloon/cardboard/boing SFX.
+var family_friendly := false
 ## Every sound played, for the automatic test.
 var played: Array[String] = []
+## Specific Family-Friendly SFX played (for tests).
+var ff_played: Array[String] = []
 ## Crowd reactions and grunts played, newest last (for the automatic test).
 var crowd_played: Array[String] = []
 var grunts_played: Array[String] = []
@@ -213,12 +234,28 @@ func ambient_playing() -> bool:
 
 ## Plays one of the sounds, slightly higher or lower each time so it does
 ## not sound like a machine gun.
+func set_violence_level(level: int) -> void:
+	family_friendly = level == BloodFx.Level.FAMILY_FRIENDLY
+
+
 func play(sound_name: String) -> void:
 	if not sfx_enabled:
 		return
 	played.append(sound_name)
 	var player := _players[_next]
 	_next = (_next + 1) % _players.size()
+	if family_friendly and FF_SOUNDS.has(sound_name):
+		var list: Array = FF_SOUNDS[sound_name]
+		var names: Array = FF_SOUND_NAMES[sound_name]
+		var idx := _pick("ff_" + sound_name, list.size())
+		ff_played.append(String(names[idx]))
+		player.stream = list[idx]
+		player.volume_db = float(FF_VOLUME_DB[sound_name])
+		player.pitch_scale = randf_range(0.95, 1.06)
+		player.play()
+		return
+	if not SOUNDS.has(sound_name):
+		return
 	player.stream = SOUNDS[sound_name]
 	player.volume_db = VOLUME_DB[sound_name]
 	player.pitch_scale = randf_range(0.92, 1.08)
@@ -305,6 +342,11 @@ func play_effort_grunt(fighter: Fighter) -> void:
 ## It interrupts that fighter's own effort grunt.
 func play_pain_grunt(fighter: Fighter, ko: bool) -> void:
 	if not sfx_enabled:
+		return
+	if family_friendly:
+		if ko:
+			play("ko")
+			grunts_played.append("ko")
 		return
 	var voice := _voice_of(fighter)
 	voice.stop()

@@ -61,8 +61,9 @@ var _result_detail_label: Label
 var _player_kind := Fighter.GladiatorClass.MURMILLO
 var _opponent_kind := Fighter.GladiatorClass.THRAEX
 var _type_buttons: Array[Button] = []
-var _violence_level := BloodFx.Level.FAMILY_FRIENDLY
+var _violence_level := BloodFx.DEFAULT_LEVEL
 var _violence_buttons: Array[Button] = []
+var _violence_help_label: Label = null
 var _selected_role: int = CareerState.Role.SLAVE
 var _role_buttons: Array[Button] = []
 ## Sprint 7 (Job 34): selectable historical starting era on New Career.
@@ -467,6 +468,10 @@ func get_sfx_button(on: bool) -> Button:
 	return _sfx_buttons.get(on)
 
 
+func get_violence_help_label() -> Label:
+	return _violence_help_label
+
+
 func get_violence_button(level: int) -> Button:
 	for button in _violence_buttons:
 		if int(button.get_meta("violence")) == level:
@@ -859,32 +864,45 @@ func _refresh_role_buttons() -> void:
 			button.modulate = Color(0.45, 0.45, 0.48, 0.65)
 
 
-func _make_violence_row() -> HBoxContainer:
+func _make_violence_row() -> VBoxContainer:
+	var wrap := VBoxContainer.new()
+	wrap.alignment = BoxContainer.ALIGNMENT_CENTER
+	wrap.add_theme_constant_override("separation", 8)
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 8)
-	var label := _make_label("Violence / Gore", 24, Color.WHITE)
-	label.custom_minimum_size = Vector2(200, 0)
+	row.add_theme_constant_override("separation", 10)
+	var label := _make_label("Violence", 24, Color.WHITE)
+	label.custom_minimum_size = Vector2(180, 0)
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	row.add_child(label)
-	for level in [BloodFx.Level.FAMILY_FRIENDLY, BloodFx.Level.LIGHT, BloodFx.Level.REALISTIC]:
-		var button := _make_button(BloodFx.LEVEL_NAMES[level])
-		button.custom_minimum_size = Vector2(215, 40)
-		button.add_theme_font_size_override("font_size", 20)
+	const SHORT_LABELS := [
+		"Family Friendly",
+		"Medium\n(No Blood)",
+		"Full\n(Historical)",
+	]
+	for level in [BloodFx.Level.FAMILY_FRIENDLY, BloodFx.Level.MEDIUM, BloodFx.Level.FULL]:
+		var button := _make_button(SHORT_LABELS[level])
+		button.custom_minimum_size = Vector2(230, 96)
+		button.add_theme_font_size_override("font_size", 21)
 		button.set_meta("violence", level)
-		# Solid dark backing so the choices read clearly over the fighters.
+		# Solid dark backing so the choices read clearly on iPhone & desktop.
 		for state in ["normal", "hover", "pressed", "focus"]:
 			var box := StyleBoxFlat.new()
-			box.bg_color = Color(0.10, 0.07, 0.06, 0.88)
-			box.border_color = Color(0.55, 0.42, 0.25, 0.9)
+			box.bg_color = Color(0.10, 0.07, 0.06, 0.90)
+			box.border_color = Color(0.55, 0.42, 0.25, 0.92)
 			box.set_border_width_all(2)
-			box.set_corner_radius_all(4)
+			box.set_corner_radius_all(6)
 			button.add_theme_stylebox_override(state, box)
 		button.pressed.connect(_on_violence_button.bind(level))
 		_violence_buttons.append(button)
 		row.add_child(button)
+	wrap.add_child(row)
+	_violence_help_label = _make_label("", 19, Color(0.92, 0.86, 0.72))
+	_violence_help_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_violence_help_label.custom_minimum_size = Vector2(860, 28)
+	wrap.add_child(_violence_help_label)
 	_refresh_violence_buttons()
-	return row
+	return wrap
 
 
 func _on_violence_button(level: int) -> void:
@@ -897,6 +915,9 @@ func _refresh_violence_buttons() -> void:
 	for button in _violence_buttons:
 		var selected := int(button.get_meta("violence")) == _violence_level
 		button.modulate = Color(1.0, 0.86, 0.4) if selected else Color(0.75, 0.75, 0.78)
+	if _violence_help_label != null:
+		var idx := clampi(_violence_level, BloodFx.Level.FAMILY_FRIENDLY, BloodFx.Level.FULL)
+		_violence_help_label.text = "%s: %s" % [BloodFx.LEVEL_NAMES[idx], BloodFx.LEVEL_DESCRIPTIONS[idx]]
 
 
 func _make_type_row(caption: String, who: String) -> HBoxContainer:
@@ -1271,11 +1292,7 @@ func _build_options_screen() -> Control:
 	column.add_child(_make_label("OPTIONS", 56, Color(0.95, 0.8, 0.4)))
 	column.add_child(_make_toggle_row("Music", _music_buttons, true))
 	column.add_child(_make_toggle_row("Sound Effects", _sfx_buttons, false))
-	var violence := _make_violence_row()
-	for b in violence.get_children():
-		if b is Button:
-			(b as Button).custom_minimum_size = Vector2(190, 68)
-	column.add_child(violence)
+	column.add_child(_make_violence_row())
 	column.add_child(_make_terms_row())
 	_options_back_button = UiArt.make_button("Back", Vector2(240, 76), 28, UiArt.ICON_BACK)
 	_options_back_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER

@@ -2792,6 +2792,8 @@ const OPT3_CRIMSON_RAMP := [
 ]
 
 var use_option3_sprites := true
+## Job 53: true when Violence is set to Family Friendly (loads toy/cardboard sheets).
+var family_friendly_sprites := false
 static var _opt3_raw_cache: Dictionary = {}
 static var _opt3_tex_cache: Dictionary = {}
 static var _opt3_flash_cache: Dictionary = {}
@@ -2821,10 +2823,21 @@ func option3_build_variant() -> String:
 	return "athletic"
 
 
+func set_family_friendly_sprites(on: bool) -> void:
+	if family_friendly_sprites == on:
+		return
+	family_friendly_sprites = on
+	queue_redraw()
+
+
 ## Resolves the exact Option 3 128x128 sprite sheet path for this fighter's
-## class, handedness (scaeva), build, and height.
+## class, handedness (scaeva), build, and height (or Family-Friendly toy sheet).
 func option3_sheet_path() -> String:
 	var slug := option3_class_slug()
+	if family_friendly_sprites:
+		if is_left_handed:
+			return "res://assets/art/fighters/family_friendly/scaeva/%s_scaeva_sheet.png" % slug
+		return "res://assets/art/fighters/family_friendly/sheets/%s_sheet.png" % slug
 	if is_left_handed:
 		return "res://assets/art/fighters/scaeva/%s_scaeva_sheet.png" % slug
 	var bld := option3_build_variant()
@@ -2848,6 +2861,8 @@ static func _load_opt3_raw(path: String) -> Texture2D:
 
 
 func _option3_texture_for(path: String, color: Color) -> Texture2D:
+	if path.find("/family_friendly/") >= 0:
+		return _load_opt3_raw(path)
 	var is_default_red := color.r > 0.65 and color.g < 0.30 and color.b < 0.30
 	var key := "%s:%d" % [path, 0 if is_default_red else color.to_rgba32()]
 	if _opt3_tex_cache.has(key):

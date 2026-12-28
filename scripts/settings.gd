@@ -1,9 +1,9 @@
 extends Node
-## Job 27: persistent player settings in user://settings.cfg (section "rudis").
+## Job 27 + Job 53: persistent player settings in user://settings.cfg (section "rudis").
 ##   music_enabled  : bool, default true
 ##   sfx_enabled    : bool, default true
-##   violence       : int, BloodFx.Level, default Family-Friendly (same key job 6
-##                    already used, so an older saved choice is kept)
+##   violence       : int, BloodFx.Level (0=Family Friendly, 1=Medium No Blood, 2=Full Historical)
+##   violence_mode  : String ("family_friendly", "medium", "full"), default "full"
 ## Loaded once at startup (autoload "Settings") and saved immediately whenever
 ## a value changes. Other keys in the file are kept.
 
@@ -12,6 +12,7 @@ const SETTINGS_SECTION := "rudis"
 const KEY_MUSIC := "music_enabled"
 const KEY_SFX := "sfx_enabled"
 const KEY_VIOLENCE := "violence"
+const KEY_VIOLENCE_MODE := "violence_mode"
 ## Job 45: terminology toggle. false = plain English (default), true = Latin terms.
 const KEY_LATIN_TERMS := "use_latin_terms"
 
@@ -23,7 +24,8 @@ signal terms_changed(use_latin: bool)
 
 var music_enabled := true
 var sfx_enabled := true
-var violence_level: int = BloodFx.Level.FAMILY_FRIENDLY
+var violence_level: int = BloodFx.DEFAULT_LEVEL
+var violence_mode: String = BloodFx.mode_of(BloodFx.DEFAULT_LEVEL)
 ## Job 45: false = plain English labels (default), true = original Latin terms.
 var use_latin_terms := false
 ## Where the settings are read and written (tests may point this elsewhere).
@@ -41,7 +43,8 @@ func load_settings(from_path: String = "") -> void:
 		path = from_path
 	music_enabled = true
 	sfx_enabled = true
-	violence_level = BloodFx.Level.FAMILY_FRIENDLY
+	violence_level = BloodFx.DEFAULT_LEVEL
+	violence_mode = BloodFx.mode_of(violence_level)
 	use_latin_terms = false
 	if not persist:
 		return
@@ -55,6 +58,7 @@ func load_settings(from_path: String = "") -> void:
 	if typeof(s) == TYPE_BOOL:
 		sfx_enabled = s
 	violence_level = BloodFx.load_saved_level(path)
+	violence_mode = BloodFx.mode_of(violence_level)
 	var lt: Variant = cfg.get_value(SETTINGS_SECTION, KEY_LATIN_TERMS, false)
 	if typeof(lt) == TYPE_BOOL:
 		use_latin_terms = lt
@@ -68,6 +72,7 @@ func save_settings() -> void:
 	cfg.set_value(SETTINGS_SECTION, KEY_MUSIC, music_enabled)
 	cfg.set_value(SETTINGS_SECTION, KEY_SFX, sfx_enabled)
 	cfg.set_value(SETTINGS_SECTION, KEY_VIOLENCE, violence_level)
+	cfg.set_value(SETTINGS_SECTION, KEY_VIOLENCE_MODE, violence_mode)
 	cfg.set_value(SETTINGS_SECTION, KEY_LATIN_TERMS, use_latin_terms)
 	cfg.save(path)  # web storage may be unavailable: ignore failure
 
@@ -85,9 +90,14 @@ func set_sfx_enabled(on: bool) -> void:
 
 
 func set_violence_level(level: int) -> void:
-	violence_level = clampi(level, BloodFx.Level.FAMILY_FRIENDLY, BloodFx.Level.REALISTIC)
+	violence_level = clampi(level, BloodFx.Level.FAMILY_FRIENDLY, BloodFx.Level.FULL)
+	violence_mode = BloodFx.mode_of(violence_level)
 	save_settings()
 	violence_changed.emit(violence_level)
+
+
+func set_violence_mode(mode: String) -> void:
+	set_violence_level(BloodFx.level_from_mode(mode))
 
 
 func set_use_latin_terms(on: bool) -> void:

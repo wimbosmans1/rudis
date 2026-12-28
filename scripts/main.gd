@@ -65,6 +65,7 @@ func _ready() -> void:
 		fighter.position.y = Arena.FLOOR_Y
 		fighter.died.connect(_on_fighter_died)
 		fighter.clean_weapon_hit.connect(_on_clean_weapon_hit)
+		fighter.got_hit.connect(_on_fighter_got_hit_fx.bind(fighter))
 	player_controller.fighter = player
 	ai_controller.fighter = opponent
 	ai_controller.target = player
@@ -95,12 +96,14 @@ func _ready() -> void:
 	menu.career_retire_free_pressed.connect(_on_career_retire_free)
 	menu.type_chosen.connect(_on_type_chosen)
 	menu.violence_chosen.connect(_on_violence_chosen)
-	menu.set_violence_level(blood_fx.level)
-	# Job 27: saved Sound Effects choice (Music applies itself in music.gd).
+	# Job 27 + Job 53: saved Sound Effects and 3-tier Violence choice.
 	var settings := get_node_or_null("/root/Settings")
+	var initial_violence: int = blood_fx.level
 	if settings != null:
 		sfx.sfx_enabled = settings.sfx_enabled
 		settings.sfx_changed.connect(func(on: bool) -> void: sfx.sfx_enabled = on)
+		initial_violence = settings.violence_level
+	_apply_violence_level(initial_violence, false)
 	menu.set_legacy(legacy)
 	menu.set_has_saved_career(CareerState.has_saved_career())
 	menu.slot_load_requested.connect(_on_slot_load)
@@ -695,17 +698,43 @@ func _on_type_chosen(_who: String, _kind: int) -> void:
 	_reset_fighters()
 
 
-## Violence setting (job 6): visual only.
+## Violence setting (Job 6 + Job 53): 3-tier visual & SFX mode (Family Friendly / Medium / Full).
+func _apply_violence_level(level: int, save: bool) -> void:
+	if save:
+		blood_fx.set_level(level)
+	else:
+		var prev_persist := blood_fx.persist
+		blood_fx.persist = false
+		blood_fx.set_level(level)
+		blood_fx.persist = prev_persist
+	var lvl := blood_fx.level
+	var ff := lvl == BloodFx.Level.FAMILY_FRIENDLY
+	sfx.set_violence_level(lvl)
+	player.set_family_friendly_sprites(ff)
+	opponent.set_family_friendly_sprites(ff)
+	if save:
+		var settings := get_node_or_null("/root/Settings")
+		if settings != null and settings.violence_level != lvl:
+			settings.set_violence_level(lvl)
+	menu.set_violence_level(lvl)
+
+
 func _on_violence_chosen(level: int) -> void:
-	blood_fx.set_level(level)
-	var settings := get_node_or_null("/root/Settings")
-	if settings != null and settings.violence_level != blood_fx.level:
-		settings.set_violence_level(blood_fx.level)
-	menu.set_violence_level(blood_fx.level)
+	_apply_violence_level(level, true)
 
 
 func _on_clean_weapon_hit(impact: Vector2, away: float, damage: float, finishing: bool) -> void:
 	blood_fx.on_weapon_hit(impact, away, damage, finishing)
+
+
+func _on_fighter_got_hit_fx(result: String, victim: Fighter) -> void:
+	if result == "blocked":
+		var away := -float(victim.facing)
+		if victim.opponent != null:
+			away = signf(victim.position.x - victim.opponent.position.x)
+			if is_zero_approx(away):
+				away = -float(victim.facing)
+		blood_fx.on_block_hit(victim.position + Vector2(0.0, -100.0), away)
 
 
 func _reset_fighters() -> void:
@@ -783,6 +812,7 @@ func _on_bout_timeout() -> void:
 func _on_fighter_died(fighter: Fighter) -> void:
 	if not round_active:
 		return
+	blood_fx.on_knockout(fighter.position + Vector2(0.0, -90.0))
 	round_active = false
 	_set_controls_enabled(false)
 	sfx.set_fight_active(false)
