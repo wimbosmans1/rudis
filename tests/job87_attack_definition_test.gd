@@ -68,10 +68,14 @@ func _test_low_vs_high_vs_thrust_attacks() -> void:
 		var saw_low_profile := false
 		var band_y := -999.0
 		var min_oy := 999.0
+		var natural_scale := true
 		for _i in 75:
 			a._physics_process(1.0 / 60.0)
 			var m := a.swing_motion_state()
 			min_oy = minf(min_oy, float(m["offset_y"]))
+			if a.state == Fighter.State.ATTACK:
+				if not is_equal_approx(float(m["scale_x"]), 1.0) or not is_equal_approx(float(m["scale_y"]), 1.0):
+					natural_scale = false
 			if String(m["phase"]) == "windup" and a.option3_frame_index() == 5:
 				saw_low_windup_frame = true
 			if String(m["phase"]) == "active":
@@ -88,9 +92,9 @@ func _test_low_vs_high_vs_thrust_attacks() -> void:
 		var cname := Fighter.class_name_of(cls)
 		_check(saw_low_profile, "%s LOW attack uses low_sweep/low_thrust profile" % cname)
 		_check(saw_low_windup_frame and saw_low_strike_frame, "%s LOW attack uses crouching frames 5 -> 6" % cname)
-		_check(min_sy <= 0.86, "%s LOW attack visibly crouches (scale_y=%.2f <= 0.86)" % [cname, min_sy])
-		_check(max_sx >= 1.05, "%s LOW attack widens stance slightly (scale_x=%.2f >= 1.05)" % [cname, max_sx])
-		_check(max_lean >= 0.16, "%s LOW attack leans deeply forward (lean=%.3f >= 0.16)" % [cname, max_lean])
+		_check(natural_scale and is_equal_approx(min_sy, 1.0), "%s LOW attack keeps natural sprite height throughout (scale_y=%.2f)" % [cname, min_sy])
+		_check(is_equal_approx(max_sx, 1.0), "%s LOW attack keeps natural sprite width (scale_x=%.2f)" % [cname, max_sx])
+		_check(max_lean > 0.0 and max_lean <= 0.05, "%s LOW attack uses subtle follow-through lean (lean=%.3f)" % [cname, max_lean])
 		_check(band_y >= -85.0 and band_y < -40.0, "%s LOW smear sits in lower leg/knee band (y=%.1f)" % [cname, band_y])
 		_check(max_scuff >= 0.9, "%s LOW attack kicks up boot sand scuff (%.2f)" % [cname, max_scuff])
 		_check(min_oy >= 0.0 and is_equal_approx(a.position.y, ArenaScript.FLOOR_Y), "%s LOW attack stays planted on FLOOR_Y" % cname)
@@ -259,8 +263,14 @@ func _test_high_vs_low_guard_posture() -> void:
 	var m_lo := a.swing_motion_state()
 	var f_lo := a.option3_frame_index()
 	_check(f_hi == 7 and f_lo == 8, "High Guard uses frame 7 and Low Guard uses frame 8")
-	_check(float(m_hi["scale_y"]) >= 1.02 and float(m_lo["scale_y"]) <= 0.92,
-		"High Guard stands tall (%.2f) while Low Guard crouches (%.2f)" % [float(m_hi["scale_y"]), float(m_lo["scale_y"])])
+	_check(is_equal_approx(float(m_hi["scale_y"]), 1.0) and is_equal_approx(float(m_lo["scale_y"]), 1.0)
+		and is_equal_approx(float(m_hi["scale_x"]), 1.0) and is_equal_approx(float(m_lo["scale_x"]), 1.0),
+		"High and Low Guards use their drawn poses without squash or stretch")
+	var guard_tex: Texture2D = load(a.option3_sheet_path())
+	var guard_img := guard_tex.get_image()
+	var hi_bounds := guard_img.get_region(Rect2i(Fighter.option3_frame_rect(7))).get_used_rect()
+	var lo_bounds := guard_img.get_region(Rect2i(Fighter.option3_frame_rect(8))).get_used_rect()
+	_check(hi_bounds.size.y > lo_bounds.size.y + 10, "High Guard sprite stands taller than the crouched Low Guard sprite")
 	_check(float(m_hi["offset_y"]) >= 0.0 and float(m_lo["offset_y"]) >= 0.0, "Both guards stay planted with zero hover")
 	pair[0].queue_free()
 	pair[1].queue_free()
@@ -333,8 +343,8 @@ func _test_all_classes_scaeva_and_family_friendly() -> void:
 			for _i in 45:
 				a._physics_process(1.0 / 60.0)
 				var m := a.swing_motion_state()
-				if String(m["phase"]) == "active" and float(m["scale_y"]) < 0.88 and float(m["offset_y"]) >= 0.0:
+				if String(m["phase"]) == "active" and a.option3_frame_index() == 6 and is_equal_approx(float(m["scale_x"]), 1.0) and is_equal_approx(float(m["scale_y"]), 1.0) and float(m["offset_y"]) >= 0.0:
 					ok = true
-			_check(ok, "LOW attack crouch & grounding valid for ff=%s scaeva=%s" % [str(ff), str(lefty)])
+			_check(ok, "LOW attack sprite & grounding valid for ff=%s scaeva=%s" % [str(ff), str(lefty)])
 			pair[0].queue_free()
 			pair[1].queue_free()

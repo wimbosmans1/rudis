@@ -204,9 +204,7 @@ const HITSTOP_CLEAN_HIT := 0.045  ## ASSUMED: Job 86 ~45 ms impact pause on clea
 const HITSTOP_BLOCK_HIT := 0.035  ## ASSUMED: Job 86 ~35 ms impact pause on shield block / parry.
 const STEP_BOB_PX := 4.0          ## ASSUMED: Job 86 legacy constant (Job 87 replaces upward bob with grounded compression).
 const WALK_CYCLE_HZ := 1.15       ## ASSUMED: Job 87 deliberate martial footwork cycle (~0.435 s per stride beat, ~2.3 Hz).
-const LOW_ATTACK_SCALE_Y := 0.82  ## ASSUMED: Job 87 deep crouching drop on LOW attacks so silhouette reads unmistakably low.
-const LOW_ATTACK_SCALE_X := 1.08  ## ASSUMED: Job 87 slight stance widen during deep LOW crouch.
-const LOW_ATTACK_LEAN_RAD := 0.21 ## ASSUMED: Job 87 ~+12 deg forward torso lean on LOW attacks.
+const LOW_ATTACK_LEAN_RAD := 0.04 ## ASSUMED: Job 88 subtle ~2.3 deg follow-through; the redrawn frames contain the crouch.
 const HIGH_WINDUP_SCALE_Y := 1.06 ## ASSUMED: Job 87 tall upright stretch on HIGH cleave wind-up.
 const HIGH_COIL_LEAN_RAD := -0.11 ## ASSUMED: Job 87 ~-6.3 deg lean-back on HIGH cleave wind-up.
 const THRUST_LONG_LUNGE_PX := 34.0 ## ASSUMED: Job 87 long horizontal forward lunge (px) on thrusts.
@@ -3131,12 +3129,13 @@ func swing_motion_state() -> Dictionary:
 			smear_band_y = -72.0 if is_thrust else -66.0  # ASSUMED: bottom ~25-28% of fighter height (shin/knee level)
 			coil_x = -10.0                                # ASSUMED
 			peak_lunge = 30.0 if is_thrust else 26.0      # ASSUMED
-			coil_lean = 0.08                              # ASSUMED: crouches forward into low coil
+			coil_lean = 0.015                             # ASSUMED: subtle coil; frame 5 is already crouched
 			strike_lean = LOW_ATTACK_LEAN_RAD
-			windup_sx = 1.05                              # ASSUMED
-			windup_sy = 0.85                              # ASSUMED: visible low crouch drop on wind-up
-			strike_sx = LOW_ATTACK_SCALE_X
-			strike_sy = LOW_ATTACK_SCALE_Y
+			# Job 88: frames 5 and 6 contain the actual low attack poses; no squash or stretch.
+			windup_sx = 1.0
+			windup_sy = 1.0
+			strike_sx = 1.0
+			strike_sy = 1.0
 		elif is_thrust:
 			attack_profile = "high_thrust"
 			smear_band_y = -146.0                         # ASSUMED: ~56% mid-torso horizontal piercing line
@@ -3364,17 +3363,17 @@ func swing_motion_state() -> Dictionary:
 		var b := clampf(_block_age / 0.08, 0.0, 1.0)
 		var eb := 1.0 - pow(1.0 - b, 2.0)
 		if block_height == AttackKind.LOW:
-			# Job 87: Low Guard visibly crouches behind the lower shield rim.
+			# Job 88: Low Guard frame 8 shows the crouched guard without deformation.
 			offset_x = -4.0 * eb
 			lean_rad = 0.035 * eb
-			scale_y = lerpf(1.0, 0.90, eb)  # ASSUMED
-			scale_x = lerpf(1.0, 1.04, eb)  # ASSUMED
+			scale_y = 1.0
+			scale_x = 1.0
 		else:
-			# Job 87: High Guard braces tall behind the upper shield rim.
+			# Job 88: High Guard frame 7 shows the raised guard without deformation.
 			offset_x = -6.0 * eb
 			lean_rad = -0.045 * eb
-			scale_y = lerpf(1.0, 1.03, eb)  # ASSUMED
-			scale_x = lerpf(1.0, 0.99, eb)  # ASSUMED
+			scale_y = 1.0
+			scale_x = 1.0
 	elif state == State.HURT:
 		phase = "hurt"
 		var hu := clampf(_state_time / maxf(_hurt_duration, 0.001), 0.0, 1.0)
