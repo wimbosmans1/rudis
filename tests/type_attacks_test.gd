@@ -35,8 +35,8 @@ func _hit(attacker: int, defender: int, gap: float, kind: int) -> float:
 	var o: Fighter = _main.opponent
 	_main.player_controller.enabled = false
 	_main.ai_controller.enabled = false
-	p.reset(500.0, 1)
-	o.reset(500.0 + gap, -1)
+	p.reset(_main.arena.world_center_x() - 140.0, 1)
+	o.reset(_main.arena.world_center_x() - 140.0 + gap, -1)
 	await physics_frame
 	var before := o.health
 	p.try_attack(kind)

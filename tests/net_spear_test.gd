@@ -34,8 +34,8 @@ func _setup(player_kind: int, opponent_kind: int, gap: float) -> void:
 	_main.ai_controller.enabled = false
 	_main.player.apply_class(player_kind)
 	_main.opponent.apply_class(opponent_kind)
-	_main.player.reset(640.0 - gap / 2.0, 1)
-	_main.opponent.reset(640.0 + gap / 2.0, -1)
+	_main.player.reset(_main.arena.world_center_x() - gap / 2.0, 1)
+	_main.opponent.reset(_main.arena.world_center_x() + gap / 2.0, -1)
 	await _wait(3)
 
 

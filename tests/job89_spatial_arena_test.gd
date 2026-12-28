@@ -44,6 +44,8 @@ func _run() -> void:
 	root.add_child(m)
 	await process_frame
 	m.blood_fx.persist = false
+	# Job 91: retain coverage of the original parallax arena used by other venues.
+	m.menu.set_selected_arena_id("pompeii")
 	m.start_round()
 	m.player_controller.set_physics_process(false)
 	m.ai_controller.set_physics_process(false)

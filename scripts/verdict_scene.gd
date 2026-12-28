@@ -363,7 +363,7 @@ func _draw_umpire(x: float) -> void:
 		var face_left := true
 		if loser != null:
 			face_left = loser.position.x <= x
-		elif x < (Arena.WORLD_CENTER_X if _has_arena() else 640.0):
+		elif x < (arena.world_center_x() if _has_arena() else 640.0):
 			face_left = false
 		var top := floor_y - UMPIRE_GROUND_ROW * UMPIRE_SCALE
 		if face_left:
@@ -400,6 +400,9 @@ func _draw_crowd_reaction() -> void:
 	draw_set_transform_matrix(t)
 	var first := -30 if _has_arena() else 0
 	var last := 52 if _has_arena() else 22
+	if _has_arena() and arena.is_single_oval():
+		first = 0
+		last = int(ceilf(arena.world_width() / 54.0))
 	for i in range(first, last):
 		var x := 70.0 + float(i) * 54.0
 		var sx := (t * Vector2(x, 0.0)).x

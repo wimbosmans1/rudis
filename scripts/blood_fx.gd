@@ -49,6 +49,7 @@ const COMIC_SCALE := 1.8
 
 var level: int = DEFAULT_LEVEL
 var wide_world := false
+var world_right := Arena.WORLD_WIDTH
 ## When false, the setting is not read from or written to disk (tests).
 var persist := true
 ## Record of comic VFX keys spawned in Family-Friendly mode (for tests).
@@ -251,7 +252,7 @@ func _physics_process(delta: float) -> void:
 
 
 func _add_stain(x: float) -> void:
-	x = clampf(x, 8.0, (Arena.WORLD_WIDTH if wide_world else Arena.WIDTH) - 8.0)
+	x = clampf(x, 8.0, (world_right if wide_world else Arena.WIDTH) - 8.0)
 	_stains.append({
 		"pos": Vector2(x, Arena.FLOOR_Y + _rng.randf_range(2.0, 22.0)),
 		"w": _rng.randi_range(2, 4),

@@ -64,9 +64,10 @@ func _ready() -> void:
 	opponent.opponent = player
 	arena.combat_world = combat_world
 	blood_fx.wide_world = true
+	blood_fx.world_right = arena.world_width()
 	for fighter in [player, opponent]:
-		fighter.arena_left = Arena.WORLD_LEFT
-		fighter.arena_right = Arena.WORLD_RIGHT
+		fighter.arena_left = arena.fighter_bounds().x
+		fighter.arena_right = arena.fighter_bounds().y
 		fighter.limit_separation = true
 		fighter.position.y = Arena.FLOOR_Y
 		fighter.died.connect(_on_fighter_died)
@@ -402,7 +403,16 @@ func _on_arena_chosen(arena_id: String) -> void:
 
 
 func _apply_arena(arena_id: String) -> void:
+	var previous_width := arena.world_width()
 	arena.set_arena(arena_id)
+	blood_fx.world_right = arena.world_width()
+	for fighter in [player, opponent]:
+		fighter.arena_left = arena.fighter_bounds().x
+		fighter.arena_right = arena.fighter_bounds().y
+	if not is_equal_approx(previous_width, arena.world_width()):
+		player.position.x = arena.world_center_x() - Arena.SPAWN_OFFSET
+		opponent.position.x = arena.world_center_x() + Arena.SPAWN_OFFSET
+		arena.reset_camera()
 	hud.set_arena_title(HistoricalData.arena_title_banner(arena_id))
 
 
@@ -748,11 +758,12 @@ func _reset_fighters() -> void:
 	blood_fx.clear_all()
 	sand_fx.clear_all()
 	for fighter in [player, opponent]:
-		fighter.arena_left = Arena.WORLD_LEFT
-		fighter.arena_right = Arena.WORLD_RIGHT
+		fighter.arena_left = arena.fighter_bounds().x
+		fighter.arena_right = arena.fighter_bounds().y
 		fighter.limit_separation = true
-	player.reset(PLAYER_START_X, 1)
-	opponent.reset(OPPONENT_START_X, -1)
+	blood_fx.world_right = arena.world_width()
+	player.reset(arena.world_center_x() - Arena.SPAWN_OFFSET, 1)
+	opponent.reset(arena.world_center_x() + Arena.SPAWN_OFFSET, -1)
 	arena.reset_camera()
 
 

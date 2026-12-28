@@ -77,6 +77,93 @@ const CHEER_FRAME_TIME := 0.16
 ## Seconds the spectators keep cheering after a crowd-exciting moment.
 const EXCITEMENT_TIME := {"hit": 1.2, "heavy": 1.8, "block": 0.8, "miss": 0.6, "ko": 4.0}
 
+## Job 91: single-oval panoramas. Other venues retain the original layered
+## backdrop until Job 85 supplies their own panoramas.
+const SINGLE_OVAL_ARENAS := {
+ "colosseum": {
+  "path": "res://assets/art/arena/colosseum/",
+  "native_width": 3000.0,
+  "native_height": 849.0,
+  "floor_native_y": 827.0,
+  "tile_width": 1000.0,
+  "fighter_left": 640.0,
+  "fighter_right": 7360.0,
+  "pulvinar": [
+   1354.0,
+   536.0,
+   292.0,
+   116.0
+  ],
+  "left_gate": [
+   76.0,
+   575.0,
+   124.0,
+   261.0
+  ],
+  "right_gate": [
+   2800.0,
+   575.0,
+   124.0,
+   261.0
+  ],
+  "layers": [
+   {
+    "name": "01_sky",
+    "y": 0,
+    "tiles": [
+     "res://assets/art/arena/colosseum/01_sky_0.png",
+     "res://assets/art/arena/colosseum/01_sky_1.png",
+     "res://assets/art/arena/colosseum/01_sky_2.png"
+    ]
+   },
+   {
+    "name": "02_upper_cavea_velarium",
+    "y": 0,
+    "tiles": [
+     "res://assets/art/arena/colosseum/02_upper_cavea_velarium_0.png",
+     "res://assets/art/arena/colosseum/02_upper_cavea_velarium_1.png",
+     "res://assets/art/arena/colosseum/02_upper_cavea_velarium_2.png"
+    ]
+   },
+   {
+    "name": "03_podium_crowd_gates",
+    "y": 364,
+    "tiles": [
+     "res://assets/art/arena/colosseum/03_podium_crowd_gates_0.png",
+     "res://assets/art/arena/colosseum/03_podium_crowd_gates_1.png",
+     "res://assets/art/arena/colosseum/03_podium_crowd_gates_2.png"
+    ]
+   },
+   {
+    "name": "04_sand",
+    "y": 760,
+    "tiles": [
+     "res://assets/art/arena/colosseum/04_sand_0.png",
+     "res://assets/art/arena/colosseum/04_sand_1.png",
+     "res://assets/art/arena/colosseum/04_sand_2.png"
+    ]
+   },
+   {
+    "name": "05_foreground",
+    "y": 827,
+    "tiles": [
+     "res://assets/art/arena/colosseum/05_foreground_0.png",
+     "res://assets/art/arena/colosseum/05_foreground_1.png",
+     "res://assets/art/arena/colosseum/05_foreground_2.png"
+    ]
+   }
+  ]
+ }
+}
+## ASSUMED: wider than the initial 80% framing so the full pulvinar also clears
+## the faction banner below the health bars (HUD ends at screen y = 98).
+const OVAL_ZOOM_CLOSE := 0.72
+const OVAL_ZOOM_WIDE := 0.70
+const OVAL_HUD_BOTTOM := 98.0
+## ASSUMED: only the distant sky moves more slowly than the arena.
+const OVAL_SKY_PARALLAX := 0.35
+const OVAL_EDGE_COLOR := Color(0.30, 0.24, 0.18)
+
 var fighters: Array[Fighter] = []
 ## Current parallax offset in [-1, 1] (0 = both fighters centred).
 var parallax := 0.0
@@ -91,6 +178,8 @@ var _cam_x := WORLD_CENTER_X
 var _cam_zoom := ZOOM_MID
 var combat_world: Node2D = null
 var _sand_details: Array[Dictionary] = []
+var _oval: Dictionary = {}
+var _oval_textures: Array = []
 var arena_camera_x: float:
 	get:
 		return _cam_x
@@ -128,9 +217,66 @@ static func _snap(v: float) -> float:
 ## Switches the visual atmosphere & distant landmarks to a historical venue.
 func set_arena(id: String) -> void:
 	var data := HistoricalData.get_amphitheatre(id)
+	var previous := arena_id
+	var was_oval := is_single_oval()
 	arena_id = str(data["id"])
 	_theme = data.get("arena_theme", {})
+	if previous != arena_id or (SINGLE_OVAL_ARENAS.has(arena_id) and not was_oval):
+		_load_single_oval()
+	if previous != arena_id or was_oval != is_single_oval():
+		reset_camera()
 	queue_redraw()
+
+
+func _load_single_oval() -> void:
+	_oval = {}
+	_oval_textures = []
+	if not SINGLE_OVAL_ARENAS.has(arena_id):
+		return
+	var cfg: Dictionary = SINGLE_OVAL_ARENAS[arena_id]
+	var loaded: Array = []
+	for layer in cfg["layers"]:
+		var tiles: Array[Texture2D] = []
+		for path in layer["tiles"]:
+			if not ResourceLoader.exists(str(path)):
+				return
+			var tex := load(str(path)) as Texture2D
+			if tex == null:
+				return
+			tiles.append(tex)
+		loaded.append(tiles)
+	_oval = cfg
+	_oval_textures = loaded
+
+
+func is_single_oval() -> bool:
+	return not _oval.is_empty()
+
+
+func world_width() -> float:
+	return float(_oval["native_width"]) * ART_SCALE if is_single_oval() else WORLD_WIDTH
+
+
+func world_center_x() -> float:
+	return world_width() * 0.5 if is_single_oval() else WORLD_CENTER_X
+
+
+func fighter_bounds() -> Vector2:
+	if is_single_oval():
+		return Vector2(float(_oval["fighter_left"]), float(_oval["fighter_right"]))
+	return Vector2(WORLD_LEFT, WORLD_RIGHT)
+
+
+func active_camera_bounds(z: float) -> Vector2:
+	var half := WIDTH * 0.5 / z
+	return Vector2(half, world_width() - half)
+
+
+func active_target_zoom(dist: float) -> float:
+	if is_single_oval():
+		var u := clampf((dist - 520.0) / 460.0, 0.0, 1.0)
+		return lerpf(OVAL_ZOOM_CLOSE, OVAL_ZOOM_WIDE, u * u * (3.0 - 2.0 * u))
+	return target_zoom_for_distance(dist)
 
 
 func get_arena_theme() -> Dictionary:
@@ -191,8 +337,10 @@ func update_camera(delta: float) -> void:
 	if _has_fighters():
 		var mid := (fighters[0].position.x + fighters[1].position.x) * 0.5
 		var dist := absf(fighters[0].position.x - fighters[1].position.x)
-		_cam_zoom = clampf(lerpf(_cam_zoom, target_zoom_for_distance(dist), clampf(delta * CAMERA_ZOOM_RATE, 0.0, 1.0)), ZOOM_WIDE, ZOOM_CLOSE)
-		var bounds := camera_bounds(_cam_zoom)
+		var min_zoom := OVAL_ZOOM_WIDE if is_single_oval() else ZOOM_WIDE
+		var max_zoom := OVAL_ZOOM_CLOSE if is_single_oval() else ZOOM_CLOSE
+		_cam_zoom = clampf(lerpf(_cam_zoom, active_target_zoom(dist), clampf(delta * CAMERA_ZOOM_RATE, 0.0, 1.0)), min_zoom, max_zoom)
+		var bounds := active_camera_bounds(_cam_zoom)
 		var target := clampf(mid, bounds.x, bounds.y)
 		_cam_x = lerpf(_cam_x, target, clampf(delta * CAMERA_FOLLOW_RATE, 0.0, 1.0))
 		# Safety framing: even during a fast roll or knockback, keep both fighters
@@ -211,18 +359,18 @@ func reset_camera() -> void:
 	if _has_fighters():
 		var mid := (fighters[0].position.x + fighters[1].position.x) * 0.5
 		var dist := absf(fighters[0].position.x - fighters[1].position.x)
-		_cam_zoom = target_zoom_for_distance(dist)
-		var bounds := camera_bounds(_cam_zoom)
+		_cam_zoom = active_target_zoom(dist)
+		var bounds := active_camera_bounds(_cam_zoom)
 		_cam_x = clampf(mid, bounds.x, bounds.y)
 	else:
-		_cam_x = WORLD_CENTER_X
-		_cam_zoom = ZOOM_MID
+		_cam_x = world_center_x()
+		_cam_zoom = OVAL_ZOOM_CLOSE if is_single_oval() else ZOOM_MID
 	_apply_camera()
 	queue_redraw()
 
 
 func _apply_camera() -> void:
-	parallax = clampf((_cam_x - WORLD_CENTER_X) / (WORLD_CENTER_X - WIDTH * 0.5), -1.0, 1.0)
+	parallax = clampf((_cam_x - world_center_x()) / (world_center_x() - WIDTH * 0.5), -1.0, 1.0)
 	if combat_world != null and is_instance_valid(combat_world):
 		combat_world.transform = world_to_screen_transform()
 
@@ -232,7 +380,7 @@ func camera_state() -> Dictionary:
 		"x": _cam_x,
 		"zoom": _cam_zoom,
 		"floor_y": FLOOR_Y,
-		"bounds": camera_bounds(_cam_zoom),
+		"bounds": active_camera_bounds(_cam_zoom),
 	}
 
 
@@ -253,11 +401,19 @@ func screen_to_world(p: Vector2) -> Vector2:
 
 ## Horizontal shift of a layer with the given parallax factor, before zoom.
 func layer_shift(factor: float) -> float:
+	if is_single_oval():
+		return -(_cam_x - world_center_x()) * (OVAL_SKY_PARALLAX if is_equal_approx(factor, PARALLAX_SKY) else 1.0)
 	return -(_cam_x - WORLD_CENTER_X) * factor
 
 
 ## Maps the original centred artwork coordinates of a layer into the view.
+## For a single oval, layer coordinates are world coordinates.
 func layer_transform(factor: float) -> Transform2D:
+	if is_single_oval():
+		if is_equal_approx(factor, PARALLAX_SKY):
+			return Transform2D(Vector2(_cam_zoom, 0.0), Vector2(0.0, _cam_zoom),
+				Vector2(_oval_origin_x(0), FLOOR_Y * (1.0 - _cam_zoom)))
+		return world_to_screen_transform()
 	return Transform2D(
 		Vector2(_cam_zoom, 0.0), Vector2(0.0, _cam_zoom),
 		Vector2(WIDTH * 0.5 + (-WIDTH * 0.5 + layer_shift(factor)) * _cam_zoom, FLOOR_Y * (1.0 - _cam_zoom)))
@@ -282,6 +438,19 @@ func visible_view_rect() -> Rect2:
 ## Screen-space tiles covering the view, with alternating mirrored copies.
 func layer_tiles(tex: Texture2D, factor: float) -> Array[Dictionary]:
 	var tiles: Array[Dictionary] = []
+	if is_single_oval():
+		# A single oval never mirrors or repeats its backdrop.
+		for i in _oval_textures.size():
+			var layer_tiles_i: Array = _oval_textures[i]
+			for k in layer_tiles_i.size():
+				if layer_tiles_i[k] == tex:
+					tiles.append(single_oval_tile(i, k))
+		if tiles.is_empty():
+			var t0 := world_to_screen_transform()
+			var size0 := Vector2(tex.get_width(), tex.get_height()) * ART_SCALE
+			tiles.append({"index": 0, "local_x": 0.0, "mirrored": false,
+				"rect": Rect2(t0 * Vector2.ZERO, size0 * _cam_zoom)})
+		return tiles
 	var size := Vector2(tex.get_width(), tex.get_height()) * ART_SCALE
 	var t := layer_transform(factor)
 	var view := visible_view_rect().grow(OVERSCAN)
@@ -380,7 +549,90 @@ func _draw_vertical_strip(tex: Texture2D, factor: float, tint: Color, src_y: flo
 
 
 ## Screen rectangle of the visible pulvinar nearest the centre of the view.
+func oval_native_to_world(p: Vector2) -> Vector2:
+	return Vector2(p.x * ART_SCALE, FLOOR_Y + (p.y - float(_oval.get("floor_native_y", 827.0))) * ART_SCALE)
+
+
+func oval_native_rect_to_screen(values: Array) -> Rect2:
+	var p := oval_native_to_world(Vector2(float(values[0]), float(values[1])))
+	var size := Vector2(float(values[2]), float(values[3])) * ART_SCALE
+	return Rect2(world_to_screen(p), size * _cam_zoom)
+
+
+func _oval_origin_x(layer: int) -> float:
+	var base := WIDTH * 0.5 - _cam_x * _cam_zoom
+	if layer != 0:
+		return base
+	var sky_cam := world_center_x() + (_cam_x - world_center_x()) * OVAL_SKY_PARALLAX
+	var x := WIDTH * 0.5 - sky_cam * _cam_zoom
+	var view := visible_view_rect()
+	var w := world_width() * _cam_zoom
+	# Keep the sky within the same single panorama; never repeat it.
+	var left_limit := maxf(view.position.x, base)
+	var right_limit := minf(view.end.x, base + w)
+	return clampf(x, right_limit - w, left_limit)
+
+
+func single_oval_tile(layer: int, k: int) -> Dictionary:
+	var tex: Texture2D = _oval_textures[layer][k]
+	var x := float(k) * float(_oval["tile_width"]) * ART_SCALE
+	var y := oval_native_to_world(Vector2(0.0, float(_oval["layers"][layer]["y"]))).y
+	var origin := Vector2(_oval_origin_x(layer) + x * _cam_zoom,
+		FLOOR_Y + (y - FLOOR_Y) * _cam_zoom)
+	var size := Vector2(tex.get_width(), tex.get_height()) * ART_SCALE * _cam_zoom
+	return {"index": k, "local_x": x, "mirrored": false, "rect": Rect2(origin, size)}
+
+
+func _draw_single_oval() -> void:
+	draw_set_transform_matrix(Transform2D.IDENTITY)
+	var view := visible_view_rect().grow(8.0)
+	draw_rect(view, OVAL_EDGE_COLOR)
+	var left := WIDTH * 0.5 - _cam_x * _cam_zoom
+	var right := left + world_width() * _cam_zoom
+	var top := world_to_screen(oval_native_to_world(Vector2.ZERO)).y
+	var bottom := world_to_screen(oval_native_to_world(Vector2(0.0, float(_oval["native_height"])))).y
+	if view.position.y < top:
+		draw_rect(Rect2(left, view.position.y, right - left, top - view.position.y), Color(0.30, 0.52, 0.75))
+	if view.end.y > bottom:
+		# Continue the sand below the reduced-height view without repeating the arena.
+		draw_rect(Rect2(left, bottom - 1.0, right - left, view.end.y - bottom + 1.0), Color(0.84, 0.66, 0.41))
+		var sand_tiles: Array = _oval_textures[3]
+		for k in sand_tiles.size():
+			var tex: Texture2D = sand_tiles[k]
+			var r: Rect2 = single_oval_tile(3, k)["rect"]
+			if r.end.x < view.position.x or r.position.x > view.end.x:
+				continue
+			var strip_h := minf(16.0, float(tex.get_height()))
+			var draw_h := strip_h * ART_SCALE * _cam_zoom
+			var y := bottom
+			var flip := true
+			while y < view.end.y:
+				# Mirror only the sand texture vertically; architecture is never repeated.
+				if flip:
+					draw_set_transform_matrix(Transform2D(Vector2.RIGHT, Vector2(0, -1), Vector2(r.position.x, y + draw_h)))
+				else:
+					draw_set_transform_matrix(Transform2D(Vector2.RIGHT, Vector2.DOWN, Vector2(r.position.x, y)))
+				var src_y := float(tex.get_height()) - strip_h
+				draw_texture_rect_region(tex, Rect2(0, 0, r.size.x, draw_h),
+					Rect2(0, src_y, float(tex.get_width()), strip_h))
+				y += draw_h
+				flip = not flip
+			draw_set_transform_matrix(Transform2D.IDENTITY)
+	for i in _oval_textures.size():
+		for k in (_oval_textures[i] as Array).size():
+			var tile := single_oval_tile(i, k)
+			var r: Rect2 = tile["rect"]
+			if r.intersects(view):
+				# A tiny overlap prevents hairline gaps between adjacent mobile tiles.
+				if k < (_oval_textures[i] as Array).size() - 1:
+					r.size.x += 0.5
+				draw_texture_rect(_oval_textures[i][k] as Texture2D, r, false)
+	draw_set_transform_matrix(Transform2D.IDENTITY)
+
+
 func pulvinar_screen_rect(base: Rect2) -> Rect2:
+	if is_single_oval():
+		return oval_native_rect_to_screen(_oval["pulvinar"])
 	var t := layer_transform(PARALLAX_PODIUM)
 	var w := float(PODIUM.get_width()) * ART_SCALE
 	var best := Rect2(t * base.position, base.size * _cam_zoom)
@@ -457,6 +709,9 @@ func _draw_landmark(landmark: String) -> void:
 
 
 func _draw() -> void:
+	if is_single_oval():
+		_draw_single_oval()
+		return
 	var sky_tint: Color = _theme.get("sky_tint", Color.WHITE)
 	var upper_tint: Color = _theme.get("upper_tint", Color.WHITE)
 	var velarium_tint: Color = _theme.get("velarium_tint", Color.WHITE)
