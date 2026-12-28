@@ -119,7 +119,7 @@ func _decide() -> void:
 
 	# 2b. Retiarius net throw from mid/long range. Skip a guard that is already up:
 	# a raised shield turns the net aside (Layer 3, ASSUMED tactic).
-	if fighter.signature_kind() == Fighter.Signature.NET 			and fighter.signature_cooldown_left() <= 0.0 			and fighter.stamina >= fighter.action_cost(Fighter.SIGNATURE_COST) 			and distance > fighter.reach * 0.65 and distance <= 300.0 			and target.state != Fighter.State.DODGE 			and not target.is_tangled() 			and not target.is_blocking() 			and _rng.randf() < sig_chance:
+	if fighter.signature_kind() == Fighter.Signature.NET 			and fighter.signature_cooldown_left() <= 0.0 			and fighter.stamina >= fighter.action_cost(Fighter.SIGNATURE_COST) 			and distance > fighter.reach * 0.72 and distance <= 410.0 			and target.state != Fighter.State.DODGE 			and not target.is_tangled() 			and not target.is_blocking() 			and _rng.randf() < sig_chance:
 		fighter.move_input = 0.0
 		if fighter.try_signature():
 			return
@@ -160,7 +160,7 @@ func _decide() -> void:
 		if pursue_fresh and fighter.stamina >= 35.0 and distance > fighter.reach * 0.85:
 			fighter.move_input = toward
 			return
-		if distance < fighter.reach * 0.6 and not pursue_fresh and _rng.randf() < kite_chance * 0.6:
+		if distance < fighter.reach * 0.78 and not pursue_fresh and _rng.randf() < kite_chance * 0.6:
 			fighter.move_input = -toward
 		elif _rng.randf() < aggression:
 			fighter.try_attack(_pick_attack(distance, doc))
@@ -173,11 +173,11 @@ func _decide() -> void:
 func _signature_range() -> float:
 	match fighter.signature_kind():
 		Fighter.Signature.CHARGE:
-			return 180.0
+			return 285.0  # ASSUMED: Job 86 Option 3 scale
 		Fighter.Signature.SPEAR_THRUST:
 			return fighter.reach + Fighter.THRUST_EXTRA_REACH
 		Fighter.Signature.SHIELD_BASH:
-			return 125.0
+			return 228.0  # ASSUMED: Job 86 Option 3 scale
 		_:
 			return fighter.reach
 

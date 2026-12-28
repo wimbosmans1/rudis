@@ -191,7 +191,18 @@ const THRUST_LOW_PULLBACK_M := 0.37    ## ASSUMED: low line, a bit longer travel
 const THRUST_LOW_STRIKE_M := 0.74      ## ASSUMED.
 const THRUST_LOW_RETURN_M := 0.32      ## ASSUMED.
 ## How far a thrusting sprite slides forward on the strike, in screen pixels. ASSUMED.
-const THRUST_LUNGE_PX := 10.0
+const THRUST_LUNGE_PX := 26.0     ## ASSUMED: Job 86 forward lunge (px) on thrusting attacks at Option 3 scale.
+const SWING_LUNGE_PX := 22.0      ## ASSUMED: Job 86 forward lunge (px) on slashing attacks at Option 3 scale.
+const SWING_COIL_PX := -12.0      ## ASSUMED: Job 86 wind-up anticipation coil-back (px).
+const SWING_COIL_LEAN_RAD := -0.078  ## ASSUMED: Job 86 ~-4.5 deg wind-up lean-back on swings.
+const THRUST_COIL_LEAN_RAD := -0.052 ## ASSUMED: Job 86 ~-3.0 deg wind-up lean-back on thrusts.
+const SWING_STRIKE_LEAN_RAD := 0.096 ## ASSUMED: Job 86 ~+5.5 deg forward strike lean on swings.
+const THRUST_STRIKE_LEAN_RAD := 0.070 ## ASSUMED: Job 86 ~+4.0 deg forward strike lean on thrusts.
+const SWING_FOLLOW_HOLD_FRAC := 0.24 ## ASSUMED: Job 86 fraction of recovery holding strike pose for follow-through.
+const SWING_FOLLOW_SMEAR_FRAC := 0.36 ## ASSUMED: Job 86 fraction of recovery where weapon smear fades out.
+const HITSTOP_CLEAN_HIT := 0.045  ## ASSUMED: Job 86 ~45 ms impact pause on clean weapon hit.
+const HITSTOP_BLOCK_HIT := 0.035  ## ASSUMED: Job 86 ~35 ms impact pause on shield block / parry.
+const STEP_BOB_PX := 4.0          ## ASSUMED: Job 86 subtle footwork step vertical bob (px).
 
 const DODGE_COST := 14.0          ## Stamina spent on a dodge roll.
 const DODGE_TIME := 0.40          ## How long the roll lasts (you cannot be hit).
@@ -201,7 +212,10 @@ const STAMINA_REGEN := 24.0       ## Stamina regained per second when resting.
 const STAMINA_REGEN_DELAY := 0.6  ## Pause after an action before stamina refills.
 const HURT_TIME := 0.32           ## How long a fighter staggers after being hit.
 const GUARD_BREAK_TIME := 0.7     ## Stagger time when a block runs out of stamina.
-const MIN_GAP := 70.0             ## Fighters cannot stand closer than this.
+## ASSUMED: Job 86 minimum centre-to-centre separation for Option 3 128x128 fighters
+## at 2.667x scale (measured opaque front body+shield ~88-96 px per fighter) so torsos
+## and shields meet cleanly with zero overlap.
+const MIN_GAP := 176.0
 
 # Combat steps.
 const STEP_FORWARD_TIME := 0.125
@@ -261,11 +275,11 @@ const CHARGE_RECOVERY := 0.32
 const CHARGE_SPEED := 620.0
 const CHARGE_DAMAGE := 10.0
 const CHARGE_KNOCKBACK := 560.0
-const CHARGE_REACH := 24.0
+const CHARGE_REACH := 32.0            ## ASSUMED: Job 86 scaled past MIN_GAP=176.
 const NET_WINDUP := 0.30
 const NET_RECOVERY := 0.35
 const NET_SPEED := 620.0
-const NET_RANGE := 340.0
+const NET_RANGE := 440.0              ## ASSUMED: Job 86 scaled +100 px for Option 3 combat spacing.
 const NET_DAMAGE := 2.0
 const NET_RETRACT_DURATION := 0.35    ## ASSUMED: visual pull of the net back to the retiarius, seconds.
 const KNOCKBACK_DECEL := 1400.0       ## Pixels per second squared; existing knockback decay.
@@ -286,20 +300,20 @@ const THRUST_WINDUP := 0.30
 const THRUST_ACTIVE := 0.10
 const THRUST_RECOVERY := 0.36
 const THRUST_DAMAGE := 13.0
-const THRUST_EXTRA_REACH := 35.0
+const THRUST_EXTRA_REACH := 40.0      ## ASSUMED: Job 86 extra spear-thrust reach at Option 3 scale.
 const BASH_WINDUP := 0.18
 const BASH_STEP := 0.12
 const BASH_RECOVERY := 0.30
 const BASH_SPEED := 380.0
 const BASH_DAMAGE := 7.0
 const BASH_KNOCKBACK := 420.0
-const BASH_REACH := 18.0
+const BASH_REACH := 26.0              ## ASSUMED: Job 86 scaled past MIN_GAP=176.
 
 # Type strengths constants (kept for clarity and tests; all ASSUMED).
 const PURSUIT_RUSH := 0.40
 const PURSUIT_KNOCKBACK := 300.0
 const AROUND_SHIELD_PART := 0.35
-const SPEAR_CLOSE_GAP := 115.0
+const SPEAR_CLOSE_GAP := 218.0        ## ASSUMED: Job 86 matches gladius range so inside-sword spear penalty still holds.
 const SPEAR_CLOSE_SCALE := 0.5
 
 const CLASS_SIGNATURE := {
@@ -365,32 +379,32 @@ const WEAPONS := {
 	# Quick stab behind a tall shield deals slightly less raw damage (0.88) than
 	# a full committed low swing (1.0), ASSUMED.
 	"gladius": {
-		"mass_kg": 1.4, "length_m": 0.725, "reach": 115.0,
+		"mass_kg": 1.4, "length_m": 0.725, "reach": 218.0,  # ASSUMED: Job 86 Option 3 scale
 		"style": AttackStyle.THRUST, "damage_scale": 1.0,
 		"stab_damage_scale": 0.98,
 		"shield_pierce": 0.0, "close_gap": 0.0, "close_scale": 1.0,
 	},
 	# Trident: "not a strong weapon" (Wikipedia Retiarius). Mass/length/scale ASSUMED.
 	"trident": {
-		"mass_kg": 1.9, "length_m": 1.31, "reach": 150.0,
+		"mass_kg": 1.9, "length_m": 1.31, "reach": 256.0,  # ASSUMED: Job 86 polearm reach advantage
 		"style": AttackStyle.THRUST, "damage_scale": 0.75,
 		"shield_pierce": 0.0, "close_gap": 0.0, "close_scale": 1.0,
 	},
 	# Pugio (backup dagger): close-range finisher, especially on a tangled foe. ASSUMED.
 	"pugio": {
-		"mass_kg": 0.40, "length_m": 0.28, "reach": 100.0,
+		"mass_kg": 0.40, "length_m": 0.28, "reach": 204.0,  # ASSUMED: Job 86 Option 3 scale
 		"style": AttackStyle.THRUST, "damage_scale": 1.40,
 		"shield_pierce": 0.0, "close_gap": 0.0, "close_scale": 1.0,
 	},
 	# Sica: curved short blade that reaches around a tall shield. Mass/length/pierce ASSUMED.
 	"sica": {
-		"mass_kg": 0.90, "length_m": 0.34, "reach": 100.0,
+		"mass_kg": 0.90, "length_m": 0.34, "reach": 204.0,  # ASSUMED: Job 86 Option 3 scale
 		"style": AttackStyle.SWING, "damage_scale": 1.0,
 		"shield_pierce": AROUND_SHIELD_PART, "close_gap": 0.0, "close_scale": 1.0,
 	},
 	# Hasta: long spear, clumsy inside sword range. Mass/length/gap/scale ASSUMED.
 	"hasta": {
-		"mass_kg": 1.60, "length_m": 2.00, "reach": 185.0,
+		"mass_kg": 1.60, "length_m": 2.00, "reach": 292.0,  # ASSUMED: Job 86 longest polearm reach
 		"style": AttackStyle.THRUST, "damage_scale": 1.0,
 		"shield_pierce": 0.0, "close_gap": SPEAR_CLOSE_GAP, "close_scale": SPEAR_CLOSE_SCALE,
 		# Extra separation, in pixels, so a spear keeps the opponent nearer spear range.
@@ -399,7 +413,7 @@ const WEAPONS := {
 	},
 	# Short sword (hoplomachus backup weapon): no close-range penalty. ASSUMED.
 	"short_sword": {
-		"mass_kg": 0.80, "length_m": 0.42, "reach": 110.0,
+		"mass_kg": 0.80, "length_m": 0.42, "reach": 212.0,  # ASSUMED: Job 86 Option 3 scale
 		"style": AttackStyle.SWING, "damage_scale": 1.0,
 		"shield_pierce": 0.0, "close_gap": 0.0, "close_scale": 1.0,
 	},
@@ -542,17 +556,17 @@ const STYLE_DOCTRINES := {
 		"forward_step": 1.0, "back_step": 1.0, "dodge_scale": 1.0,
 		"block_chance": 0.50, "dodge_chance": 0.10, "aggression": 0.64,
 		"signature_chance": 0.25, "high_attack_bias": 0.50,
-		"preferred_min_dist": 0.0, "preferred_max_dist": 115.0,
+		"preferred_min_dist": 0.0, "preferred_max_dist": 218.0,
 		"kite_chance": 0.25, "tangle_rush": false, "pursue_when_fresh": false,
 	},
 	# Net-and-distance fighter: dodges/rolls instead of bare-arm blocking,
-	# back-steps to hold trident range (120-150 px), rushes in with DAGGER when
+	# back-steps to hold trident range (222-256 px, ASSUMED), rushes in with DAGGER when
 	# opponent is tangled in the net.
 	GladiatorClass.RETIARIUS: {
 		"forward_step": 1.0, "back_step": 1.30, "dodge_scale": 1.35,
 		"block_chance": 0.10, "dodge_chance": 0.56, "aggression": 0.68,
 		"signature_chance": 0.48, "high_attack_bias": 0.55,
-		"preferred_min_dist": 118.0, "preferred_max_dist": 150.0,
+		"preferred_min_dist": 222.0, "preferred_max_dist": 256.0,
 		"kite_chance": 0.58, "tangle_rush": true, "pursue_when_fresh": false,
 	},
 	# The pursuer: presses forward aggressively behind his scutum while fresh
@@ -561,7 +575,7 @@ const STYLE_DOCTRINES := {
 		"forward_step": 1.35, "back_step": 1.0, "dodge_scale": 1.0,
 		"block_chance": 0.46, "dodge_chance": 0.10, "aggression": 0.72,
 		"signature_chance": 0.32, "high_attack_bias": 0.50,
-		"preferred_min_dist": 0.0, "preferred_max_dist": 115.0,
+		"preferred_min_dist": 0.0, "preferred_max_dist": 218.0,
 		"kite_chance": 0.10, "tangle_rush": false, "pursue_when_fresh": true,
 	},
 	# Agile curved-blade fighter: works close angles with quick curved HOOK
@@ -570,7 +584,7 @@ const STYLE_DOCTRINES := {
 		"forward_step": 1.05, "back_step": 1.05, "dodge_scale": 1.05,
 		"block_chance": 0.38, "dodge_chance": 0.22, "aggression": 0.64,
 		"signature_chance": 0.28, "high_attack_bias": 0.60,
-		"preferred_min_dist": 0.0, "preferred_max_dist": 100.0,
+		"preferred_min_dist": 0.0, "preferred_max_dist": 204.0,
 		"kite_chance": 0.22, "tangle_rush": false, "pursue_when_fresh": false,
 	},
 	# Spear-and-shield fighter: holds spear range, switches to backup SWORD up close.
@@ -578,7 +592,7 @@ const STYLE_DOCTRINES := {
 		"forward_step": 1.0, "back_step": 1.0, "dodge_scale": 1.0,
 		"block_chance": 0.42, "dodge_chance": 0.12, "aggression": 0.58,
 		"signature_chance": 0.25, "high_attack_bias": 0.55,
-		"preferred_min_dist": 115.0, "preferred_max_dist": 185.0,
+		"preferred_min_dist": 218.0, "preferred_max_dist": 292.0,
 		"kite_chance": 0.35, "tangle_rush": false, "pursue_when_fresh": false,
 	},
 	# Balanced, disciplined shield-wall mirror fighter.
@@ -586,7 +600,7 @@ const STYLE_DOCTRINES := {
 		"forward_step": 1.0, "back_step": 1.0, "dodge_scale": 1.0,
 		"block_chance": 0.45, "dodge_chance": 0.12, "aggression": 0.60,
 		"signature_chance": 0.25, "high_attack_bias": 0.50,
-		"preferred_min_dist": 0.0, "preferred_max_dist": 115.0,
+		"preferred_min_dist": 0.0, "preferred_max_dist": 218.0,
 		"kite_chance": 0.25, "tangle_rush": false, "pursue_when_fresh": false,
 	},
 }
@@ -692,6 +706,9 @@ var last_killing_blow_was_special := false
 var _block_age := 0.0
 var _bout_fatigue := 0.0
 var _breathe_time := 0.0
+## Job 86: crisp impact freeze (hitstop) timer and micro-shake on defender.
+var _hitstop_timer := 0.0
+var _hitstop_shake_amp := 0.0
 var _physique_active := false
 var _base_class_strength := 1.0
 var _base_class_endurance := 1.0
@@ -1123,6 +1140,8 @@ func reset(start_x: float, start_facing: int) -> void:
 	_block_age = 0.0
 	_bout_fatigue = 0.0
 	_breathe_time = 0.0
+	_hitstop_timer = 0.0
+	_hitstop_shake_amp = 0.0
 	_enter_state(State.IDLE)
 
 
@@ -1366,7 +1385,23 @@ func distance_to_fighter(other: Fighter) -> float:
 # Main loop: runs 60 times per second
 # ---------------------------------------------------------------------------
 
+## Job 86: triggers a brief impact freeze so clean hits and heavy blocks feel physical.
+func trigger_hitstop(duration: float, shake_px: float = 0.0) -> void:
+	_hitstop_timer = maxf(_hitstop_timer, duration)
+	_hitstop_shake_amp = maxf(_hitstop_shake_amp, shake_px)
+
+
+func hitstop_remaining() -> float:
+	return _hitstop_timer
+
+
 func _physics_process(delta: float) -> void:
+	if _hitstop_timer > 0.0:
+		_hitstop_timer = maxf(_hitstop_timer - delta, 0.0)
+		if _hitstop_timer <= 0.0:
+			_hitstop_shake_amp = 0.0
+		queue_redraw()
+		return
 	_state_time += delta
 	_breathe_time += delta
 	_block_age = (_block_age + delta) if state == State.BLOCK else 0.0
@@ -1598,6 +1633,9 @@ func receive_signature_strike(attacker: Fighter, damage: float, is_around_shield
 	attacker.stat_special_hits += 1
 	if is_dead():
 		attacker.last_killing_blow_was_special = true
+	trigger_hitstop(HITSTOP_CLEAN_HIT, 3.5)
+	if attacker != null:
+		attacker.trigger_hitstop(HITSTOP_CLEAN_HIT, 0.0)
 	_report_weapon_hit(push_direction, _spark_position, dealt_sig)
 	if not is_dead():
 		_hurt_duration = HURT_TIME
@@ -1867,6 +1905,8 @@ func receive_hit(attacker: Fighter, damage: float, kind: AttackKind) -> String:
 			stat_blocks += 1
 			stat_parries += 1
 			attacker._apply_parry_stagger()
+			trigger_hitstop(HITSTOP_BLOCK_HIT, 2.0)
+			attacker.trigger_hitstop(HITSTOP_BLOCK_HIT, 0.0)
 			return "parried"
 		var eff_block := _effective_block_strength(kind)
 		var taken := damage * (1.0 - eff_block) * taken_scale
@@ -1885,6 +1925,9 @@ func receive_hit(attacker: Fighter, damage: float, kind: AttackKind) -> String:
 			_enter_state(State.HURT)
 		got_hit.emit("blocked")
 		stat_blocks += 1
+		trigger_hitstop(HITSTOP_BLOCK_HIT, 2.0)
+		if attacker != null:
+			attacker.trigger_hitstop(HITSTOP_BLOCK_HIT, 0.0)
 		return "blocked"
 
 	_spark_was_blocked = false
@@ -1906,6 +1949,9 @@ func receive_hit(attacker: Fighter, damage: float, kind: AttackKind) -> String:
 			attacker.stamina = minf(attacker.max_stamina, attacker.stamina + SKILL_CLEAN_REFUND * (attacker.skill - attacker._base_class_skill))
 		if is_dead():
 			attacker.last_killing_blow_was_special = false
+	trigger_hitstop(HITSTOP_CLEAN_HIT, 3.0)
+	if attacker != null:
+		attacker.trigger_hitstop(HITSTOP_CLEAN_HIT, 0.0)
 	_report_weapon_hit(push_direction, _spark_position, dealt)
 	if not is_dead():
 		_hurt_duration = HURT_TIME * _composure_stagger_mult()
@@ -2163,7 +2209,13 @@ func _keep_apart_from_opponent() -> void:
 	var gap := position.x - opponent.position.x
 	if absf(gap) < MIN_GAP:
 		var side := signf(gap) if gap != 0.0 else -float(facing)
-		position.x += side * (MIN_GAP - absf(gap)) * 0.5
+		var deficit := MIN_GAP - absf(gap)
+		var half := deficit * 0.5
+		var opp_before := opponent.position.x
+		opponent.position.x = clampf(opponent.position.x - side * half, opponent.arena_left, opponent.arena_right)
+		var opp_moved := absf(opponent.position.x - opp_before)
+		var remaining := deficit - opp_moved
+		position.x = clampf(position.x + side * remaining, arena_left, arena_right)
 
 
 # ---------------------------------------------------------------------------
@@ -2951,11 +3003,16 @@ func option3_frame_index() -> int:
 			var data: Dictionary = attack_timing(_current_attack)
 			var windup: float = data["windup"]
 			var active_end: float = windup + data["active"]
+			var rec: float = maxf(float(data["recovery"]), 0.001)
+			var follow_end: float = active_end + rec * SWING_FOLLOW_HOLD_FRAC
+			var return_guard: float = active_end + rec * 0.82
 			if _state_time < windup:
 				return 3 if _current_attack == AttackKind.HIGH else 5
-			if _state_time < active_end:
+			if _state_time < follow_end:
 				return 4 if _current_attack == AttackKind.HIGH else 6
-			return 14
+			if _state_time < return_guard:
+				return 14
+			return 0
 		_:
 			var fat := _physique_fatigue_level()
 			if _stepping:
@@ -2979,6 +3036,248 @@ static func option3_frame_rect(idx: int) -> Rect2:
 	return Rect2(col * OPT3_FRAME_W, row * OPT3_FRAME_H, OPT3_FRAME_W, OPT3_FRAME_H)
 
 
+## Job 86: Computes smooth eased body offset, foot-pivoted torso lean, step bob,
+## and weapon smear alpha across windup -> lunge -> follow-through -> recovery.
+func swing_motion_state() -> Dictionary:
+	var phase := "idle"
+	var offset_x := 0.0
+	var offset_y := 0.0
+	var lean_rad := 0.0
+	var smear_alpha := 0.0
+	var smear_progress := 0.0
+
+	if state == State.ATTACK:
+		var data: Dictionary = attack_timing(_current_attack)
+		var windup: float = maxf(float(data["windup"]), 0.001)
+		var active: float = maxf(float(data["active"]), 0.001)
+		var rec: float = maxf(float(data["recovery"]), 0.001)
+		var active_end: float = windup + active
+		var is_thrust := attack_style(_current_attack) == AttackStyle.THRUST
+		var peak_lunge := THRUST_LUNGE_PX if is_thrust else SWING_LUNGE_PX
+		var coil_lean := THRUST_COIL_LEAN_RAD if is_thrust else SWING_COIL_LEAN_RAD
+		var strike_lean := THRUST_STRIKE_LEAN_RAD if is_thrust else SWING_STRIKE_LEAN_RAD
+
+		if _state_time < windup:
+			phase = "windup"
+			var u := clampf(_state_time / windup, 0.0, 1.0)
+			if u < 0.75:
+				var c := u / 0.75
+				var ease_c := c * c * (3.0 - 2.0 * c)
+				offset_x = SWING_COIL_PX * ease_c
+				lean_rad = coil_lean * ease_c
+				offset_y = 2.5 * ease_c
+			else:
+				var s := (u - 0.75) / 0.25
+				var ease_s := s * s
+				offset_x = lerpf(SWING_COIL_PX, -2.0, ease_s)
+				lean_rad = lerpf(coil_lean, strike_lean * 0.25, ease_s)
+				offset_y = lerpf(2.5, 1.0, ease_s)
+				if u >= 0.85:
+					smear_alpha = ((u - 0.85) / 0.15) * 0.45
+					smear_progress = 0.08 * ((u - 0.85) / 0.15)
+		elif _state_time < active_end:
+			phase = "active"
+			var u := clampf((_state_time - windup) / active, 0.0, 1.0)
+			var ease_out := 1.0 - pow(1.0 - u, 3.0)
+			offset_x = lerpf(-2.0, peak_lunge, ease_out)
+			lean_rad = lerpf(strike_lean * 0.25, strike_lean, ease_out)
+			offset_y = lerpf(1.0, 3.0, ease_out)
+			smear_alpha = 1.0
+			smear_progress = 0.08 + 0.72 * ease_out
+		else:
+			var rec_u := clampf((_state_time - active_end) / rec, 0.0, 1.0)
+			if rec_u < SWING_FOLLOW_SMEAR_FRAC:
+				phase = "follow_through"
+				var ft := rec_u / maxf(SWING_FOLLOW_SMEAR_FRAC, 0.001)
+				var ease_f := ft * ft * (3.0 - 2.0 * ft)
+				offset_x = lerpf(peak_lunge, peak_lunge * 0.58, ease_f)
+				lean_rad = lerpf(strike_lean, strike_lean * 0.55, ease_f)
+				offset_y = lerpf(3.0, 1.5, ease_f)
+				smear_alpha = 1.0 - ease_f
+				smear_progress = 0.80 + 0.20 * ease_f
+			else:
+				phase = "recovery"
+				var r := (rec_u - SWING_FOLLOW_SMEAR_FRAC) / maxf(1.0 - SWING_FOLLOW_SMEAR_FRAC, 0.001)
+				var ease_r := r * r * (3.0 - 2.0 * r)
+				offset_x = lerpf(peak_lunge * 0.58, 0.0, ease_r)
+				lean_rad = lerpf(strike_lean * 0.55, 0.0, ease_r)
+				offset_y = lerpf(1.5, 0.0, ease_r)
+	elif state == State.SPECIAL:
+		var sig := signature_kind()
+		if sig == Signature.CURVED_CUT or sig == Signature.SPEAR_THRUST:
+			var is_sp := sig == Signature.SPEAR_THRUST
+			var w := THRUST_WINDUP if is_sp else CUT_WINDUP
+			var a := THRUST_ACTIVE if is_sp else CUT_ACTIVE
+			var r := (THRUST_RECOVERY if is_sp else CUT_RECOVERY) / maxf(skill, 0.5)
+			var a_end := w + a
+			var peak := (THRUST_LUNGE_PX + 6.0) if is_sp else (SWING_LUNGE_PX + 4.0)
+			if _state_time < w:
+				phase = "windup"
+				var u := clampf(_state_time / maxf(w, 0.001), 0.0, 1.0)
+				var e := u * u * (3.0 - 2.0 * u)
+				offset_x = SWING_COIL_PX * 1.15 * e
+				lean_rad = SWING_COIL_LEAN_RAD * e
+			elif _state_time < a_end:
+				phase = "active"
+				var u := clampf((_state_time - w) / maxf(a, 0.001), 0.0, 1.0)
+				var e := 1.0 - pow(1.0 - u, 3.0)
+				offset_x = lerpf(-2.0, peak, e)
+				lean_rad = lerpf(0.02, SWING_STRIKE_LEAN_RAD * 1.1, e)
+				smear_alpha = 1.0
+				smear_progress = 0.10 + 0.75 * e
+			else:
+				var ru := clampf((_state_time - a_end) / maxf(r, 0.001), 0.0, 1.0)
+				phase = "follow_through" if ru < SWING_FOLLOW_SMEAR_FRAC else "recovery"
+				var e := ru * ru * (3.0 - 2.0 * ru)
+				offset_x = lerpf(peak, 0.0, e)
+				lean_rad = lerpf(SWING_STRIKE_LEAN_RAD * 1.1, 0.0, e)
+				if ru < SWING_FOLLOW_SMEAR_FRAC:
+					smear_alpha = 1.0 - (ru / SWING_FOLLOW_SMEAR_FRAC)
+					smear_progress = 0.85 + 0.15 * (ru / SWING_FOLLOW_SMEAR_FRAC)
+		elif sig == Signature.NET:
+			if _state_time < NET_WINDUP:
+				phase = "windup"
+				var u := clampf(_state_time / maxf(NET_WINDUP, 0.001), 0.0, 1.0)
+				offset_x = SWING_COIL_PX * u
+				lean_rad = SWING_COIL_LEAN_RAD * u
+			else:
+				var ru := clampf((_state_time - NET_WINDUP) / maxf(NET_RECOVERY / maxf(skill, 0.5), 0.001), 0.0, 1.0)
+				phase = "follow_through" if ru < 0.45 else "recovery"
+				offset_x = lerpf(16.0, 0.0, ru)
+				lean_rad = lerpf(0.07, 0.0, ru)
+				if ru < 0.45:
+					smear_alpha = 1.0 - (ru / 0.45)
+					smear_progress = ru / 0.45
+		elif sig == Signature.CHARGE or sig == Signature.SHIELD_BASH:
+			phase = "active"
+			offset_x = 12.0
+			lean_rad = 0.085
+	elif state == State.BLOCK:
+		phase = "block"
+		var b := clampf(_block_age / 0.08, 0.0, 1.0)
+		var eb := 1.0 - pow(1.0 - b, 2.0)
+		offset_x = -5.0 * eb
+		lean_rad = -0.035 * eb
+	elif state == State.HURT:
+		phase = "hurt"
+		var hu := clampf(_state_time / maxf(_hurt_duration, 0.001), 0.0, 1.0)
+		var recoil := 1.0 - hu * hu
+		offset_x = -9.0 * recoil
+		lean_rad = -0.12 * recoil
+	elif state == State.WALK and _stepping:
+		phase = "step"
+		var st := clampf(_step_time / maxf(_step_duration, 0.001), 0.0, 1.0)
+		var fwd := 1.0 if (_step_dir * float(facing) > 0.0) else -1.0
+		offset_y = -roundf(sin(st * PI) * STEP_BOB_PX)
+		lean_rad = fwd * 0.032 * sin(st * PI)
+	elif state == State.IDLE:
+		var fat := _physique_fatigue_level()
+		var rate := 5.2 if fat > 0.35 else 2.2
+		offset_y = roundf(sin(_breathe_time * rate) * (1.2 + 1.3 * fat))
+
+	if _hitstop_timer > 0.0 and _hitstop_shake_amp > 0.0:
+		var pulse := 1.0 if fmod(_hitstop_timer * 120.0, 2.0) < 1.0 else -1.0
+		offset_x += pulse * _hitstop_shake_amp
+
+	return {
+		"phase": phase,
+		"offset_x": offset_x,
+		"offset_y": offset_y,
+		"lean_rad": lean_rad,
+		"smear_alpha": clampf(smear_alpha, 0.0, 1.0),
+		"smear_progress": clampf(smear_progress, 0.0, 1.0),
+		"hitstop": _hitstop_timer,
+	}
+
+
+func weapon_smear_alpha() -> float:
+	return float(swing_motion_state()["smear_alpha"])
+
+
+## Job 86: Crisp 16-bit pixel-snapped weapon motion-blur / smear arc aligned to
+## each weapon's real swing or thrust path. Uses warm Roman steel/gold in
+## Historical modes and cheerful toy-whoosh colors in Family-Friendly Mode.
+func _draw_weapon_smear(motion: Dictionary) -> void:
+	var alpha: float = float(motion["smear_alpha"])
+	if alpha <= 0.02:
+		return
+	var prog: float = float(motion["smear_progress"])
+	var ox: float = float(motion["offset_x"])
+	var px := OPT3_SCALE  # 1 native Option 3 pixel = ~2.667 screen px
+
+	var c_lead := Color(0.96, 0.94, 0.88, alpha * 0.92)
+	var c_mid := Color(0.90, 0.69, 0.30, alpha * 0.72)
+	var c_tail := Color(0.72, 0.42, 0.17, alpha * 0.44)
+	if family_friendly_sprites:
+		c_lead = Color(0.32, 0.84, 1.0, alpha * 0.92)
+		c_mid = Color(1.0, 0.88, 0.28, alpha * 0.78)
+		c_tail = Color(1.0, 0.42, 0.55, alpha * 0.52)
+
+	var is_net := state == State.SPECIAL and signature_kind() == Signature.NET
+	if is_net:
+		var net_c := Color(0.91, 0.84, 0.66, alpha * 0.82) if not family_friendly_sprites else c_mid
+		var pivot := Vector2(18.0 + ox, -138.0)
+		for i in 10:
+			var f := float(i) / 9.0
+			var ang := lerpf(-2.1, 0.45, f * (0.4 + 0.6 * prog))
+			var rad := 78.0 + 18.0 * f
+			var p := pivot + Vector2(cos(ang) * rad, sin(ang) * rad * 0.72)
+			var sx_p := floorf(p.x / px) * px
+			var sy_p := floorf(p.y / px) * px
+			draw_rect(Rect2(sx_p, sy_p, px * 2.0, px * 2.0), net_c)
+		return
+
+	var is_thrust := false
+	var is_high := true
+	if state == State.ATTACK:
+		is_thrust = attack_style(_current_attack) == AttackStyle.THRUST
+		is_high = _current_attack == AttackKind.HIGH
+	elif state == State.SPECIAL:
+		is_thrust = signature_kind() == Signature.SPEAR_THRUST
+		is_high = true
+
+	if is_thrust:
+		var base_y := -144.0 if is_high else -92.0
+		var reach_len := 136.0 if (gladiator_class == GladiatorClass.HOPLOMACHUS or gladiator_class == GladiatorClass.RETIARIUS) else 102.0
+		var tip_x := 46.0 + ox + reach_len * (0.35 + 0.65 * prog)
+		var streaks := [
+			{"dy": -3.0 * px, "len": reach_len * 0.52, "col": c_tail, "h": 1.0},
+			{"dy": -1.0 * px, "len": reach_len * 0.82, "col": c_mid, "h": 2.0},
+			{"dy": 0.0, "len": reach_len * 0.96, "col": c_lead, "h": 2.0},
+			{"dy": 2.0 * px, "len": reach_len * 0.62, "col": c_mid, "h": 1.0},
+			{"dy": 4.0 * px, "len": reach_len * 0.36, "col": c_tail, "h": 1.0},
+		]
+		for st in streaks:
+			var w := floorf(float(st["len"]) / px) * px
+			var sx_p := floorf((tip_x - w) / px) * px
+			var sy_p := floorf((base_y + float(st["dy"])) / px) * px
+			draw_rect(Rect2(sx_p, sy_p, w, float(st["h"]) * px), st["col"])
+		var gx := floorf(tip_x / px) * px
+		var gy := floorf((base_y - px) / px) * px
+		draw_rect(Rect2(gx, gy, 3.0 * px, 3.0 * px), c_lead)
+		return
+
+	var pivot := Vector2(14.0 + ox, -124.0 if is_high else -92.0)
+	var a_start := -1.85 if is_high else 1.25
+	var a_end := 0.58 if is_high else -0.55
+	var head_ang := lerpf(a_start, a_end, prog)
+	var tail_ang := lerpf(a_start, head_ang, 0.28)
+	var steps := 14
+	for i in steps:
+		var t := float(i) / float(steps - 1)
+		var ang := lerpf(tail_ang, head_ang, t)
+		var r_outer := (112.0 if is_high else 104.0) + sin(t * PI) * 14.0
+		var col := c_lead if t > 0.68 else (c_mid if t > 0.32 else c_tail)
+		var thick := 4.0 if t > 0.68 else (3.0 if t > 0.32 else 2.0)
+		for band in int(thick):
+			var rr := r_outer - float(band) * px * 1.45
+			var p := pivot + Vector2(cos(ang) * rr, sin(ang) * rr * 0.88)
+			var sx_p := floorf(p.x / px) * px
+			var sy_p := floorf(p.y / px) * px
+			var bcol := col if band == 0 else (c_mid if band == 1 else c_tail)
+			draw_rect(Rect2(sx_p, sy_p, px * 2.0, px * 2.0), bcol)
+
+
 func _draw_option3_fighter() -> bool:
 	var path := option3_sheet_path()
 	var tex := _option3_texture_for(path, body_color)
@@ -2996,19 +3295,26 @@ func _draw_option3_fighter() -> bool:
 	else:
 		sx = OPT3_SCALE * ps.x
 		sy = OPT3_SCALE * ps.y
+	var motion := swing_motion_state()
+	var ox: float = float(motion["offset_x"])
+	var oy: float = float(motion["offset_y"])
+	var lean: float = float(motion["lean_rad"])
 	var dest := Rect2(
-		-OPT3_ANCHOR.x * sx + _thrust_lunge_px(),
+		-OPT3_ANCHOR.x * sx,
 		-OPT3_ANCHOR.y * sy,
 		OPT3_FRAME_W * sx,
 		OPT3_FRAME_H * sy
 	)
 	var mod := Color(1.0, 1.0, 1.0, 0.72) if state == State.DODGE else Color.WHITE
+	draw_set_transform(Vector2(ox, oy), lean, Vector2.ONE)
 	draw_texture_rect_region(tex, dest, src, mod)
 	if _flash > 0.0:
 		var ftex := _option3_flash_texture(path)
 		if ftex != null:
 			var flash_alpha := clampf(_flash / FLASH_TIME, 0.0, 1.0)
 			draw_texture_rect_region(ftex, dest, src, Color(1.0, 1.0, 1.0, flash_alpha))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	_draw_weapon_smear(motion)
 	_draw_physique_cues(ps)
 	return true
 
@@ -3096,11 +3402,8 @@ func _draw_shadow() -> void:
 	elif state == State.HURT:
 		half_w = 46.0
 	else:
-		centre.x = _thrust_lunge_px() * 0.6
-		if state == State.ATTACK:
-			centre.x += 6.0
-		elif state == State.SPECIAL:
-			centre.x += 10.0
+		var m_ox: float = float(swing_motion_state()["offset_x"])
+		centre.x = m_ox * 0.75
 	var pixel := 4.0
 	var rows := int(round(half_h * 2.0 / pixel))
 	var colour := Color(0.08, 0.05, 0.03, alpha)

@@ -103,23 +103,23 @@ func _run() -> void:
 		"thraex hook still pierces 35 % of a high block, leg cut does not")
 
 	# Hoplomachus: spear keeps the close penalty, sword does not.
-	var spear_close := await _hit(G.HOPLOMACHUS, G.MURMILLO, 100.0, H)
-	var sword_close := await _hit(G.HOPLOMACHUS, G.MURMILLO, 100.0, L)
-	var spear_far := await _hit(G.HOPLOMACHUS, G.MURMILLO, 160.0, H)
+	var spear_close := await _hit(G.HOPLOMACHUS, G.MURMILLO, 190.0, H)
+	var sword_close := await _hit(G.HOPLOMACHUS, G.MURMILLO, 190.0, L)
+	var spear_far := await _hit(G.HOPLOMACHUS, G.MURMILLO, 260.0, H)
 	_check(spear_close < spear_far - 1.0,
 		"hoplomachus spear is weak up close (%.1f close vs %.1f far)" % [spear_close, spear_far])
 	_check(sword_close > spear_close + 0.5 and absf(sword_close - 9.0) < 0.2,
 		"hoplomachus sword deals full close damage (%.1f) while spear is %.1f" % [sword_close, spear_close])
 
 	# Retiarius: dagger hits harder up close than the weak trident jab.
-	var jab_close := await _hit(G.RETIARIUS, G.MURMILLO, 90.0, H)
-	var dagger_close := await _hit(G.RETIARIUS, G.MURMILLO, 90.0, L)
+	var jab_close := await _hit(G.RETIARIUS, G.MURMILLO, 185.0, H)
+	var dagger_close := await _hit(G.RETIARIUS, G.MURMILLO, 185.0, L)
 	_check(dagger_close > jab_close + 0.5,
 		"retiarius dagger hits harder up close than the trident jab (%.1f vs %.1f)" % [dagger_close, jab_close])
-	var dagger_far := await _hit(G.RETIARIUS, G.MURMILLO, 130.0, L)
-	var jab_far := await _hit(G.RETIARIUS, G.MURMILLO, 130.0, H)
+	var dagger_far := await _hit(G.RETIARIUS, G.MURMILLO, 235.0, L)
+	var jab_far := await _hit(G.RETIARIUS, G.MURMILLO, 235.0, H)
 	_check(dagger_far < 0.1 and jab_far > 1.0,
-		"dagger does not reach 130 px (%.1f) but the jab does (%.1f)" % [dagger_far, jab_far])
+		"dagger does not reach 235 px (%.1f) but the jab does (%.1f)" % [dagger_far, jab_far])
 
 	print("%d passed, %d failed" % [_passes, _failures])
 	print("ALL PASSED" if _failures == 0 else "FAILED: %d" % _failures)
