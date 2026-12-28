@@ -102,7 +102,7 @@ func _test_sheets() -> void:
 			var family: bool = e[1]
 			var mirrored: bool = e[2]
 			var img := _load_sheet(rel)
-			_check(img != null and img.get_size() == Vector2i(1024, 384), "%s is a 1024x384 sheet" % rel)
+			_check(img != null and img.get_size() == Vector2i(1024, 512), "%s is a 1024x512 sheet" % rel)
 			if img == null:
 				continue
 			count += 1
@@ -226,6 +226,8 @@ func _test_runtime() -> void:
 						a._block_age = age
 						var m := a.swing_motion_state()
 						var expected := 8 if kind == Fighter.AttackKind.LOW else 7
+						if age < Fighter.OPT3_GUARD_BRACE_TIME:
+							expected = 30
 						if a.option3_frame_index() != expected or not _natural(m) or float(m["offset_y"]) != 0.0:
 							guard_ok = false
 				_check(guard_ok, "%s high and low guards use frames 7 and 8 at natural scale" % label)

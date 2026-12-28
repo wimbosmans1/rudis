@@ -44,7 +44,7 @@ func _test_job72_fighters() -> void:
 		Fighter.GladiatorClass.PROVOCATOR,
 	]
 	_check(Fighter.OPT3_FRAME_W == 128 and Fighter.OPT3_FRAME_H == 128, "Option 3 frame size is 128x128")
-	_check(Fighter.OPT3_COLS == 8 and Fighter.OPT3_ROWS == 3 and Fighter.OPT3_FRAME_COUNT == 24, "Option 3 grid is 8x3 = 24 frames")
+	_check(Fighter.OPT3_COLS == 8 and Fighter.OPT3_ROWS == 4 and Fighter.OPT3_FRAME_COUNT == 32, "Option 3 grid is 8x4 = 32 frames")
 	_check(Fighter.OPT3_ANCHOR == Vector2(64.0, 120.0), "Option 3 ground anchor is (64, 120)")
 
 	for cls in classes:
@@ -58,7 +58,7 @@ func _test_job72_fighters() -> void:
 		var base_path := f.option3_sheet_path()
 		_check(ResourceLoader.exists(base_path), "Base sheet exists: " + base_path)
 		var base_tex := load(base_path) as Texture2D
-		_check(base_tex != null and base_tex.get_width() == 1024 and base_tex.get_height() == 384, "Base sheet 1024x384: " + base_path)
+		_check(base_tex != null and base_tex.get_width() == 1024 and base_tex.get_height() == 512, "Base sheet 1024x512: " + base_path)
 
 		# Height variants
 		f.height_cm = 160.0

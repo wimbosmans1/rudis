@@ -121,7 +121,7 @@ func _test_low_vs_high_vs_thrust_attacks() -> void:
 			saw_high_cleave = String(m["attack_profile"]) == "high_cleave"
 			high_cleave_band = float(m["smear_band_y"])
 	_check(saw_high_cleave, "Thraex HIGH attack uses high_cleave profile")
-	_check(max_windup_sy >= 1.04, "HIGH cleave stretches tall on wind-up (scale_y=%.2f >= 1.04)" % max_windup_sy)
+	_check(is_equal_approx(max_windup_sy, 1.0), "HIGH cleave wind-up uses drawn poses at natural scale (scale_y=%.2f)" % max_windup_sy)
 	_check(min_windup_lean <= -0.08, "HIGH cleave leans back on wind-up (lean=%.3f <= -0.08)" % min_windup_lean)
 	_check(high_cleave_band <= -190.0, "HIGH cleave smear sits in overhead/helmet zone (y=%.1f <= -190)" % high_cleave_band)
 	_check(low_band_y - high_cleave_band >= 120.0, "HIGH cleave and LOW smear bands separated by >= 120 px (%.1f px)" % (low_band_y - high_cleave_band))

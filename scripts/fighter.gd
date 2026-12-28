@@ -205,7 +205,6 @@ const HITSTOP_BLOCK_HIT := 0.035  ## ASSUMED: Job 86 ~35 ms impact pause on shie
 const STEP_BOB_PX := 4.0          ## ASSUMED: Job 86 legacy constant (Job 87 replaces upward bob with grounded compression).
 const WALK_CYCLE_HZ := 1.15       ## ASSUMED: Job 87 deliberate martial footwork cycle (~0.435 s per stride beat, ~2.3 Hz).
 const LOW_ATTACK_LEAN_RAD := 0.04 ## ASSUMED: Job 88 subtle ~2.3 deg follow-through; the redrawn frames contain the crouch.
-const HIGH_WINDUP_SCALE_Y := 1.06 ## ASSUMED: Job 87 tall upright stretch on HIGH cleave wind-up.
 const HIGH_COIL_LEAN_RAD := -0.11 ## ASSUMED: Job 87 ~-6.3 deg lean-back on HIGH cleave wind-up.
 const THRUST_LONG_LUNGE_PX := 34.0 ## ASSUMED: Job 87 long horizontal forward lunge (px) on thrusts.
 const THRUST_LONG_LEAN_RAD := 0.122 ## ASSUMED: Job 87 ~+7 deg tight forward lean on thrusts.
@@ -1504,6 +1503,8 @@ func _update_walking(delta: float) -> void:
 	if _stepping or wanted != 0.0:
 		if state != State.WALK:
 			_enter_state(State.WALK)
+			# Start the first walking frame in the correct direction.
+			_walk_anim_dir = wanted if wanted != 0.0 else signf(_step_dir)
 	elif state != State.IDLE:
 		_enter_state(State.IDLE)
 	if wanted == 0.0 and not _stepping:
@@ -2845,15 +2846,22 @@ func _layered_flash_texture(kind: int) -> Texture2D:
 
 # ---------------------------------------------------------------------------
 # Sprint 12 (Job 72 v2): Option 3 High-Craft 16-Bit Fighter Sprites (128x128)
-# 8x3 = 24-frame sheets (1024x384), ground anchor (64, 120), 1:1 native pixel
+# 8x4 = 32-frame sheets (1024x512), ground anchor (64, 120), 1:1 native pixel
 # scale on the 480x270 Option 3 arena (scale = Arena.ART_SCALE = 8/3).
 # ---------------------------------------------------------------------------
 
 const OPT3_FRAME_W := 128
 const OPT3_FRAME_H := 128
 const OPT3_COLS := 8
-const OPT3_ROWS := 3
-const OPT3_FRAME_COUNT := 24
+const OPT3_ROWS := 4
+const OPT3_FRAME_COUNT := OPT3_COLS * OPT3_ROWS
+## Job 90: visual in-between timing; combat hit windows themselves are unchanged.
+const OPT3_MID_SWING_START := 0.60       ## ASSUMED: fraction of wind-up before the mid-swing frame.
+const OPT3_FOLLOW_THROUGH_END := 0.55    ## ASSUMED: fraction of recovery showing the drawn follow-through.
+const OPT3_GUARD_BRACE_TIME := 0.06      ## ASSUMED: seconds of guard brace before the full high/low guard.
+const OPT3_SIGNATURE_MID_START := 0.50   ## ASSUMED: fraction of signature wind-up before the mid-burst frame.
+const OPT3_WALK_FORWARD := [1, 24, 22, 25]
+const OPT3_WALK_BACKWARD := [2, 25, 23, 24]
 const OPT3_ANCHOR := Vector2(64.0, 120.0)
 const OPT3_SCALE := Arena.ART_SCALE
 
@@ -3016,7 +3024,7 @@ func _option3_flash_texture(path: String) -> Texture2D:
 	return tex
 
 
-## Maps live combat state, stepping, and stamina/fatigue onto Job 72 v2's 24-frame grid.
+## Maps live combat state, stepping, and stamina/fatigue onto the 32-frame grid.
 func option3_frame_index() -> int:
 	if victory_pose and state != State.DEAD:
 		return 17
@@ -3033,19 +3041,27 @@ func option3_frame_index() -> int:
 			var sig := signature_kind()
 			if sig == Signature.SHIELD_BASH:
 				var bash_end := BASH_WINDUP + BASH_STEP
+				if _state_time < BASH_WINDUP * OPT3_SIGNATURE_MID_START:
+					return 7
+				if _state_time < BASH_WINDUP:
+					return 31
 				if _state_time < bash_end + 0.06:
 					return 7  # Shield-first guard brace ram
 				return 14
 			if sig == Signature.CHARGE:
 				var rush_end := CHARGE_WINDUP + _charge_rush_time()
-				if _state_time < CHARGE_WINDUP:
+				if _state_time < CHARGE_WINDUP * OPT3_SIGNATURE_MID_START:
 					return 7
+				if _state_time < CHARGE_WINDUP:
+					return 31
 				if _state_time < rush_end:
 					return 9
 				return 14
 			if sig == Signature.NET:
-				if _state_time < NET_WINDUP:
+				if _state_time < NET_WINDUP * OPT3_SIGNATURE_MID_START:
 					return 3
+				if _state_time < NET_WINDUP:
+					return 31
 				if _state_time < NET_WINDUP + NET_RECOVERY * 0.55:
 					return 13
 				return 14
@@ -3054,24 +3070,33 @@ func option3_frame_index() -> int:
 			var a := THRUST_ACTIVE if is_sp else CUT_ACTIVE
 			var r := (THRUST_RECOVERY if is_sp else CUT_RECOVERY) / maxf(skill, 0.5)
 			var follow_end := w + a + r * SWING_FOLLOW_HOLD_FRAC
-			if _state_time < w:
+			if _state_time < w * OPT3_SIGNATURE_MID_START:
 				return 3
+			if _state_time < w:
+				return 31
 			if _state_time < follow_end:
 				return 13
 			return 14
 		State.BLOCK:
+			if _block_age < OPT3_GUARD_BRACE_TIME:
+				return 30
 			return 8 if block_height == AttackKind.LOW else 7
 		State.ATTACK:
 			var data: Dictionary = attack_timing(_current_attack)
 			var windup: float = data["windup"]
 			var active_end: float = windup + data["active"]
 			var rec: float = maxf(float(data["recovery"]), 0.001)
-			var follow_end: float = active_end + rec * SWING_FOLLOW_HOLD_FRAC
+			var follow_end: float = active_end + rec * OPT3_FOLLOW_THROUGH_END
 			var return_guard: float = active_end + rec * 0.82
+			var low := _current_attack == AttackKind.LOW
+			if _state_time < windup * OPT3_MID_SWING_START:
+				return 5 if low else 3
 			if _state_time < windup:
-				return 3 if _current_attack == AttackKind.HIGH else 5
+				return 28 if low else 26
+			if _state_time < active_end:
+				return 6 if low else 4
 			if _state_time < follow_end:
-				return 4 if _current_attack == AttackKind.HIGH else 6
+				return 29 if low else 27
 			if _state_time < return_guard:
 				return 14
 			return 0
@@ -3083,13 +3108,10 @@ func option3_frame_index() -> int:
 				if fat >= 0.55:
 					return 21 if (_walk_anim_phase >= 0.18 and _walk_anim_phase < 0.68) else 15
 				var fwd := (_walk_anim_dir * float(facing) > 0.0)
-				if _walk_anim_phase < 0.25:
-					return 0
-				if _walk_anim_phase < 0.50:
-					return 1 if fwd else 2
-				if _walk_anim_phase < 0.75:
-					return 22 if fwd else 23
-				return 1 if fwd else 2
+				# Job 90: alternate existing contact poses with the two drawn passing poses.
+				var cycle: Array = OPT3_WALK_FORWARD if fwd else OPT3_WALK_BACKWARD
+				var step := clampi(int(fposmod(_walk_anim_phase, 1.0) * 4.0), 0, 3)
+				return int(cycle[step])
 			if fat >= 0.50:
 				return 15 if fmod(_breathe_time * 1.8, 2.0) < 1.0 else 16
 			return 18 if fmod(_breathe_time * 0.95, 2.0) >= 1.25 else 0
@@ -3155,10 +3177,7 @@ func swing_motion_state() -> Dictionary:
 			peak_lunge = THRUST_LONG_LUNGE_PX
 			coil_lean = -0.065                            # ASSUMED
 			strike_lean = THRUST_LONG_LEAN_RAD
-			windup_sx = 0.98                              # ASSUMED
-			windup_sy = 1.02                              # ASSUMED
-			strike_sx = 1.04                              # ASSUMED
-			strike_sy = 0.96                              # ASSUMED
+			# Job 90: drawn in-between frames carry the motion at natural scale.
 		else:
 			attack_profile = "high_cleave"
 			smear_band_y = -204.0                         # ASSUMED: ~78-92% overhead/helmet-to-shoulder cleave
@@ -3166,10 +3185,7 @@ func swing_motion_state() -> Dictionary:
 			peak_lunge = 24.0                             # ASSUMED
 			coil_lean = HIGH_COIL_LEAN_RAD
 			strike_lean = SWING_STRIKE_LEAN_RAD
-			windup_sx = 0.97                              # ASSUMED
-			windup_sy = HIGH_WINDUP_SCALE_Y
-			strike_sx = 1.02                              # ASSUMED
-			strike_sy = 0.99                              # ASSUMED
+			# Job 90: drawn in-between frames carry the motion at natural scale.
 
 		if _state_time < windup:
 			phase = "windup"
@@ -3241,9 +3257,6 @@ func swing_motion_state() -> Dictionary:
 			var a_end := w + a
 			var peak := 36.0 if is_sp else 26.0         # ASSUMED
 			var coil := -16.0 if is_sp else -14.0       # ASSUMED
-			var w_sy := 1.02 if is_sp else 1.05         # ASSUMED
-			var s_sy := 0.94 if is_sp else 0.97         # ASSUMED
-			var s_sx := 1.05 if is_sp else 1.03         # ASSUMED
 			var s_lean := 0.13 if is_sp else 0.12       # ASSUMED
 			if _state_time < w:
 				phase = "windup"
@@ -3251,16 +3264,16 @@ func swing_motion_state() -> Dictionary:
 				var e := u * u * (3.0 - 2.0 * u)
 				offset_x = coil * e
 				lean_rad = (-0.08 if is_sp else -0.105) * e
-				scale_y = lerpf(1.0, w_sy, e)
-				scale_x = lerpf(1.0, 0.97, e)
+				scale_y = 1.0
+				scale_x = 1.0
 			elif _state_time < a_end:
 				phase = "active"
 				var u := clampf((_state_time - w) / maxf(a, 0.001), 0.0, 1.0)
 				var e := 1.0 - pow(1.0 - u, 3.0)
 				offset_x = lerpf(-2.0, peak, e)
 				lean_rad = lerpf(0.02, s_lean, e)
-				scale_y = lerpf(w_sy, s_sy, e)
-				scale_x = lerpf(0.97, s_sx, e)
+				scale_y = 1.0
+				scale_x = 1.0
 				smear_alpha = 1.0
 				smear_progress = 0.10 + 0.75 * e
 				sand_scuff_alpha = 0.85 * e if is_sp else 0.45 * e
@@ -3270,8 +3283,8 @@ func swing_motion_state() -> Dictionary:
 				var e := ru * ru * (3.0 - 2.0 * ru)
 				offset_x = lerpf(peak, 0.0, e)
 				lean_rad = lerpf(s_lean, 0.0, e)
-				scale_y = lerpf(s_sy, 1.0, e)
-				scale_x = lerpf(s_sx, 1.0, e)
+				scale_y = 1.0
+				scale_x = 1.0
 				if ru < SWING_FOLLOW_SMEAR_FRAC:
 					smear_alpha = 1.0 - (ru / SWING_FOLLOW_SMEAR_FRAC)
 					smear_progress = 0.85 + 0.15 * (ru / SWING_FOLLOW_SMEAR_FRAC)
@@ -3285,16 +3298,16 @@ func swing_motion_state() -> Dictionary:
 				var e := u * u * (3.0 - 2.0 * u)
 				offset_x = -16.0 * e  # ASSUMED: wide back-swing
 				lean_rad = -0.14 * e  # ASSUMED: ~-8 deg back-swing
-				scale_y = lerpf(1.0, 1.04, e)
-				scale_x = lerpf(1.0, 0.97, e)
+				scale_y = 1.0
+				scale_x = 1.0
 			else:
 				var ru := clampf((_state_time - NET_WINDUP) / maxf(NET_RECOVERY / maxf(skill, 0.5), 0.001), 0.0, 1.0)
 				phase = "follow_through" if ru < 0.45 else "recovery"
 				var e := ru * ru * (3.0 - 2.0 * ru)
 				offset_x = lerpf(20.0, 0.0, e)
 				lean_rad = lerpf(0.11, 0.0, e)
-				scale_y = lerpf(0.98, 1.0, e)
-				scale_x = lerpf(1.03, 1.0, e)
+				scale_y = 1.0
+				scale_x = 1.0
 				if ru < 0.45:
 					smear_alpha = 1.0 - (ru / 0.45)
 					smear_progress = ru / 0.45
@@ -3309,16 +3322,16 @@ func swing_motion_state() -> Dictionary:
 				var e := u * u * (3.0 - 2.0 * u)
 				offset_x = -8.0 * e
 				lean_rad = -0.05 * e
-				scale_y = lerpf(1.0, 0.95, e)
-				scale_x = lerpf(1.0, 1.03, e)
+				scale_y = 1.0
+				scale_x = 1.0
 			elif _state_time < bash_end:
 				phase = "active"
 				var u := clampf((_state_time - BASH_WINDUP) / maxf(BASH_STEP, 0.001), 0.0, 1.0)
 				var e := 1.0 - pow(1.0 - u, 3.0)
 				offset_x = lerpf(-2.0, BASH_LUNGE_PX, e)
 				lean_rad = lerpf(0.02, 0.105, e)
-				scale_y = 0.94
-				scale_x = 1.06
+				scale_y = 1.0
+				scale_x = 1.0
 				smear_alpha = 1.0
 				smear_progress = 0.15 + 0.70 * e
 				sand_scuff_alpha = 0.85
@@ -3328,8 +3341,8 @@ func swing_motion_state() -> Dictionary:
 				var e := ru * ru * (3.0 - 2.0 * ru)
 				offset_x = lerpf(BASH_LUNGE_PX, 0.0, e)
 				lean_rad = lerpf(0.105, 0.0, e)
-				scale_y = lerpf(0.94, 1.0, e)
-				scale_x = lerpf(1.06, 1.0, e)
+				scale_y = 1.0
+				scale_x = 1.0
 				if ru < 0.35:
 					smear_alpha = 1.0 - (ru / 0.35)
 					smear_progress = 0.85 + 0.15 * (ru / 0.35)
@@ -3345,16 +3358,16 @@ func swing_motion_state() -> Dictionary:
 				var e := u * u * (3.0 - 2.0 * u)
 				offset_x = -10.0 * e
 				lean_rad = 0.04 * e
-				scale_y = lerpf(1.0, 0.92, e)
-				scale_x = lerpf(1.0, 1.04, e)
+				scale_y = 1.0
+				scale_x = 1.0
 			elif _state_time < rush_end:
 				phase = "active"
 				var u := clampf((_state_time - CHARGE_WINDUP) / maxf(_charge_rush_time(), 0.001), 0.0, 1.0)
 				var e := 1.0 - pow(1.0 - u, 2.0)
 				offset_x = lerpf(6.0, CHARGE_LUNGE_PX, e)
 				lean_rad = lerpf(0.10, CHARGE_LEAN_RAD, e)
-				scale_y = 0.91
-				scale_x = 1.06
+				scale_y = 1.0
+				scale_x = 1.0
 				smear_alpha = 0.95
 				smear_progress = clampf(u, 0.0, 1.0)
 				sand_scuff_alpha = 1.0
@@ -3364,8 +3377,8 @@ func swing_motion_state() -> Dictionary:
 				var e := ru * ru * (3.0 - 2.0 * ru)
 				offset_x = lerpf(CHARGE_LUNGE_PX, 0.0, e)
 				lean_rad = lerpf(CHARGE_LEAN_RAD, 0.0, e)
-				scale_y = lerpf(0.91, 1.0, e)
-				scale_x = lerpf(1.06, 1.0, e)
+				scale_y = 1.0
+				scale_x = 1.0
 				if ru < 0.30:
 					smear_alpha = 0.8 * (1.0 - ru / 0.30)
 					smear_progress = 1.0
