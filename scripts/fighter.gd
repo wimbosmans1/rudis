@@ -775,6 +775,7 @@ var _bout_fatigue := 0.0
 var _breathe_time := 0.0
 var _walk_anim_phase := 0.0
 var _walk_anim_dir := 1.0
+var _walk_stalled_time := 0.0
 ## Job 86: crisp impact freeze (hitstop) timer and micro-shake on defender.
 var _hitstop_timer := 0.0
 var _hitstop_shake_amp := 0.0
@@ -1220,6 +1221,7 @@ func reset(start_x: float, start_facing: int) -> void:
 	_breathe_time = 0.0
 	_walk_anim_phase = 0.0
 	_walk_anim_dir = float(facing)
+	_walk_stalled_time = 0.0
 	_hitstop_timer = 0.0
 	_hitstop_shake_amp = 0.0
 	_attack_extra_recovery = 0.0
@@ -1663,10 +1665,10 @@ func _physics_process(delta: float) -> void:
 			_hitstop_shake_amp = 0.0
 		queue_redraw()
 		return
+	var _walk_prev_x := position.x
 	_state_time += delta
 	_breathe_time += delta
 	if state == State.WALK:
-		_walk_anim_phase = fmod(_walk_anim_phase + delta * WALK_CYCLE_HZ, 1.0)
 		if absf(move_input) > 0.05:
 			_walk_anim_dir = signf(move_input)
 		elif absf(_step_dir) > 0.05:
@@ -1722,6 +1724,14 @@ func _physics_process(delta: float) -> void:
 
 	position.x = clampf(position.x, arena_left, arena_right)
 	enforce_max_separation()
+	if state == State.WALK:
+		# Job 97: pause walk cycle when blocked against wall/opponent so feet don't slide in place.
+		if absf(position.x - _walk_prev_x) < 0.001 and absf(move_input) > 0.1:
+			_walk_stalled_time += delta
+		else:
+			_walk_stalled_time = 0.0
+		if _walk_stalled_time < 0.12:
+			_walk_anim_phase = fmod(_walk_anim_phase + delta * WALK_CYCLE_HZ, 1.0)
 	queue_redraw()
 
 
@@ -4180,6 +4190,16 @@ func _px_rect(cx: float, cy: float, w: float, h: float, col: Color, px: float) -
 	draw_rect(Rect2(x, y, maxf(px, roundf(w / px) * px), maxf(px, roundf(h / px) * px)), col)
 
 
+## Job 97: foot-anchored horizontal shear transform.
+## Whole-sprite rotation pivots around (ox, 0) and pushes one foot 20-45 px
+## below the shadow and sand while lifting the other foot off the floor.
+## A horizontal shear anchored at y = 0 keeps every point on the floor line
+## strictly at y = oy while preserving the readable upper-body lean.
+func _fighter_pose_transform(ox: float, oy: float, lean_rad: float, sx: float, sy: float) -> Transform2D:
+	var sh_x := -sin(clampf(lean_rad, -0.45, 0.45)) * sy
+	return Transform2D(Vector2(sx, 0.0), Vector2(sh_x, sy), Vector2(ox, oy))
+
+
 ## Job 96 review: larger pixel-art glint anchored on the weapon tip, lit for the
 ## whole wind-up. HIGH = tall white-steel cross, LOW = wide amber horizontal
 ## glint, SIGNATURE = golden diamond / X flare. Each shape is distinct.
@@ -4194,7 +4214,7 @@ func _draw_windup_glint(motion: Dictionary, rendered: String = "") -> void:
 	var sx: float = float(motion.get("scale_x", 1.0))
 	var sy: float = float(motion.get("scale_y", 1.0))
 	var lean: float = float(motion.get("lean_rad", 0.0))
-	var pos := Vector2(tip.x * sx, tip.y * sy).rotated(lean) + Vector2(float(motion.get("offset_x", 0.0)), float(motion.get("offset_y", 0.0)))
+	var pos := _fighter_pose_transform(float(motion.get("offset_x", 0.0)), float(motion.get("offset_y", 0.0)), lean, sx, sy) * tip
 	var px := OPT3_SCALE  # one native pixel
 	var k := 0.85 + 0.15 * a
 	if kind == "low":
@@ -4263,7 +4283,7 @@ func _draw_modular_murmillo() -> bool:
 		lean += 0.145 * tired_t
 		ox += 6.0 * tired_t
 		mod = mod.lerp(Color(0.84, 0.79, 0.77, mod.a), 0.52 * tired_t)
-	draw_set_transform(Vector2(ox, oy), lean, Vector2(pose_sx, pose_sy))
+	draw_set_transform_matrix(_fighter_pose_transform(ox, oy, lean, pose_sx, pose_sy))
 	draw_texture_rect_region(tex, dest, src, mod)
 	if float(motion.get("glint_alpha", 0.0)) > 0.02 and not _windup_weapon_tip_local("modular").is_finite():
 		var weapon_flash := MurmilloModular.get_weapon_tell_texture(cfg, idx)
@@ -4316,8 +4336,8 @@ func _draw_option3_fighter() -> bool:
 		OPT3_FRAME_H * sy
 	)
 	var mod := Color(1.0, 1.0, 1.0, 0.72) if state == State.DODGE else Color.WHITE
-	# Pivot at (ox, oy) on FLOOR_Y = 661.0 so crouch/stretch/lean keeps soles planted on the sand.
-	draw_set_transform(Vector2(ox, oy), lean, Vector2(pose_sx, pose_sy))
+	# Job 97: foot-anchored horizontal shear keeps both soles planted on FLOOR_Y = 661.0 at every lean angle.
+	draw_set_transform_matrix(_fighter_pose_transform(ox, oy, lean, pose_sx, pose_sy))
 	draw_texture_rect_region(tex, dest, src, mod)
 	if _flash > 0.0:
 		var ftex := _option3_flash_texture(path)
@@ -4406,7 +4426,7 @@ func ground_shadow_spec() -> Dictionary:
 	var pose_sx: float = float(motion["scale_x"])
 	var half_w := 88.0 if use_option3_sprites else 54.0  # ASSUMED: matches ~170-187 px Option 3 boot span
 	var half_h := 11.0 if use_option3_sprites else 8.0   # ASSUMED
-	var centre := Vector2((-10.0 if use_option3_sprites else 0.0) + m_ox * 0.85, 2.0)  # ASSUMED: boots sit INTO shadow
+	var centre := Vector2((-10.0 if use_option3_sprites else 0.0) + m_ox, 2.0)  # Job 97: shadow tracks feet 1:1
 	var outer_alpha := SHADOW_OUTER_COLOR.a
 	var inner_alpha := SHADOW_INNER_COLOR.a
 

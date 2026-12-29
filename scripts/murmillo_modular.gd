@@ -788,9 +788,9 @@ static func move_frame(move_name: String, t: float, loop := false) -> int:
 ## read as a strike. Hold the cocked frames across the wind-up, then play the
 ## strike and recovery frames over the rest of the move. Visual only.
 const WINDUP_COCKED := {
-	"high_stab": [2, 2],      ## Frame 2 draws the sword back; frame 3 already thrusts forward.
-	"low_thrust": [1, 2],     ## ASSUMED: frames with the gladius drawn back low.
-	"shield_press": [2, 3],   ## ASSUMED: frames with the sword drawn back behind the shield.
+	"high_stab": [2, 2],      ## Job 97: frame 2 (v2 f15) raises the gladius overhead cleanly.
+	"low_thrust": [2, 3],     ## Job 97: frames 2..3 (v2 f12..13) draw the gladius back low at hip height.
+	"shield_press": [2, 3],   ## Frames 2..3 draw the gladius back behind the scutum.
 }
 
 static func _attack_frame(fighter: Fighter, mv: String, total: float, windup_override := -1.0) -> int:
@@ -857,11 +857,12 @@ static func frame_index_for(fighter: Fighter) -> int:
 # [hand, blade tip] measured on the default sword pixels of each source frame.
 const WINDUP_SWORD_PIXELS := {
 	32: [Vector2(82, 131), Vector2(144, 114)],
-	34: [Vector2(46, 93), Vector2(57, 122)],
+	34: [Vector2(88, 53), Vector2(113, 35)],
 	47: [Vector2(82, 131), Vector2(144, 114)],
 	48: [Vector2(63, 98), Vector2(114, 124)],
+	49: [Vector2(68, 92), Vector2(105, 113)],
 	78: [Vector2(66, 115), Vector2(117, 149)],
-	79: [Vector2(55, 116), Vector2(106, 151)]
+	79: [Vector2(55, 116), Vector2(106, 151)],
 }
 
 static func _replacement_weapon_tip(weap_idx: int) -> Vector2:

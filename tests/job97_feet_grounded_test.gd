@@ -1,0 +1,198 @@
+extends SceneTree
+## Job 97: Verify feet stay planted on the floor and inside the shadow for all 6 classes,
+## modular Murmillo frames are grounded with valid wind-up weapon tips, and walk cycle
+## does not slide in place when blocked.
+
+var _passed := 0
+var _failed := 0
+
+func _check(cond: bool, msg: String) -> void:
+	if cond:
+		_passed += 1
+	else:
+		_failed += 1
+		push_error("FAIL: " + msg)
+
+func _measure_mod_max_y(f: Fighter, fi: int, xform: Transform2D) -> float:
+	var cfg := f._effective_modular_murmillo_config()
+	var tex := MurmilloModular.get_frame_texture(cfg, fi)
+	var img := tex.get_image()
+	var anc := MurmilloModular.anchor()
+	var sc := Fighter.OPT3_SCALE / MurmilloModular.resolution_scale()
+	var w := img.get_width()
+	var h := img.get_height()
+	var max_y := -999.0
+	for py in range(maxi(0, int(anc.y) - 36), h):
+		for px in range(0, w, 2):
+			if img.get_pixel(px, py).a > 0.5:
+				var tp := xform * Vector2((float(px) - anc.x) * sc, (float(py) - anc.y) * sc)
+				if tp.y > max_y:
+					max_y = tp.y
+	return max_y
+
+func _measure_opt3_max_y(f: Fighter, xform: Transform2D) -> float:
+	var path := f.option3_sheet_path()
+	var tex := f._option3_texture_for(path, f.body_color)
+	var idx := f.option3_frame_index()
+	var src := f.option3_frame_rect(idx)
+	var img := tex.get_image()
+	var ps := f.physique_scale()
+	var scx := Fighter.OPT3_SCALE * ps.x
+	var scy := Fighter.OPT3_SCALE * ps.y
+	var max_y := -999.0
+	for dy in range(90, 128):
+		for dx in range(0, 128, 2):
+			if img.get_pixel(int(src.position.x) + dx, int(src.position.y) + dy).a > 0.5:
+				var tp := xform * Vector2((float(dx) - Fighter.OPT3_ANCHOR.x) * scx, (float(dy) - Fighter.OPT3_ANCHOR.y) * scy)
+				if tp.y > max_y:
+					max_y = tp.y
+	return max_y
+
+func _init() -> void:
+	call_deferred("_run")
+
+func _run() -> void:
+	var fighter_script := load("res://scripts/fighter.gd") as GDScript
+	var f: Fighter = fighter_script.new()
+	var opp: Fighter = fighter_script.new()
+	root.add_child(f)
+	root.add_child(opp)
+	f.opponent = opp
+	opp.opponent = f
+	f.reset(420.0, 1)
+	opp.reset(980.0, -1)
+
+	# 1. Foot-anchored shear transform keeps y=0 strictly on floor for any lean & foot x
+	var xform_ok := true
+	for lean in [-0.35, -0.22, -0.12, 0.0, 0.12, 0.21, 0.35]:
+		var xf := f._fighter_pose_transform(-26.0, 0.0, lean, 1.0, 0.90)
+		for fx in [-80.0, -50.0, 0.0, 50.0, 80.0]:
+			var p := xf * Vector2(fx, 0.0)
+			if absf(p.y) > 0.001:
+				xform_ok = false
+	_check(xform_ok, "Foot-anchored shear keeps every floor point (x, 0) strictly at y = 0")
+
+	# 2. All 14 modular Murmillo moves grounded at anchor (no sinking below floor or floating)
+	_check(MurmilloModular.ensure_loaded(), "MurmilloModular loads cleanly")
+	f.gladiator_class = Fighter.GladiatorClass.MURMILLO
+	f.set_modular_murmillo(true, MurmilloModular.default_config())
+	var standing_moves := [
+		"idle", "advance", "retreat", "high_stab", "low_thrust",
+		"block_high", "block_low", "shield_press", "back_step", "hurt", "victory", "appeal"
+	]
+	for mv in standing_moves:
+		var s := MurmilloModular.move_frame(mv, 0.0)
+		var e := MurmilloModular.move_frame(mv, 1.0)
+		var ok := true
+		for fi in range(s, e + 1):
+			var my := _measure_mod_max_y(f, fi, Transform2D.IDENTITY)
+			if my > 2.0 or my < -4.0:
+				ok = false
+		_check(ok, "Modular Murmillo move '%s' (%d..%d) has all frames grounded on floor" % [mv, s, e])
+
+	# 3. Live combat poses for Modular Murmillo: never below floor or shadow
+	var mod_poses := [
+		["high_windup", Fighter.State.ATTACK, Fighter.AttackKind.HIGH, 0.50, ""],
+		["high_active", Fighter.State.ATTACK, Fighter.AttackKind.HIGH, 1.15, ""],
+		["high_whiff_rec", Fighter.State.ATTACK, Fighter.AttackKind.HIGH, 1.65, "whiff"],
+		["high_block_rec", Fighter.State.ATTACK, Fighter.AttackKind.HIGH, 1.65, "blocked"],
+		["low_windup", Fighter.State.ATTACK, Fighter.AttackKind.LOW, 0.50, ""],
+		["low_active", Fighter.State.ATTACK, Fighter.AttackKind.LOW, 1.15, ""],
+		["sig_windup", Fighter.State.SPECIAL, Fighter.AttackKind.HIGH, 0.50, ""],
+		["sig_active", Fighter.State.SPECIAL, Fighter.AttackKind.HIGH, 1.30, ""],
+		["block_high", Fighter.State.BLOCK, Fighter.AttackKind.HIGH, 0.12, ""],
+		["block_low", Fighter.State.BLOCK, Fighter.AttackKind.LOW, 0.12, ""],
+		["hurt", Fighter.State.HURT, Fighter.AttackKind.HIGH, 0.12, ""],
+	]
+	for p in mod_poses:
+		f.state = p[1]
+		f._current_attack = p[2]
+		f.block_height = p[2]
+		f._attack_outcome = p[4]
+		if p[1] == Fighter.State.ATTACK:
+			var d: Dictionary = f.current_attack_timing()
+			var t_frac: float = p[3]
+			if t_frac < 1.0:
+				f._state_time = float(d["windup"]) * t_frac
+			elif t_frac < 1.5:
+				f._state_time = float(d["windup"]) + float(d["active"]) * 0.5
+			else:
+				f._state_time = float(d["windup"]) + float(d["active"]) + float(d["recovery"]) * 0.3
+		elif p[1] == Fighter.State.SPECIAL:
+			f._state_time = Fighter.CHARGE_WINDUP * 0.5 if float(p[3]) < 1.0 else Fighter.CHARGE_WINDUP + 0.12
+		elif p[1] == Fighter.State.BLOCK:
+			f._block_age = float(p[3])
+		else:
+			f._hurt_duration = 0.35
+			f._state_time = float(p[3])
+		var motion := f.swing_motion_state()
+		var xf := f._fighter_pose_transform(float(motion["offset_x"]), float(motion["offset_y"]), float(motion["lean_rad"]), float(motion["scale_x"]), float(motion["scale_y"]))
+		var fi := MurmilloModular.frame_index_for(f)
+		var my := _measure_mod_max_y(f, fi, xf)
+		var sh := f.ground_shadow_spec()
+		var sh_bot := float((sh["centre"] as Vector2).y) + float(sh["outer_half_h"])
+		_check(my <= 2.0 and my < sh_bot, "Modular Murmillo '%s' foot stays on floor and inside shadow (y=%.1f, shadow_bot=%.1f)" % [p[0], my, sh_bot])
+
+	# 4. Wind-up weapon tips valid on modular Murmillo for Pompeii, Mainz, Fulham
+	for weap in ["pompeii", "mainz", "fulham"]:
+		var cfg := MurmilloModular.default_config()
+		cfg["weapon"] = weap
+		for fi in [34, 48, 49, 78, 79]:
+			var tip := MurmilloModular.weapon_tip_px(cfg, fi)
+			_check(tip.x >= 0.0 and tip.y >= 0.0, "Modular Murmillo weapon '%s' frame %d has valid glint tip %s" % [weap, fi, str(tip)])
+
+	# 5. All 5 other classes: feet stay on floor and inside shadow at peak wind-up leans
+	var others := [
+		[Fighter.GladiatorClass.SECUTOR, "secutor"],
+		[Fighter.GladiatorClass.THRAEX, "thraex"],
+		[Fighter.GladiatorClass.RETIARIUS, "retiarius"],
+		[Fighter.GladiatorClass.HOPLOMACHUS, "hoplomachus"],
+		[Fighter.GladiatorClass.PROVOCATOR, "provocator"],
+	]
+	for pair in others:
+		f.gladiator_class = pair[0]
+		f.set_modular_murmillo(false, {})
+		for mode in ["high_windup", "low_windup", "sig_windup"]:
+			if mode == "sig_windup":
+				f.state = Fighter.State.SPECIAL
+				f._state_time = 0.14
+			else:
+				f.state = Fighter.State.ATTACK
+				f._current_attack = Fighter.AttackKind.LOW if mode == "low_windup" else Fighter.AttackKind.HIGH
+				var d: Dictionary = f.current_attack_timing()
+				f._state_time = float(d["windup"]) * 0.50
+			var motion := f.swing_motion_state()
+			var xf := f._fighter_pose_transform(float(motion["offset_x"]), float(motion["offset_y"]), float(motion["lean_rad"]), float(motion["scale_x"]), float(motion["scale_y"]))
+			var my := _measure_opt3_max_y(f, xf)
+			var sh := f.ground_shadow_spec()
+			var sh_bot := float((sh["centre"] as Vector2).y) + float(sh["outer_half_h"])
+			_check(my <= 2.0 and my < sh_bot, "%s '%s' foot stays on floor and inside shadow (y=%.1f, shadow_bot=%.1f)" % [pair[1], mode, my, sh_bot])
+
+	# 6. Foot-sliding check: walk phase pauses when blocked against opponent, advances when moving
+	f.gladiator_class = Fighter.GladiatorClass.MURMILLO
+	f.set_modular_murmillo(true, MurmilloModular.default_config())
+	f.reset(f.arena_right, 1)
+	opp.reset(f.arena_right - 300.0, -1)
+	f.move_input = 1.0
+	f.state = Fighter.State.WALK
+	f._stepping = true
+	f._step_dir = 1.0
+	f._step_pause = 0.0
+	for _i in 10:
+		f._physics_process(1.0 / 60.0)
+	var stalled_phase := f._walk_anim_phase
+	for _i in 10:
+		f._physics_process(1.0 / 60.0)
+	_check(absf(f._walk_anim_phase - stalled_phase) < 0.001, "Walk phase pauses when pinned with zero floor travel (before=%.3f, after=%.3f)" % [stalled_phase, f._walk_anim_phase])
+
+	f.reset(400.0, 1)
+	opp.reset(980.0, -1)
+	f.move_input = 1.0
+	for _i in 20:
+		f._physics_process(1.0 / 60.0)
+	_check(f._walk_anim_phase > 0.10, "Walk phase advances smoothly when moving freely (phase=%.3f)" % f._walk_anim_phase)
+
+	f.free()
+	opp.free()
+	print("JOB97_FEET_GROUNDED_TEST: %d passed, %d failed" % [_passed, _failed])
+	quit(0 if _failed == 0 else 1)
