@@ -52,6 +52,9 @@ func _test_sheets(dir: String) -> void:
 	if d == null:
 		return
 	for subdir in d.get_directories():
+		# The modular Murmillo atlases are packed part sheets, not 32-frame 1024x512 fighter sheets.
+		if subdir == "modular":
+			continue
 		_test_sheets(dir.path_join(subdir))
 	for file in d.get_files():
 		if not file.ends_with(".png"):

@@ -857,12 +857,24 @@ static func frame_index_for(fighter: Fighter) -> int:
 # [hand, blade tip] measured on the default sword pixels of each source frame.
 const WINDUP_SWORD_PIXELS := {
 	32: [Vector2(82, 131), Vector2(144, 114)],
-	34: [Vector2(88, 53), Vector2(113, 35)],
+	34: [Vector2(50, 92), Vector2(58, 124)],    ## Follow-up: drawn-back blade hangs down behind the arm; tip at the bottom.
+	35: [Vector2(104, 112), Vector2(222, 88)],
 	47: [Vector2(82, 131), Vector2(144, 114)],
-	48: [Vector2(63, 98), Vector2(114, 124)],
-	49: [Vector2(68, 92), Vector2(105, 113)],
+	48: [Vector2(106, 122), Vector2(55, 92)],   ## Follow-up: blade points up and back; tip is the upper-left end.
+	49: [Vector2(102, 112), Vector2(68, 88)],   ## Follow-up: tip is the upper-left end, not the hilt.
 	78: [Vector2(66, 115), Vector2(117, 149)],
 	79: [Vector2(55, 116), Vector2(106, 151)],
+	# Follow-up: frames where the tracked sword metadata pointed away from the drawn
+	# sword, so swapped swords floated off the hand. [hand, blade tip] read from the
+	# default sword drawn in each frame.
+	14: [Vector2(92, 118), Vector2(32, 122)],
+	15: [Vector2(98, 112), Vector2(36, 128)],
+	41: [Vector2(80, 124), Vector2(142, 100)],
+	42: [Vector2(80, 128), Vector2(140, 108)],
+	63: [Vector2(80, 125), Vector2(126, 108)],
+	64: [Vector2(150, 92), Vector2(108, 45)],
+	65: [Vector2(152, 90), Vector2(112, 42)],
+	66: [Vector2(150, 95), Vector2(118, 48)],
 }
 
 static func _replacement_weapon_tip(weap_idx: int) -> Vector2:

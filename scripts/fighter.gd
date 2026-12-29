@@ -214,10 +214,10 @@ const TELL_HOLD_END_FRAC := 0.80   ## ASSUMED: tell pose held until this fractio
 const TELL_HIGH_BACK_PX := 26.0    ## ASSUMED: HIGH wind-up draw-back (px).
 const TELL_HIGH_LEAN_RAD := -0.22  ## ASSUMED: HIGH wind-up lean back (~12.6 deg).
 const TELL_LOW_BACK_PX := 12.0     ## ASSUMED: LOW wind-up draw-back (px), smaller than HIGH.
-const TELL_LOW_LEAN_RAD := 0.16    ## ASSUMED: LOW wind-up forward crouch lean (~9 deg).
+const TELL_LOW_LEAN_RAD := 0.045   ## Follow-up: subtle forward LOW wind-up lean (~2.6 deg), within the earlier subtle-lean rule; the drawn crouch carries the tell.
 const TELL_SIG_BACK_PX := 30.0     ## ASSUMED: signature wind-up draw-back (px).
-const TELL_SIG_LEAN_RAD := -0.30   ## ASSUMED: signature wind-up deep lean back (~17 deg).
-const TELL_SIG_CROUCH_SY := 0.90   ## ASSUMED: signature wind-up crouch (vertical scale).
+const TELL_SIG_LEAN_RAD := -0.12   ## Follow-up: signature wind-up lean back (~7 deg). The earlier -0.30 sheared the whole body, legs included.
+const TELL_SIG_CROUCH_SY := 1.0    ## Follow-up: no signature crouch squash; earlier animation rule keeps natural sprite height.
 # Job 96 Part 2: clearer attack tells (heavier pull-back & readable wind-up lean/glint; all ASSUMED).
 const HITSTOP_CLEAN_HIT := 0.055  ## ASSUMED (Job 95 P3): ~55 ms impact pause on clean weapon hit at closer zoom.
 const HITSTOP_BLOCK_HIT := 0.042  ## ASSUMED (Job 95 P3): ~42 ms impact pause on shield block / parry at closer zoom.
