@@ -25,6 +25,7 @@ signal career_retire_free_pressed
 signal role_chosen(role: int)
 ## who is "player" or "opponent". kind is Fighter.GladiatorClass.
 signal type_chosen(who: String, kind: int)
+signal murmillo_options_changed
 ## Violence setting (job 6). level is BloodFx.Level.
 signal violence_chosen(level: int)
 ## Job 24 save slots.
@@ -961,8 +962,92 @@ func _on_type_button(who: String, kind: int) -> void:
 	type_chosen.emit(who, kind)
 
 
+var _murmillo_options_row: HBoxContainer = null
+var _murmillo_option_buttons: Dictionary = {}
+var _murmillo_cfg: Dictionary = MurmilloModular.default_config()
+
+
+func get_murmillo_options() -> Dictionary:
+	return _murmillo_cfg.duplicate(true)
+
+
+func set_murmillo_options(cfg: Dictionary) -> void:
+	for k in cfg.keys():
+		_murmillo_cfg[k] = cfg[k]
+	_refresh_murmillo_options_ui()
+	murmillo_options_changed.emit()
+
+
+func get_murmillo_option_buttons() -> Dictionary:
+	return _murmillo_option_buttons
+
+
+func _make_murmillo_options_row() -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 10)
+	var specs := [
+		["height", "Height"],
+		["weight", "Weight"],
+		["weapon", "Weapon"],
+		["helmet", "Helmet"],
+		["tier", "Armour"],
+		["plume", "Plume"],
+	]
+	for spec in specs:
+		var key: String = spec[0]
+		var btn := UiArt.make_button("", Vector2(172, 96), 20)
+		btn.pressed.connect(_cycle_murmillo_option.bind(key))
+		_murmillo_option_buttons[key] = btn
+		row.add_child(btn)
+	return row
+
+
+func _cycle_murmillo_option(key: String) -> void:
+	match key:
+		"height":
+			var idx := MurmilloModular.HEIGHT_OPTIONS.find(str(_murmillo_cfg.get("height", "average")))
+			_murmillo_cfg["height"] = MurmilloModular.HEIGHT_OPTIONS[(idx + 1) % MurmilloModular.HEIGHT_OPTIONS.size()]
+		"weight":
+			var idx := MurmilloModular.WEIGHT_OPTIONS.find(str(_murmillo_cfg.get("weight", "athletic")))
+			_murmillo_cfg["weight"] = MurmilloModular.WEIGHT_OPTIONS[(idx + 1) % MurmilloModular.WEIGHT_OPTIONS.size()]
+		"weapon":
+			var idx := MurmilloModular.WEAPON_OPTIONS.find(str(_murmillo_cfg.get("weapon", "pompeii")))
+			_murmillo_cfg["weapon"] = MurmilloModular.WEAPON_OPTIONS[(idx + 1) % MurmilloModular.WEAPON_OPTIONS.size()]
+		"helmet":
+			var idx := MurmilloModular.HELMET_OPTIONS.find(str(_murmillo_cfg.get("helmet", "pompeii")))
+			_murmillo_cfg["helmet"] = MurmilloModular.HELMET_OPTIONS[(idx + 1) % MurmilloModular.HELMET_OPTIONS.size()]
+		"tier":
+			_murmillo_cfg["tier"] = (int(_murmillo_cfg.get("tier", 1)) + 1) % MurmilloModular.TIER_NAMES.size()
+		"plume":
+			_murmillo_cfg["plume"] = not bool(_murmillo_cfg.get("plume", true))
+	_refresh_murmillo_options_ui()
+	murmillo_options_changed.emit()
+
+
+func _refresh_murmillo_options_ui() -> void:
+	if _murmillo_options_row == null:
+		return
+	_murmillo_options_row.visible = (_player_kind == Fighter.GladiatorClass.MURMILLO)
+	if _murmillo_option_buttons.has("height"):
+		_murmillo_option_buttons["height"].text = "Height\n%s" % str(_murmillo_cfg.get("height", "average")).capitalize()
+	if _murmillo_option_buttons.has("weight"):
+		_murmillo_option_buttons["weight"].text = "Weight\n%s" % str(_murmillo_cfg.get("weight", "athletic")).capitalize()
+	if _murmillo_option_buttons.has("weapon"):
+		_murmillo_option_buttons["weapon"].text = "Weapon\n%s" % str(_murmillo_cfg.get("weapon", "pompeii")).capitalize()
+	if _murmillo_option_buttons.has("helmet"):
+		_murmillo_option_buttons["helmet"].text = "Helmet\n%s" % str(_murmillo_cfg.get("helmet", "pompeii")).capitalize()
+	if _murmillo_option_buttons.has("tier"):
+		var ti := clampi(int(_murmillo_cfg.get("tier", 1)), 0, MurmilloModular.TIER_NAMES.size() - 1)
+		var tshort: String = ["Worn", "Standard", "Fine", "Master"][ti]
+		_murmillo_option_buttons["tier"].text = "Armour\n%s" % tshort
+	if _murmillo_option_buttons.has("plume"):
+		_murmillo_option_buttons["plume"].text = "Plume\n%s" % ("On" if bool(_murmillo_cfg.get("plume", true)) else "Off")
+
+
 func _refresh_type_buttons() -> void:
 	_refresh_career_type_buttons()
+	_refresh_murmillo_options_ui()
 	var fp := free_play_names()
 	for entry in _free_play_name_labels:
 		var lbl: Label = entry["label"]
@@ -1096,6 +1181,9 @@ func _build_free_play_screen() -> Control:
 	column.add_child(_make_type_row("You", "player"))
 	column.add_child(_make_type_row("Opponent", "opponent"))
 	column.add_child(_make_arena_row())
+	_murmillo_options_row = _make_murmillo_options_row()
+	column.add_child(_murmillo_options_row)
+	_refresh_murmillo_options_ui()
 	var cta := HBoxContainer.new()
 	cta.alignment = BoxContainer.ALIGNMENT_CENTER
 	cta.add_theme_constant_override("separation", 24)

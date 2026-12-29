@@ -102,6 +102,7 @@ func _ready() -> void:
 	menu.career_continue_free_pressed.connect(_on_career_continue_free)
 	menu.career_retire_free_pressed.connect(_on_career_retire_free)
 	menu.type_chosen.connect(_on_type_chosen)
+	menu.murmillo_options_changed.connect(_on_murmillo_options_changed)
 	menu.violence_chosen.connect(_on_violence_chosen)
 	# Job 27 + Job 53: saved Sound Effects and 3-tier Violence choice.
 	var settings := get_node_or_null("/root/Settings")
@@ -683,6 +684,8 @@ func _preview_career_fighters() -> void:
 	_apply_arena(career.current_arena_id, false)
 	player.apply_class(career.player_kind)
 	opponent.apply_class(career.opponent_kind)
+	player.set_modular_murmillo(false)
+	opponent.set_modular_murmillo(false)
 	_reset_fighters()
 	player.apply_career_modifiers(career.player_modifiers())
 	opponent.apply_career_modifiers(career.opponent_modifiers())
@@ -698,6 +701,20 @@ func _apply_chosen_types() -> void:
 	var opponent_kind: int = menu.get_opponent_kind()
 	player.apply_class(player_kind)
 	opponent.apply_class(opponent_kind)
+	if not in_career_mode and player_kind == Fighter.GladiatorClass.MURMILLO:
+		var mcfg: Dictionary = menu.get_murmillo_options()
+		player.height_cm = MurmilloModular.height_cm_for(str(mcfg.get("height", "average")))
+		player.body_mass_kg = MurmilloModular.weight_kg_for(str(mcfg.get("weight", "athletic")))
+		var ti := clampi(int(mcfg.get("tier", 1)), 0, 3)
+		player.armor_tier = ti
+		player.weapon_tier = ti
+		player.set_modular_murmillo(true, mcfg)
+	else:
+		player.set_modular_murmillo(false)
+	if not in_career_mode and opponent_kind == Fighter.GladiatorClass.MURMILLO:
+		opponent.set_modular_murmillo(true, MurmilloModular.default_config())
+	else:
+		opponent.set_modular_murmillo(false)
 	var fp: Array = menu.free_play_names()
 	player.display_name = "You - %s (%s)" % [str(fp[0]), _class_name(player_kind)]
 	opponent.display_name = "%s (%s)" % [str(fp[1]), _class_name(opponent_kind)]
@@ -713,6 +730,12 @@ func _class_name(kind: int) -> String:
 func _on_type_chosen(_who: String, _kind: int) -> void:
 	_apply_chosen_types()
 	_reset_fighters()
+
+
+func _on_murmillo_options_changed() -> void:
+	if not in_career_mode:
+		_apply_chosen_types()
+		player.queue_redraw()
 
 
 ## Violence setting (Job 6 + Job 53): 3-tier visual & SFX mode (Family Friendly / Medium / Full).

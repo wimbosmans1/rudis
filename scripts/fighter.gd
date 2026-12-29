@@ -1510,6 +1510,9 @@ func hitstop_remaining() -> float:
 
 
 func _physics_process(delta: float) -> void:
+	if _get_up_timer > 0.0:
+		_get_up_timer = maxf(_get_up_timer - delta, 0.0)
+		queue_redraw()
 	if _hitstop_timer > 0.0:
 		_hitstop_timer = maxf(_hitstop_timer - delta, 0.0)
 		if _hitstop_timer <= 0.0:
@@ -3039,6 +3042,10 @@ const OPT3_CRIMSON_RAMP := [
 var use_option3_sprites := true
 ## Job 53: true when Violence is set to Family Friendly (loads toy/cardboard sheets).
 var family_friendly_sprites := false
+## Modular video-animated Murmillo (Free Play prototype).
+var use_modular_murmillo := false
+var modular_murmillo_config: Dictionary = {}
+var _get_up_timer := 0.0
 static var _opt3_raw_cache: Dictionary = {}
 static var _opt3_tex_cache: Dictionary = {}
 static var _opt3_flash_cache: Dictionary = {}
@@ -3791,7 +3798,51 @@ func _draw_weapon_smear(motion: Dictionary) -> void:
 					draw_rect(Rect2(sx_p, sy_p, px * 2.0, px * 2.0), bcol)
 
 
+func set_modular_murmillo(enabled: bool, cfg: Dictionary = {}) -> void:
+	use_modular_murmillo = enabled
+	if not cfg.is_empty():
+		modular_murmillo_config = cfg.duplicate(true)
+	elif enabled and modular_murmillo_config.is_empty():
+		modular_murmillo_config = MurmilloModular.default_config()
+	queue_redraw()
+
+
+func play_get_up(duration: float = 0.65) -> void:
+	_get_up_timer = maxf(duration, 0.1)
+	queue_redraw()
+
+
+func _effective_modular_murmillo_config() -> Dictionary:
+	var cfg := modular_murmillo_config.duplicate(true) if not modular_murmillo_config.is_empty() else MurmilloModular.default_config()
+	cfg["team_color"] = body_color
+	return cfg
+
+
+func _draw_modular_murmillo() -> bool:
+	var cfg := _effective_modular_murmillo_config()
+	var tex := MurmilloModular.get_texture(cfg)
+	if tex == null:
+		return false
+	var idx := MurmilloModular.frame_index_for(self)
+	var src := MurmilloModular.frame_rect(idx)
+	var anc := MurmilloModular.anchor()
+	var fsz := MurmilloModular.frame_size()
+	var sc := OPT3_SCALE
+	var dest := Rect2(-anc.x * sc, -anc.y * sc, fsz.x * sc, fsz.y * sc)
+	var mod := Color(1.0, 1.0, 1.0, 0.76) if state == State.DODGE else Color.WHITE
+	draw_texture_rect_region(tex, dest, src, mod)
+	if _flash > 0.0:
+		var ftex := MurmilloModular.get_flash_texture(cfg)
+		if ftex != null:
+			var flash_alpha := clampf(_flash / FLASH_TIME, 0.0, 1.0)
+			draw_texture_rect_region(ftex, dest, src, Color(1.0, 1.0, 1.0, flash_alpha))
+	return true
+
+
 func _draw_option3_fighter() -> bool:
+	if use_modular_murmillo and gladiator_class == GladiatorClass.MURMILLO and not family_friendly_sprites:
+		if _draw_modular_murmillo():
+			return true
 	var path := option3_sheet_path()
 	var tex := _option3_texture_for(path, body_color)
 	if tex == null:
