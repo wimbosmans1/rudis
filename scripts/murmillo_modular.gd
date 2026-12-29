@@ -2,9 +2,9 @@ class_name MurmilloModular
 extends RefCounted
 
 ## Modular video-animated Murmillo sprite compositor & frame mapper (Free Play).
-## Composites layered marker-coded frames once per configuration using tight
-## per-slot bounding boxes and caches the resulting ImageTexture in a small LRU
-## cache for iPhone memory safety.
+## Job 95: 1.5x sharper packed source atlas (240x216 logical cells, 162 px
+## standing height) with lazy per-frame compositing and LRU config cache for
+## fast iPhone web responsiveness and bounded texture memory.
 
 const ATLAS_PATH := "res://assets/art/fighters/modular/murmillo_modular_atlas.png"
 const HELMETS_PATH := "res://assets/art/fighters/modular/murmillo_helmets_atlas.png"
@@ -32,9 +32,10 @@ static var _weap_bytes: PackedByteArray
 static var _weap_w := 0
 static var _meta: Dictionary = {}
 
-static var _tex_cache: Dictionary = {}
-static var _raw_cache: Dictionary = {}
-static var _flash_cache: Dictionary = {}
+## Per-config caches: config_key -> Dictionary{ frame_idx: ImageTexture }
+static var _frame_cache: Dictionary = {}
+static var _flash_frame_cache: Dictionary = {}
+static var _palette_cache: Dictionary = {}
 static var _cache_order: Array[String] = []
 
 const SKIN_RAMP := [
@@ -94,77 +95,73 @@ static func weight_kg_for(weight_key: String) -> float:
 		_: return 80.0
 
 
+static func resolution_scale() -> float:
+	if not ensure_loaded():
+		return 1.0
+	return maxf(float(_meta.get("resolution_scale", 1.0)), 0.5)
+
+
 static func ensure_loaded() -> bool:
 	if _loaded:
 		return _atlas_img != null and not _meta.is_empty()
 	_loaded = true
-	var parsed = null
-	if ResourceLoader.exists(META_PATH):
-		var jres := load(META_PATH) as JSON
-		if jres != null:
-			parsed = jres.data
-	if parsed == null and FileAccess.file_exists(META_PATH):
-		parsed = JSON.parse_string(FileAccess.get_file_as_string(META_PATH))
+	if not FileAccess.file_exists(META_PATH):
+		return false
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(META_PATH))
 	if typeof(parsed) != TYPE_DICTIONARY:
 		return false
 	_meta = parsed
 
-	_atlas_img = _load_rgba_image(ATLAS_PATH)
-	_helm_img = _load_rgba_image(HELMETS_PATH)
-	_weap_img = _load_rgba_image(WEAPONS_PATH)
-	if _atlas_img == null or _helm_img == null or _weap_img == null:
+	var a_tex := load(ATLAS_PATH) as Texture2D
+	var h_tex := load(HELMETS_PATH) as Texture2D
+	var w_tex := load(WEAPONS_PATH) as Texture2D
+	if a_tex == null or h_tex == null or w_tex == null:
 		return false
+	_atlas_img = a_tex.get_image()
+	if _atlas_img.get_format() != Image.FORMAT_RGBA8:
+		_atlas_img.convert(Image.FORMAT_RGBA8)
 	_atlas_w = _atlas_img.get_width()
 	_atlas_h = _atlas_img.get_height()
 	_atlas_bytes = _atlas_img.get_data()
+
+	_helm_img = h_tex.get_image()
+	if _helm_img.get_format() != Image.FORMAT_RGBA8:
+		_helm_img.convert(Image.FORMAT_RGBA8)
 	_helm_w = _helm_img.get_width()
 	_helm_bytes = _helm_img.get_data()
+
+	_weap_img = w_tex.get_image()
+	if _weap_img.get_format() != Image.FORMAT_RGBA8:
+		_weap_img.convert(Image.FORMAT_RGBA8)
 	_weap_w = _weap_img.get_width()
 	_weap_bytes = _weap_img.get_data()
 	return true
 
 
-static func _load_rgba_image(res_path: String) -> Image:
-	var img: Image = null
-	if ResourceLoader.exists(res_path):
-		var tex := load(res_path) as Texture2D
-		if tex != null:
-			img = tex.get_image()
-	if img == null:
-		img = Image.load_from_file(ProjectSettings.globalize_path(res_path))
-	if img == null:
-		return null
-	if img.get_format() != Image.FORMAT_RGBA8:
-		img = img.duplicate() as Image
-		img.convert(Image.FORMAT_RGBA8)
-	return img
-
-
 static func config_key(cfg: Dictionary) -> String:
 	var tc: Color = cfg.get("team_color", Color(0.78, 0.16, 0.14))
-	return "%s|%s|%s|%s|%d|%d|%02x%02x%02x" % [
+	return "%s|%s|%s|%s|%d|%d|%s" % [
 		str(cfg.get("height", "average")),
 		str(cfg.get("weight", "athletic")),
 		str(cfg.get("helmet", "pompeii")),
 		str(cfg.get("weapon", "pompeii")),
-		clampi(int(cfg.get("tier", 1)), 0, 3),
+		int(cfg.get("tier", 1)),
 		1 if bool(cfg.get("plume", true)) else 0,
-		int(round(tc.r * 255.0)),
-		int(round(tc.g * 255.0)),
-		int(round(tc.b * 255.0)),
+		tc.to_html(false),
 	]
 
 
 static func _make_ramp_bytes(base: Color) -> PackedByteArray:
-	var mults := [0.28, 0.42, 0.56, 0.72, 0.88, 1.04, 1.22, 1.42]
 	var out := PackedByteArray()
 	out.resize(24)
+	var dark := base.darkened(0.68)
+	var light := base.lightened(0.55)
 	for i in 8:
-		var m: float = mults[i]
-		var add: float = 0.08 if m > 1.1 else 0.0
-		out[i * 3 + 0] = clampi(int(round((base.r * m + add) * 255.0)), 0, 255)
-		out[i * 3 + 1] = clampi(int(round((base.g * m + add) * 255.0)), 0, 255)
-		out[i * 3 + 2] = clampi(int(round((base.b * m + add) * 255.0)), 0, 255)
+		var t := float(i) / 7.0
+		var c := dark.lerp(base, t / 0.55) if t < 0.55 else base.lerp(light, (t - 0.55) / 0.45)
+		out[i * 3 + 0] = c.r8
+		out[i * 3 + 1] = c.g8
+		out[i * 3 + 2] = c.b8
 	return out
 
 
@@ -179,28 +176,21 @@ static func _colors_to_bytes(arr: Array) -> PackedByteArray:
 	return out
 
 
-static func get_texture(cfg: Dictionary) -> Texture2D:
-	if not ensure_loaded():
-		return null
-	var key := config_key(cfg)
-	if _tex_cache.has(key):
-		return _tex_cache[key]
+static func _touch_cache_key(key: String) -> void:
+	var pos := _cache_order.find(key)
+	if pos >= 0:
+		_cache_order.remove_at(pos)
+	_cache_order.append(key)
+	while _cache_order.size() > MAX_CACHE_ENTRIES:
+		var evict: String = _cache_order.pop_front()
+		_frame_cache.erase(evict)
+		_flash_frame_cache.erase(evict)
+		_palette_cache.erase(evict)
 
-	var fw: int = int(_meta["frame_w"])
-	var fh: int = int(_meta["frame_h"])
-	var cols: int = int(_meta["cols"])
-	var anchor_arr: Array = _meta["anchor"]
-	var ay: float = float(anchor_arr[1])
-	var frames_arr: Array = _meta["frames"]
-	var hc: int = int(_meta["helmet_cell"])
-	var wc: Array = _meta["weapon_cell"]
-	var ww: int = int(wc[0])
-	var wh: int = int(wc[1])
-	var whilt: Array = _meta["weapon_hilt"]
-	var whx: float = float(whilt[0])
-	var why: float = float(whilt[1])
-	var ref_len: float = maxf(float(_meta.get("weapon_ref_len", 50.0)), 12.0)
 
+static func _get_palette(key: String, cfg: Dictionary) -> Dictionary:
+	if _palette_cache.has(key):
+		return _palette_cache[key]
 	var height_key := str(cfg.get("height", "average"))
 	var weight_key := str(cfg.get("weight", "athletic"))
 	var helm_style := str(cfg.get("helmet", "pompeii"))
@@ -211,358 +201,417 @@ static func get_texture(cfg: Dictionary) -> Texture2D:
 
 	var wx := 0.86 if weight_key == "lean" else (1.18 if weight_key == "heavy" else 1.0)
 	var hy := 0.91 if height_key == "short" else (1.11 if height_key == "tall" else 1.0)
-	var inv_wx := 1.0 / wx
-	var inv_hy := 1.0 / hy
-
-	var skin_b := _colors_to_bytes(SKIN_RAMP)
-	var cloth_b := _make_ramp_bytes(team_col)
-	var bronze_b := _colors_to_bytes(TIER_BRONZE[tier])
-	var gold_b := _colors_to_bytes(TIER_BRONZE[3])
-	var steel_b := _colors_to_bytes(TIER_STEEL[tier])
-	var silver_b := _colors_to_bytes(TIER_STEEL[2])
-	var sh_field_b := _make_ramp_bytes(TIER_SHIELD_BASE[tier])
 	var plume_base := Color(0.86, 0.28, 0.22) if (team_col.r > 0.55 and team_col.g < 0.30) else team_col.lightened(0.18)
-	var plume_b := _make_ramp_bytes(plume_base)
-
 	var helm_idx := HELMET_OPTIONS.find(helm_style)
 	if helm_idx < 0: helm_idx = 0
 	var weap_idx := WEAPON_OPTIONS.find(weap_style)
 	if weap_idx < 0: weap_idx = 0
 
+	var pal := {
+		"wx": wx, "hy": hy, "inv_wx": 1.0 / wx, "inv_hy": 1.0 / hy,
+		"helm_style": helm_style, "weap_style": weap_style,
+		"helm_idx": helm_idx, "weap_idx": weap_idx,
+		"tier": tier, "show_plume": show_plume,
+		"skin_b": _colors_to_bytes(SKIN_RAMP),
+		"cloth_b": _make_ramp_bytes(team_col),
+		"bronze_b": _colors_to_bytes(TIER_BRONZE[tier]),
+		"gold_b": _colors_to_bytes(TIER_BRONZE[3]),
+		"steel_b": _colors_to_bytes(TIER_STEEL[tier]),
+		"silver_b": _colors_to_bytes(TIER_STEEL[2]),
+		"sh_field_b": _make_ramp_bytes(TIER_SHIELD_BASE[tier]),
+		"plume_b": _make_ramp_bytes(plume_base),
+	}
+	_palette_cache[key] = pal
+	return pal
+
+
+## Composites a single frame lazily on demand and caches its ImageTexture.
+static func get_frame_texture(cfg: Dictionary, frame_idx: int) -> Texture2D:
+	if not ensure_loaded():
+		return null
+	var frames_arr: Array = _meta["frames"]
+	var fi := clampi(frame_idx, 0, frames_arr.size() - 1)
+	var key := config_key(cfg)
+	if _frame_cache.has(key):
+		var cfg_frames: Dictionary = _frame_cache[key]
+		if cfg_frames.has(fi):
+			return cfg_frames[fi]
+	else:
+		_frame_cache[key] = {}
+		_flash_frame_cache[key] = {}
+		_touch_cache_key(key)
+
+	var pal := _get_palette(key, cfg)
+	var fw: int = int(_meta["frame_w"])
+	var fh: int = int(_meta["frame_h"])
+	var anchor_arr: Array = _meta["anchor"]
+	var ay: float = float(anchor_arr[1])
+	var hc: int = int(_meta["helmet_cell"])
+	var wc: Array = _meta["weapon_cell"]
+	var ww: int = int(wc[0])
+	var wh: int = int(wc[1])
+	var whilt: Array = _meta["weapon_hilt"]
+	var whx: float = float(whilt[0])
+	var why: float = float(whilt[1])
+	var ref_len: float = maxf(float(_meta.get("weapon_ref_len", 50.0)), 12.0)
+	var rsc := resolution_scale()
+	var hand_occ_r2 := 22.0 * rsc * rsc
+
+	var wx: float = float(pal["wx"])
+	var hy: float = float(pal["hy"])
+	var inv_wx: float = float(pal["inv_wx"])
+	var inv_hy: float = float(pal["inv_hy"])
+	var helm_style: String = str(pal["helm_style"])
+	var weap_style: String = str(pal["weap_style"])
+	var helm_idx: int = int(pal["helm_idx"])
+	var weap_idx: int = int(pal["weap_idx"])
+	var tier: int = int(pal["tier"])
+	var show_plume: bool = bool(pal["show_plume"])
+	var skin_b: PackedByteArray = pal["skin_b"]
+	var cloth_b: PackedByteArray = pal["cloth_b"]
+	var bronze_b: PackedByteArray = pal["bronze_b"]
+	var gold_b: PackedByteArray = pal["gold_b"]
+	var steel_b: PackedByteArray = pal["steel_b"]
+	var silver_b: PackedByteArray = pal["silver_b"]
+	var sh_field_b: PackedByteArray = pal["sh_field_b"]
+	var plume_b: PackedByteArray = pal["plume_b"]
+
+	var fm: Dictionary = frames_arr[fi]
+	var body_d: Dictionary = fm["body"]
+	var head_d: Dictionary = fm["head"]
+	var weap_d: Dictionary = fm["weapon"]
+	var shld_d: Dictionary = fm["shield"]
+	var bcx: float = float(body_d["cx"])
+
+	# Source packing rect: [px, py, pw, ph, ox, oy] in packed atlas (fallback to grid if v2)
+	var px0 := 0
+	var py0 := 0
+	var pw := fw
+	var ph := fh
+	var pox := 0
+	var poy := 0
+	if fm.has("pack"):
+		var pk: Array = fm["pack"]
+		px0 = int(pk[0])
+		py0 = int(pk[1])
+		pw = int(pk[2])
+		ph = int(pk[3])
+		pox = int(pk[4])
+		poy = int(pk[5])
+	else:
+		var cols: int = int(_meta.get("cols", 16))
+		px0 = (fi % cols) * fw
+		py0 = int(fi / cols) * fh
+	var p_x1 := pox + pw
+	var p_y1 := poy + ph
+
 	var out_bytes := PackedByteArray()
-	out_bytes.resize(_atlas_w * _atlas_h * 4)
+	out_bytes.resize(fw * fh * 4)
 	var z_buf := PackedByteArray()
 	z_buf.resize(fw * fh)
 
-	for fi in frames_arr.size():
-		var fm: Dictionary = frames_arr[fi]
-		var body_d: Dictionary = fm["body"]
-		var head_d: Dictionary = fm["head"]
-		var weap_d: Dictionary = fm["weapon"]
-		var shld_d: Dictionary = fm["shield"]
-		var bcx: float = float(body_d["cx"])
+	var out_x0 := fw - 1
+	var out_y0 := fh - 1
+	var out_x1 := 0
+	var out_y1 := 0
 
-		var fr := int(fi / cols)
-		var fc := fi % cols
-		var cell_x0 := fc * fw
-		var cell_y0 := fr * fh
-		z_buf.fill(0)
+	# 1. Body slots (2=skin, 3=cloth, 4=armour) within tight warped bbox
+	var bbox: Array = fm.get("bbox", [0, 0, fw - 1, fh - 1])
+	if int(bbox[2]) >= int(bbox[0]):
+		var by0 := maxi(0, int(floor(ay + (float(bbox[1]) - ay) * hy)) - 1)
+		var by1 := mini(fh - 1, int(ceil(ay + (float(bbox[3]) - ay) * hy)) + 1)
+		var bx0 := maxi(0, int(floor(bcx + (float(bbox[0]) - bcx) * wx)) - 1)
+		var bx1 := mini(fw - 1, int(ceil(bcx + (float(bbox[2]) - bcx) * wx)) + 1)
+		if bx0 < out_x0: out_x0 = bx0
+		if by0 < out_y0: out_y0 = by0
+		if bx1 > out_x1: out_x1 = bx1
+		if by1 > out_y1: out_y1 = by1
+		for ly in range(by0, by1 + 1):
+			var sy := int(round(ay + (float(ly) - ay) * inv_hy))
+			if sy < poy or sy >= p_y1: continue
+			var src_row := (py0 + sy - poy) * _atlas_w + px0 - pox
+			var dst_row := ly * fw
+			for lx in range(bx0, bx1 + 1):
+				var sx := int(round(bcx + (float(lx) - bcx) * inv_wx))
+				if sx < pox or sx >= p_x1: continue
+				var s_off := (src_row + sx) * 4
+				if _atlas_bytes[s_off + 3] == 0: continue
+				var sid := _atlas_bytes[s_off]
+				if sid < 2 or sid > 4: continue
+				var lidx := ((int(_atlas_bytes[s_off + 1]) * 7 + 127) >> 8) * 3
+				var ramp := skin_b if sid == 2 else (cloth_b if sid == 3 else bronze_b)
+				var d_off := (dst_row + lx) * 4
+				out_bytes[d_off] = ramp[lidx]
+				out_bytes[d_off + 1] = ramp[lidx + 1]
+				out_bytes[d_off + 2] = ramp[lidx + 2]
+				out_bytes[d_off + 3] = 255
+				z_buf[dst_row + lx] = sid
 
-		var out_x0 := fw - 1
-		var out_y0 := fh - 1
-		var out_x1 := 0
-		var out_y1 := 0
+	# 2. Helmet + Optional Plume (undistorted, anchored to warped head)
+	if bool(head_d["visible"]):
+		var raw_cx: float = float(head_d["cx"])
+		var raw_cy: float = float(head_d["cy"])
+		var h_cx := bcx + (raw_cx - bcx) * wx
+		var h_cy := ay + (raw_cy - ay) * hy
+		var hdx := int(round(h_cx - raw_cx))
+		var hdy := int(round(h_cy - raw_cy))
+		if show_plume:
+			var pbox: Array = fm.get("pbox", [0, 0, -1, -1])
+			if int(pbox[2]) >= int(pbox[0]):
+				var ply0 := maxi(poy, int(pbox[1]))
+				var ply1 := mini(p_y1 - 1, int(pbox[3]))
+				var plx0 := maxi(pox, int(pbox[0]))
+				var plx1 := mini(p_x1 - 1, int(pbox[2]))
+				out_x0 = mini(out_x0, maxi(0, plx0 + hdx))
+				out_y0 = mini(out_y0, maxi(0, ply0 + hdy))
+				out_x1 = maxi(out_x1, mini(fw - 1, plx1 + hdx))
+				out_y1 = maxi(out_y1, mini(fh - 1, ply1 + hdy))
+				for ly in range(ply0, ply1 + 1):
+					var ny := ly + hdy
+					if ny < 0 or ny >= fh: continue
+					var src_row := (py0 + ly - poy) * _atlas_w + px0 - pox
+					var dst_row := ny * fw
+					for lx in range(plx0, plx1 + 1):
+						var s_off := (src_row + lx) * 4
+						if _atlas_bytes[s_off + 3] == 0 or _atlas_bytes[s_off] != 6: continue
+						var nx := lx + hdx
+						if nx < 0 or nx >= fw: continue
+						var lidx := ((int(_atlas_bytes[s_off + 1]) * 7 + 127) >> 8) * 3
+						var d_off := (dst_row + nx) * 4
+						out_bytes[d_off] = plume_b[lidx]
+						out_bytes[d_off + 1] = plume_b[lidx + 1]
+						out_bytes[d_off + 2] = plume_b[lidx + 2]
+						out_bytes[d_off + 3] = 255
+						z_buf[dst_row + nx] = 6
+		if helm_style == "pompeii":
+			var hbox: Array = fm.get("hbox", [0, 0, -1, -1])
+			if int(hbox[2]) >= int(hbox[0]):
+				var hy0 := maxi(poy, int(hbox[1]))
+				var hy1 := mini(p_y1 - 1, int(hbox[3]))
+				var hx0 := maxi(pox, int(hbox[0]))
+				var hx1 := mini(p_x1 - 1, int(hbox[2]))
+				out_x0 = mini(out_x0, maxi(0, hx0 + hdx))
+				out_y0 = mini(out_y0, maxi(0, hy0 + hdy))
+				out_x1 = maxi(out_x1, mini(fw - 1, hx1 + hdx))
+				out_y1 = maxi(out_y1, mini(fh - 1, hy1 + hdy))
+				for ly in range(hy0, hy1 + 1):
+					var ny := ly + hdy
+					if ny < 0 or ny >= fh: continue
+					var src_row := (py0 + ly - poy) * _atlas_w + px0 - pox
+					var dst_row := ny * fw
+					for lx in range(hx0, hx1 + 1):
+						var s_off := (src_row + lx) * 4
+						if _atlas_bytes[s_off + 3] == 0 or _atlas_bytes[s_off] != 5: continue
+						var nx := lx + hdx
+						if nx < 0 or nx >= fw: continue
+						var lidx := ((int(_atlas_bytes[s_off + 1]) * 7 + 127) >> 8) * 3
+						var d_off := (dst_row + nx) * 4
+						out_bytes[d_off] = bronze_b[lidx]
+						out_bytes[d_off + 1] = bronze_b[lidx + 1]
+						out_bytes[d_off + 2] = bronze_b[lidx + 2]
+						out_bytes[d_off + 3] = 255
+						z_buf[dst_row + nx] = 5
+		else:
+			var ang := deg_to_rad(float(head_d["angle_deg"]))
+			var ca := cos(ang)
+			var sa := sin(ang)
+			var half := float(hc) * 0.5
+			var hx_off := helm_idx * hc
+			var hrad := int(ceil(half * 1.42))
+			var y_min := maxi(0, int(floor(h_cy)) - hrad)
+			var y_max := mini(fh - 1, int(ceil(h_cy)) + hrad)
+			var x_min := maxi(0, int(floor(h_cx)) - hrad)
+			var x_max := mini(fw - 1, int(ceil(h_cx)) + hrad)
+			out_x0 = mini(out_x0, x_min)
+			out_y0 = mini(out_y0, y_min)
+			out_x1 = maxi(out_x1, x_max)
+			out_y1 = maxi(out_y1, y_max)
+			for ry in range(y_min, y_max + 1):
+				var dy_h := float(ry) - h_cy
+				var dst_row := ry * fw
+				for rx in range(x_min, x_max + 1):
+					var dx_h := float(rx) - h_cx
+					var px := int(round(dx_h * ca + dy_h * sa + half))
+					var py := int(round(-dx_h * sa + dy_h * ca + half))
+					if px < 0 or px >= hc or py < 0 or py >= hc: continue
+					var h_off := (py * _helm_w + hx_off + px) * 4
+					if _helm_bytes[h_off + 3] == 0: continue
+					var hs := _helm_bytes[h_off]
+					if hs == 0: continue
+					var d_off := (dst_row + rx) * 4
+					if hs == 1:
+						out_bytes[d_off] = OUTLINE_R
+						out_bytes[d_off + 1] = OUTLINE_G
+						out_bytes[d_off + 2] = OUTLINE_B
+					else:
+						var lidx := ((int(_helm_bytes[h_off + 1]) * 7 + 127) >> 8) * 3
+						out_bytes[d_off] = bronze_b[lidx]
+						out_bytes[d_off + 1] = bronze_b[lidx + 1]
+						out_bytes[d_off + 2] = bronze_b[lidx + 2]
+					out_bytes[d_off + 3] = 255
+					z_buf[dst_row + rx] = 5
 
-		# 1. Body slots (2=skin, 3=cloth, 4=armour) within tight warped bbox
-		var bbox: Array = fm.get("bbox", [0, 0, fw - 1, fh - 1])
-		if int(bbox[2]) >= int(bbox[0]):
-			var by0 := maxi(0, int(floor(ay + (float(bbox[1]) - ay) * hy)) - 1)
-			var by1 := mini(fh - 1, int(ceil(ay + (float(bbox[3]) - ay) * hy)) + 1)
-			var bx0 := maxi(0, int(floor(bcx + (float(bbox[0]) - bcx) * wx)) - 1)
-			var bx1 := mini(fw - 1, int(ceil(bcx + (float(bbox[2]) - bcx) * wx)) + 1)
-			if bx0 < out_x0: out_x0 = bx0
-			if by0 < out_y0: out_y0 = by0
-			if bx1 > out_x1: out_x1 = bx1
-			if by1 > out_y1: out_y1 = by1
-			for ly in range(by0, by1 + 1):
-				var sy := int(round(ay + (float(ly) - ay) * inv_hy))
-				if sy < 0 or sy >= fh: continue
-				var src_row := (cell_y0 + sy) * _atlas_w + cell_x0
-				var dst_row := (cell_y0 + ly) * _atlas_w + cell_x0
-				var z_row := ly * fw
-				for lx in range(bx0, bx1 + 1):
-					var sx := int(round(bcx + (float(lx) - bcx) * inv_wx))
-					if sx < 0 or sx >= fw: continue
-					var s_off := (src_row + sx) * 4
-					if _atlas_bytes[s_off + 3] == 0: continue
-					var sid := _atlas_bytes[s_off]
-					if sid < 2 or sid > 4: continue
+	# 3. Shield (undistorted, anchored to warped shield center, with tier emblems)
+	if bool(shld_d["visible"]):
+		var sbox: Array = fm.get("sbox", [0, 0, -1, -1])
+		if int(sbox[2]) >= int(sbox[0]):
+			var raw_sx: float = float(shld_d["cx"])
+			var raw_sy: float = float(shld_d["cy"])
+			var sdx := int(round(bcx + (raw_sx - bcx) * wx - raw_sx))
+			var sdy := int(round(ay + (raw_sy - ay) * hy - raw_sy))
+			var sy0 := maxi(poy, int(sbox[1]))
+			var sy1 := mini(p_y1 - 1, int(sbox[3]))
+			var sx0 := maxi(pox, int(sbox[0]))
+			var sx1 := mini(p_x1 - 1, int(sbox[2]))
+			out_x0 = mini(out_x0, maxi(0, sx0 + sdx))
+			out_y0 = mini(out_y0, maxi(0, sy0 + sdy))
+			out_x1 = maxi(out_x1, mini(fw - 1, sx1 + sdx))
+			out_y1 = maxi(out_y1, mini(fh - 1, sy1 + sdy))
+			for ly in range(sy0, sy1 + 1):
+				var ny := ly + sdy
+				if ny < 0 or ny >= fh: continue
+				var src_row := (py0 + ly - poy) * _atlas_w + px0 - pox
+				var dst_row := ny * fw
+				for lx in range(sx0, sx1 + 1):
+					var s_off := (src_row + lx) * 4
+					if _atlas_bytes[s_off + 3] == 0 or _atlas_bytes[s_off] != 7: continue
+					var nx := lx + sdx
+					if nx < 0 or nx >= fw: continue
+					var code := _atlas_bytes[s_off + 2]
 					var lidx := ((int(_atlas_bytes[s_off + 1]) * 7 + 127) >> 8) * 3
-					var ramp := skin_b if sid == 2 else (cloth_b if sid == 3 else bronze_b)
-					var d_off := (dst_row + lx) * 4
+					var ramp := sh_field_b
+					if code >= 190:
+						ramp = bronze_b
+					elif tier >= 1 and code == 160:
+						ramp = bronze_b
+					elif tier >= 2 and code == 100:
+						ramp = gold_b if tier == 3 else silver_b
+					var d_off := (dst_row + nx) * 4
 					out_bytes[d_off] = ramp[lidx]
 					out_bytes[d_off + 1] = ramp[lidx + 1]
 					out_bytes[d_off + 2] = ramp[lidx + 2]
 					out_bytes[d_off + 3] = 255
-					z_buf[z_row + lx] = sid
+					z_buf[dst_row + nx] = 7
 
-		# 2. Helmet + Optional Plume (undistorted, anchored to warped head!)
-		if bool(head_d["visible"]):
-			var raw_cx: float = float(head_d["cx"])
-			var raw_cy: float = float(head_d["cy"])
-			var h_cx := bcx + (raw_cx - bcx) * wx
-			var h_cy := ay + (raw_cy - ay) * hy
-			var hdx := int(round(h_cx - raw_cx))
-			var hdy := int(round(h_cy - raw_cy))
-			if show_plume:
-				var pbox: Array = fm.get("pbox", [0, 0, -1, -1])
-				if int(pbox[2]) >= int(pbox[0]):
-					var py0 := int(pbox[1])
-					var py1 := int(pbox[3])
-					var px0 := int(pbox[0])
-					var px1 := int(pbox[2])
-					out_x0 = mini(out_x0, maxi(0, px0 + hdx))
-					out_y0 = mini(out_y0, maxi(0, py0 + hdy))
-					out_x1 = maxi(out_x1, mini(fw - 1, px1 + hdx))
-					out_y1 = maxi(out_y1, mini(fh - 1, py1 + hdy))
-					for ly in range(py0, py1 + 1):
-						var ny := ly + hdy
-						if ny < 0 or ny >= fh: continue
-						var src_row := (cell_y0 + ly) * _atlas_w + cell_x0
-						var dst_row := (cell_y0 + ny) * _atlas_w + cell_x0
-						var z_row := ny * fw
-						for lx in range(px0, px1 + 1):
-							var s_off := (src_row + lx) * 4
-							if _atlas_bytes[s_off + 3] == 0 or _atlas_bytes[s_off] != 6: continue
-							var nx := lx + hdx
-							if nx < 0 or nx >= fw: continue
-							var lidx := ((int(_atlas_bytes[s_off + 1]) * 7 + 127) >> 8) * 3
-							var d_off := (dst_row + nx) * 4
-							out_bytes[d_off] = plume_b[lidx]
-							out_bytes[d_off + 1] = plume_b[lidx + 1]
-							out_bytes[d_off + 2] = plume_b[lidx + 2]
-							out_bytes[d_off + 3] = 255
-							z_buf[z_row + nx] = 6
-			if helm_style == "pompeii":
-				var hbox: Array = fm.get("hbox", [0, 0, -1, -1])
-				if int(hbox[2]) >= int(hbox[0]):
-					var hy0 := int(hbox[1])
-					var hy1 := int(hbox[3])
-					var hx0 := int(hbox[0])
-					var hx1 := int(hbox[2])
-					out_x0 = mini(out_x0, maxi(0, hx0 + hdx))
-					out_y0 = mini(out_y0, maxi(0, hy0 + hdy))
-					out_x1 = maxi(out_x1, mini(fw - 1, hx1 + hdx))
-					out_y1 = maxi(out_y1, mini(fh - 1, hy1 + hdy))
-					for ly in range(hy0, hy1 + 1):
-						var ny := ly + hdy
-						if ny < 0 or ny >= fh: continue
-						var src_row := (cell_y0 + ly) * _atlas_w + cell_x0
-						var dst_row := (cell_y0 + ny) * _atlas_w + cell_x0
-						var z_row := ny * fw
-						for lx in range(hx0, hx1 + 1):
-							var s_off := (src_row + lx) * 4
-							if _atlas_bytes[s_off + 3] == 0 or _atlas_bytes[s_off] != 5: continue
-							var nx := lx + hdx
-							if nx < 0 or nx >= fw: continue
-							var lidx := ((int(_atlas_bytes[s_off + 1]) * 7 + 127) >> 8) * 3
-							var d_off := (dst_row + nx) * 4
-							out_bytes[d_off] = bronze_b[lidx]
-							out_bytes[d_off + 1] = bronze_b[lidx + 1]
-							out_bytes[d_off + 2] = bronze_b[lidx + 2]
-							out_bytes[d_off + 3] = 255
-							z_buf[z_row + nx] = 5
-			else:
-				var ang := deg_to_rad(float(head_d["angle_deg"]))
-				var ca := cos(ang)
-				var sa := sin(ang)
-				var half := float(hc) * 0.5
-				var hx_off := helm_idx * hc
-				var hrad := int(ceil(half * 1.42))
-				var y_min := maxi(0, int(floor(h_cy)) - hrad)
-				var y_max := mini(fh - 1, int(ceil(h_cy)) + hrad)
-				var x_min := maxi(0, int(floor(h_cx)) - hrad)
-				var x_max := mini(fw - 1, int(ceil(h_cx)) + hrad)
-				out_x0 = mini(out_x0, x_min)
-				out_y0 = mini(out_y0, y_min)
-				out_x1 = maxi(out_x1, x_max)
-				out_y1 = maxi(out_y1, y_max)
-				for ry in range(y_min, y_max + 1):
-					var dy_h := float(ry) - h_cy
-					var dst_row := (cell_y0 + ry) * _atlas_w + cell_x0
-					var z_row := ry * fw
-					for rx in range(x_min, x_max + 1):
-						var dx_h := float(rx) - h_cx
-						var px := int(round(dx_h * ca + dy_h * sa + half))
-						var py := int(round(-dx_h * sa + dy_h * ca + half))
-						if px < 0 or px >= hc or py < 0 or py >= hc: continue
-						var h_off := (py * _helm_w + hx_off + px) * 4
-						if _helm_bytes[h_off + 3] == 0: continue
-						var hs := _helm_bytes[h_off]
-						if hs == 0: continue
-						var d_off := (dst_row + rx) * 4
-						if hs == 1:
-							out_bytes[d_off] = OUTLINE_R
-							out_bytes[d_off + 1] = OUTLINE_G
-							out_bytes[d_off + 2] = OUTLINE_B
-						else:
-							var lidx := ((int(_helm_bytes[h_off + 1]) * 7 + 127) >> 8) * 3
-							out_bytes[d_off] = bronze_b[lidx]
-							out_bytes[d_off + 1] = bronze_b[lidx + 1]
-							out_bytes[d_off + 2] = bronze_b[lidx + 2]
-						out_bytes[d_off + 3] = 255
-						z_buf[z_row + rx] = 5
-
-		# 3. Shield (undistorted, anchored to warped shield center, with tier emblems!)
-		if bool(shld_d["visible"]):
-			var sbox: Array = fm.get("sbox", [0, 0, -1, -1])
-			if int(sbox[2]) >= int(sbox[0]):
-				var raw_sx: float = float(shld_d["cx"])
-				var raw_sy: float = float(shld_d["cy"])
-				var sdx := int(round(bcx + (raw_sx - bcx) * wx - raw_sx))
-				var sdy := int(round(ay + (raw_sy - ay) * hy - raw_sy))
-				var sy0 := int(sbox[1])
-				var sy1 := int(sbox[3])
-				var sx0 := int(sbox[0])
-				var sx1 := int(sbox[2])
-				out_x0 = mini(out_x0, maxi(0, sx0 + sdx))
-				out_y0 = mini(out_y0, maxi(0, sy0 + sdy))
-				out_x1 = maxi(out_x1, mini(fw - 1, sx1 + sdx))
-				out_y1 = maxi(out_y1, mini(fh - 1, sy1 + sdy))
-				for ly in range(sy0, sy1 + 1):
-					var ny := ly + sdy
+	# 4. Weapon (undistorted, anchored to warped hilt)
+	if bool(weap_d["visible"]):
+		var raw_hx: float = float(weap_d["hx"])
+		var raw_hy: float = float(weap_d["hy"])
+		var w_hx := bcx + (raw_hx - bcx) * wx
+		var w_hy := ay + (raw_hy - ay) * hy
+		if weap_style == "pompeii":
+			var wbox: Array = fm.get("wbox", [0, 0, -1, -1])
+			if int(wbox[2]) >= int(wbox[0]):
+				var dx := int(round(w_hx - raw_hx))
+				var dy := int(round(w_hy - raw_hy))
+				var wy0_b := maxi(poy, int(wbox[1]))
+				var wy1_b := mini(p_y1 - 1, int(wbox[3]))
+				var wx0_b := maxi(pox, int(wbox[0]))
+				var wx1_b := mini(p_x1 - 1, int(wbox[2]))
+				out_x0 = mini(out_x0, maxi(0, wx0_b + dx))
+				out_y0 = mini(out_y0, maxi(0, wy0_b + dy))
+				out_x1 = maxi(out_x1, mini(fw - 1, wx1_b + dx))
+				out_y1 = maxi(out_y1, mini(fh - 1, wy1_b + dy))
+				for ly in range(wy0_b, wy1_b + 1):
+					var ny := ly + dy
 					if ny < 0 or ny >= fh: continue
-					var src_row := (cell_y0 + ly) * _atlas_w + cell_x0
-					var dst_row := (cell_y0 + ny) * _atlas_w + cell_x0
-					var z_row := ny * fw
-					for lx in range(sx0, sx1 + 1):
+					var src_row := (py0 + ly - poy) * _atlas_w + px0 - pox
+					var dst_row := ny * fw
+					for lx in range(wx0_b, wx1_b + 1):
 						var s_off := (src_row + lx) * 4
-						if _atlas_bytes[s_off + 3] == 0 or _atlas_bytes[s_off] != 7: continue
-						var nx := lx + sdx
+						if _atlas_bytes[s_off + 3] == 0 or _atlas_bytes[s_off] != 8: continue
+						var nx := lx + dx
 						if nx < 0 or nx >= fw: continue
-						var code := _atlas_bytes[s_off + 2]
 						var lidx := ((int(_atlas_bytes[s_off + 1]) * 7 + 127) >> 8) * 3
-						var ramp := sh_field_b
-						if code >= 190:
-							ramp = bronze_b
-						elif tier >= 1 and code == 160:
-							ramp = bronze_b
-						elif tier >= 2 and code == 100:
-							ramp = gold_b if tier == 3 else silver_b
 						var d_off := (dst_row + nx) * 4
+						out_bytes[d_off] = steel_b[lidx]
+						out_bytes[d_off + 1] = steel_b[lidx + 1]
+						out_bytes[d_off + 2] = steel_b[lidx + 2]
+						out_bytes[d_off + 3] = 255
+						z_buf[dst_row + nx] = 8
+		else:
+			var ang := deg_to_rad(float(weap_d["angle_deg"]))
+			var ca := cos(ang)
+			var sa := sin(ang)
+			var len_ratio := clampf(float(weap_d["length"]) / ref_len, 0.50, 1.10)
+			var inv_len := 1.0 / len_ratio
+			var wy0 := weap_idx * wh
+			var rad := int(ceil(float(ww) * len_ratio + float(wh) * 0.6))
+			var y_min := maxi(0, int(floor(w_hy)) - rad)
+			var y_max := mini(fh - 1, int(ceil(w_hy)) + rad)
+			var x_min := maxi(0, int(floor(w_hx)) - rad)
+			var x_max := mini(fw - 1, int(ceil(w_hx)) + rad)
+			out_x0 = mini(out_x0, x_min)
+			out_y0 = mini(out_y0, y_min)
+			out_x1 = maxi(out_x1, x_max)
+			out_y1 = maxi(out_y1, y_max)
+			for ry in range(y_min, y_max + 1):
+				var dy_w := float(ry) - w_hy
+				var dst_row := ry * fw
+				for rx in range(x_min, x_max + 1):
+					var dx_w := float(rx) - w_hx
+					var lx_p := (dx_w * ca + dy_w * sa) * inv_len
+					var ly_p := -dx_w * sa + dy_w * ca
+					var px := int(round(lx_p + whx))
+					var py := int(round(ly_p + why))
+					if px < 0 or px >= ww or py < 0 or py >= wh: continue
+					var w_off := ((wy0 + py) * _weap_w + px) * 4
+					if _weap_bytes[w_off + 3] == 0: continue
+					var ws := _weap_bytes[w_off]
+					if ws == 0: continue
+					if z_buf[dst_row + rx] == 2 and (dx_w * dx_w + dy_w * dy_w) < hand_occ_r2:
+						continue
+					var d_off := (dst_row + rx) * 4
+					if ws == 1:
+						out_bytes[d_off] = OUTLINE_R
+						out_bytes[d_off + 1] = OUTLINE_G
+						out_bytes[d_off + 2] = OUTLINE_B
+					else:
+						var lidx := ((int(_weap_bytes[w_off + 1]) * 7 + 127) >> 8) * 3
+						var ramp := steel_b if ws == 8 else (bronze_b if ws == 9 else skin_b)
 						out_bytes[d_off] = ramp[lidx]
 						out_bytes[d_off + 1] = ramp[lidx + 1]
 						out_bytes[d_off + 2] = ramp[lidx + 2]
-						out_bytes[d_off + 3] = 255
-						z_buf[z_row + nx] = 7
-
-		# 4. Weapon (undistorted, anchored to warped hilt, drawn cleanly in front of shield edge with hand occlusion!)
-		if bool(weap_d["visible"]):
-			var raw_hx: float = float(weap_d["hx"])
-			var raw_hy: float = float(weap_d["hy"])
-			var w_hx := bcx + (raw_hx - bcx) * wx
-			var w_hy := ay + (raw_hy - ay) * hy
-			if weap_style == "pompeii":
-				var wbox: Array = fm.get("wbox", [0, 0, -1, -1])
-				if int(wbox[2]) >= int(wbox[0]):
-					var dx := int(round(w_hx - raw_hx))
-					var dy := int(round(w_hy - raw_hy))
-					var wy0_b := int(wbox[1])
-					var wy1_b := int(wbox[3])
-					var wx0_b := int(wbox[0])
-					var wx1_b := int(wbox[2])
-					out_x0 = mini(out_x0, maxi(0, wx0_b + dx))
-					out_y0 = mini(out_y0, maxi(0, wy0_b + dy))
-					out_x1 = maxi(out_x1, mini(fw - 1, wx1_b + dx))
-					out_y1 = maxi(out_y1, mini(fh - 1, wy1_b + dy))
-					for ly in range(wy0_b, wy1_b + 1):
-						var ny := ly + dy
-						if ny < 0 or ny >= fh: continue
-						var src_row := (cell_y0 + ly) * _atlas_w + cell_x0
-						var dst_row := (cell_y0 + ny) * _atlas_w + cell_x0
-						var z_row := ny * fw
-						for lx in range(wx0_b, wx1_b + 1):
-							var s_off := (src_row + lx) * 4
-							if _atlas_bytes[s_off + 3] == 0 or _atlas_bytes[s_off] != 8: continue
-							var nx := lx + dx
-							if nx < 0 or nx >= fw: continue
-							var lidx := ((int(_atlas_bytes[s_off + 1]) * 7 + 127) >> 8) * 3
-							var d_off := (dst_row + nx) * 4
-							out_bytes[d_off] = steel_b[lidx]
-							out_bytes[d_off + 1] = steel_b[lidx + 1]
-							out_bytes[d_off + 2] = steel_b[lidx + 2]
-							out_bytes[d_off + 3] = 255
-							z_buf[z_row + nx] = 8
-			else:
-				var ang := deg_to_rad(float(weap_d["angle_deg"]))
-				var ca := cos(ang)
-				var sa := sin(ang)
-				var len_ratio := clampf(float(weap_d["length"]) / ref_len, 0.50, 1.10)
-				var inv_len := 1.0 / len_ratio
-				var wy0 := weap_idx * wh
-				var rad := int(ceil(float(ww) * len_ratio + float(wh) * 0.6))
-				var y_min := maxi(0, int(floor(w_hy)) - rad)
-				var y_max := mini(fh - 1, int(ceil(w_hy)) + rad)
-				var x_min := maxi(0, int(floor(w_hx)) - rad)
-				var x_max := mini(fw - 1, int(ceil(w_hx)) + rad)
-				out_x0 = mini(out_x0, x_min)
-				out_y0 = mini(out_y0, y_min)
-				out_x1 = maxi(out_x1, x_max)
-				out_y1 = maxi(out_y1, y_max)
-				for ry in range(y_min, y_max + 1):
-					var dy_w := float(ry) - w_hy
-					var dst_row := (cell_y0 + ry) * _atlas_w + cell_x0
-					var z_row := ry * fw
-					for rx in range(x_min, x_max + 1):
-						var dx_w := float(rx) - w_hx
-						var lx_p := (dx_w * ca + dy_w * sa) * inv_len
-						var ly_p := -dx_w * sa + dy_w * ca
-						var px := int(round(lx_p + whx))
-						var py := int(round(ly_p + why))
-						if px < 0 or px >= ww or py < 0 or py >= wh: continue
-						var w_off := ((wy0 + py) * _weap_w + px) * 4
-						if _weap_bytes[w_off + 3] == 0: continue
-						var ws := _weap_bytes[w_off]
-						if ws == 0: continue
-						if z_buf[z_row + rx] == 2 and (dx_w * dx_w + dy_w * dy_w) < 22.0:
-							continue
-						var d_off := (dst_row + rx) * 4
-						if ws == 1:
-							out_bytes[d_off] = OUTLINE_R
-							out_bytes[d_off + 1] = OUTLINE_G
-							out_bytes[d_off + 2] = OUTLINE_B
-						else:
-							var lidx := ((int(_weap_bytes[w_off + 1]) * 7 + 127) >> 8) * 3
-							var ramp := steel_b if ws == 8 else (bronze_b if ws == 9 else skin_b)
-							out_bytes[d_off] = ramp[lidx]
-							out_bytes[d_off + 1] = ramp[lidx + 1]
-							out_bytes[d_off + 2] = ramp[lidx + 2]
-						out_bytes[d_off + 3] = 255
-						z_buf[z_row + rx] = 8
-
-		# 5. Crisp 1px pixel-art outer outline around final silhouette (only inside tight occupied bbox!)
-		var ox0 := maxi(1, out_x0 - 1)
-		var oy0 := maxi(1, out_y0 - 1)
-		var ox1 := mini(fw - 2, out_x1 + 1)
-		var oy1 := mini(fh - 2, out_y1 + 1)
-		for ly in range(oy0, oy1 + 1):
-			var z_row := ly * fw
-			var dst_row := (cell_y0 + ly) * _atlas_w + cell_x0
-			for lx in range(ox0, ox1 + 1):
-				if z_buf[z_row + lx] != 0: continue
-				if z_buf[z_row + lx - 1] != 0 or z_buf[z_row + lx + 1] != 0 or z_buf[z_row - fw + lx] != 0 or z_buf[z_row + fw + lx] != 0:
-					var d_off := (dst_row + lx) * 4
-					out_bytes[d_off] = OUTLINE_R
-					out_bytes[d_off + 1] = OUTLINE_G
-					out_bytes[d_off + 2] = OUTLINE_B
 					out_bytes[d_off + 3] = 255
+					z_buf[dst_row + rx] = 8
 
-	var out_img := Image.create_from_data(_atlas_w, _atlas_h, false, Image.FORMAT_RGBA8, out_bytes)
+	# 5. Crisp 1px pixel-art outer outline around final silhouette
+	var ox0 := maxi(1, out_x0 - 1)
+	var oy0 := maxi(1, out_y0 - 1)
+	var ox1 := mini(fw - 2, out_x1 + 1)
+	var oy1 := mini(fh - 2, out_y1 + 1)
+	for ly in range(oy0, oy1 + 1):
+		var dst_row := ly * fw
+		for lx in range(ox0, ox1 + 1):
+			if z_buf[dst_row + lx] != 0: continue
+			if z_buf[dst_row + lx - 1] != 0 or z_buf[dst_row + lx + 1] != 0 or z_buf[dst_row - fw + lx] != 0 or z_buf[dst_row + fw + lx] != 0:
+				var d_off := (dst_row + lx) * 4
+				out_bytes[d_off] = OUTLINE_R
+				out_bytes[d_off + 1] = OUTLINE_G
+				out_bytes[d_off + 2] = OUTLINE_B
+				out_bytes[d_off + 3] = 255
+
+	var out_img := Image.create_from_data(fw, fh, false, Image.FORMAT_RGBA8, out_bytes)
 	var tex := ImageTexture.create_from_image(out_img)
-	_cache_put(key, tex, out_bytes)
+	(_frame_cache[key] as Dictionary)[fi] = tex
 	return tex
 
 
-static func _cache_put(key: String, tex: Texture2D, rgba_bytes: PackedByteArray) -> void:
-	_tex_cache[key] = tex
-	_raw_cache[key] = rgba_bytes
-	_cache_order.append(key)
-	while _cache_order.size() > MAX_CACHE_ENTRIES:
-		var evict: String = _cache_order.pop_front()
-		_tex_cache.erase(evict)
-		_raw_cache.erase(evict)
-		_flash_cache.erase(evict)
-
-
-static func get_flash_texture(cfg: Dictionary) -> Texture2D:
-	var key := config_key(cfg)
-	if _flash_cache.has(key):
-		return _flash_cache[key]
-	if not _raw_cache.has(key):
-		get_texture(cfg)
-	if not _raw_cache.has(key):
+static func get_frame_flash_texture(cfg: Dictionary, frame_idx: int) -> Texture2D:
+	if not ensure_loaded():
 		return null
-	var rgba_bytes: PackedByteArray = _raw_cache[key]
+	var frames_arr: Array = _meta["frames"]
+	var fi := clampi(frame_idx, 0, frames_arr.size() - 1)
+	var key := config_key(cfg)
+	if _flash_frame_cache.has(key):
+		var fl_dict: Dictionary = _flash_frame_cache[key]
+		if fl_dict.has(fi):
+			return fl_dict[fi]
+	var base_tex := get_frame_texture(cfg, fi)
+	if base_tex == null:
+		return null
+	var img := base_tex.get_image()
+	var rgba_bytes := img.get_data()
 	var fbytes := PackedByteArray()
 	fbytes.resize(rgba_bytes.size())
 	var i := 0
@@ -574,35 +623,59 @@ static func get_flash_texture(cfg: Dictionary) -> Texture2D:
 			fbytes[i + 2] = 255
 			fbytes[i + 3] = 255
 		i += 4
-	var fimg := Image.create_from_data(_atlas_w, _atlas_h, false, Image.FORMAT_RGBA8, fbytes)
+	var fimg := Image.create_from_data(img.get_width(), img.get_height(), false, Image.FORMAT_RGBA8, fbytes)
 	var ftex := ImageTexture.create_from_image(fimg)
-	_flash_cache[key] = ftex
+	(_flash_frame_cache[key] as Dictionary)[fi] = ftex
 	return ftex
 
 
-static func frame_rect(frame_idx: int) -> Rect2:
+## Backwards-compatible entry point: returns lazily composited guard frame (0).
+static func get_texture(cfg: Dictionary) -> Texture2D:
+	return get_frame_texture(cfg, 0)
+
+
+static func get_flash_texture(cfg: Dictionary) -> Texture2D:
+	return get_frame_flash_texture(cfg, 0)
+
+
+static func get_cache_stats() -> Dictionary:
+	var cached_frames := 0
+	var cached_flash := 0
+	for k in _frame_cache.keys():
+		cached_frames += (_frame_cache[k] as Dictionary).size()
+	for k in _flash_frame_cache.keys():
+		cached_flash += (_flash_frame_cache[k] as Dictionary).size()
+	var fw: int = int(_meta.get("frame_w", 240))
+	var fh: int = int(_meta.get("frame_h", 216))
+	var frame_bytes := fw * fh * 4
+	var source_bytes := _atlas_bytes.size() + _helm_bytes.size() + _weap_bytes.size()
+	return {
+		"configs": _frame_cache.size(),
+		"frames": cached_frames,
+		"flash_frames": cached_flash,
+		"frame_kb": int(round(float(frame_bytes) / 1024.0)),
+		"cached_mb": snappedf(float((cached_frames + cached_flash) * frame_bytes) / (1024.0 * 1024.0), 0.01),
+		"source_mb": snappedf(float(source_bytes) / (1024.0 * 1024.0), 0.01),
+		"atlas_size": Vector2i(_atlas_w, _atlas_h),
+	}
+
+
+static func frame_rect(_frame_idx: int) -> Rect2:
 	if not ensure_loaded():
-		return Rect2(0, 0, 160, 144)
-	var fw: int = int(_meta["frame_w"])
-	var fh: int = int(_meta["frame_h"])
-	var cols: int = int(_meta["cols"])
-	var total: int = (_meta["frames"] as Array).size()
-	var idx := clampi(frame_idx, 0, total - 1)
-	var r := int(idx / cols)
-	var c := idx % cols
-	return Rect2(c * fw, r * fh, fw, fh)
+		return Rect2(0, 0, 240, 216)
+	return Rect2(0, 0, float(_meta["frame_w"]), float(_meta["frame_h"]))
 
 
 static func anchor() -> Vector2:
 	if not ensure_loaded():
-		return Vector2(80.0, 134.0)
+		return Vector2(120.0, 201.0)
 	var a: Array = _meta["anchor"]
 	return Vector2(float(a[0]), float(a[1]))
 
 
 static func frame_size() -> Vector2:
 	if not ensure_loaded():
-		return Vector2(160.0, 144.0)
+		return Vector2(240.0, 216.0)
 	return Vector2(float(_meta["frame_w"]), float(_meta["frame_h"]))
 
 
@@ -661,4 +734,7 @@ static func frame_index_for(fighter: Fighter) -> int:
 			if fighter.get("_get_up_timer") != null and float(fighter._get_up_timer) > 0.0:
 				var t_up := 1.0 - clampf(float(fighter._get_up_timer) / 0.65, 0.0, 1.0)
 				return move_frame("get_up", t_up)
-			return move_frame("idle", fighter._breathe_time * 0.55, true)
+			# P3 (Job 95): slower, heavier breathing cadence when fatigued.
+			var fat := fighter._physique_fatigue_level()
+			var breath_rate := lerpf(0.55, 0.28, clampf((fat - 0.25) / 0.75, 0.0, 1.0))
+			return move_frame("idle", fighter._breathe_time * breath_rate, true)

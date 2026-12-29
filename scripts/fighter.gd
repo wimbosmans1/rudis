@@ -3820,22 +3820,36 @@ func _effective_modular_murmillo_config() -> Dictionary:
 
 func _draw_modular_murmillo() -> bool:
 	var cfg := _effective_modular_murmillo_config()
-	var tex := MurmilloModular.get_texture(cfg)
+	var idx := MurmilloModular.frame_index_for(self)
+	var tex := MurmilloModular.get_frame_texture(cfg, idx)
 	if tex == null:
 		return false
-	var idx := MurmilloModular.frame_index_for(self)
 	var src := MurmilloModular.frame_rect(idx)
 	var anc := MurmilloModular.anchor()
 	var fsz := MurmilloModular.frame_size()
-	var sc := OPT3_SCALE
+	# Keep exact same world size regardless of modular atlas resolution (1.5x sharper).
+	var sc := OPT3_SCALE / MurmilloModular.resolution_scale()
 	var dest := Rect2(-anc.x * sc, -anc.y * sc, fsz.x * sc, fsz.y * sc)
 	var mod := Color(1.0, 1.0, 1.0, 0.76) if state == State.DODGE else Color.WHITE
+	# P3 (Job 95): visible tired posture using existing frames — subtle slump,
+	# slight forward droop, and deeper chest heave pivoting on soles at FLOOR_Y.
+	var fat := _physique_fatigue_level()
+	var apply_tired := fat > 0.35 and (state == State.IDLE or state == State.WALK) and not victory_pose and not appeal_pose
+	if apply_tired:
+		var tired_t := clampf((fat - 0.35) / 0.65, 0.0, 1.0)
+		var heave := sin(_breathe_time * 3.1) * 0.018 * tired_t
+		var slump_sy := 1.0 - 0.048 * tired_t + heave
+		var slump_sx := 1.0 + 0.022 * tired_t - heave * 0.5
+		var droop_rad := 0.055 * tired_t
+		draw_set_transform(Vector2.ZERO, droop_rad, Vector2(slump_sx, slump_sy))
 	draw_texture_rect_region(tex, dest, src, mod)
 	if _flash > 0.0:
-		var ftex := MurmilloModular.get_flash_texture(cfg)
+		var ftex := MurmilloModular.get_frame_flash_texture(cfg, idx)
 		if ftex != null:
 			var flash_alpha := clampf(_flash / FLASH_TIME, 0.0, 1.0)
 			draw_texture_rect_region(ftex, dest, src, Color(1.0, 1.0, 1.0, flash_alpha))
+	if apply_tired:
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	return true
 
 
