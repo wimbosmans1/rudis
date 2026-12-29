@@ -318,7 +318,7 @@ func configure_for_fighter(fighter: Node) -> void:
 		_set_slot("dodge", "signature", str(fighter.signature_label()))
 	else:
 		_set_slot("block_low", "signature", str(fighter.signature_label()))
-		_set_slot("dodge", "dodge", "ROLL")
+		_set_slot("dodge", "dodge", "BACK STEP")  # Job 93 R6
 	_set_slot("attack_low", "attack_low", str(fighter.attack_label(1)))
 
 

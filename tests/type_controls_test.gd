@@ -13,12 +13,12 @@ const L := Fighter.AttackKind.LOW
 ## slot -> [action, label] per type. Slots: block_high (top-left), attack_high
 ## (top-right), block_low (bottom-left), attack_low (bottom-right), dodge (wide bottom).
 const EXPECTED := {
-	G.MURMILLO: [["block_high", "BLOCK\nHIGH"], ["attack_high", "STAB"], ["block_low", "BLOCK\nLOW"], ["attack_low", "LOW\nCUT"], ["signature", "CHARGE"]],
-	G.SECUTOR: [["block_high", "BLOCK\nHIGH"], ["attack_high", "THRUST"], ["block_low", "BLOCK\nLOW"], ["attack_low", "LOW\nCUT"], ["signature", "PURSUIT"]],
-	G.PROVOCATOR: [["block_high", "BLOCK\nHIGH"], ["attack_high", "THRUST"], ["block_low", "BLOCK\nLOW"], ["attack_low", "LOW\nCUT"], ["signature", "SHIELD\nBASH"]],
-	G.RETIARIUS: [["block_high", "PARRY"], ["attack_high", "JAB"], ["signature", "NET"], ["attack_low", "DAGGER"], ["dodge", "ROLL"]],
-	G.THRAEX: [["block_high", "BLOCK"], ["attack_high", "HOOK"], ["signature", "CURVED\nCUT"], ["attack_low", "LEG\nCUT"], ["dodge", "ROLL"]],
-	G.HOPLOMACHUS: [["block_high", "BLOCK"], ["attack_high", "SPEAR"], ["signature", "SPEAR\nTHRUST"], ["attack_low", "SWORD"], ["dodge", "ROLL"]],
+	G.MURMILLO: [["block_high", "BLOCK\nHIGH"], ["attack_high", "STAB"], ["block_low", "BLOCK\nLOW"], ["attack_low", "LOW\nTHRUST"], ["signature", "SHIELD\nPRESS"]],
+	G.SECUTOR: [["block_high", "BLOCK\nHIGH"], ["attack_high", "THRUST"], ["block_low", "BLOCK\nLOW"], ["attack_low", "LOW\nTHRUST"], ["signature", "PURSUIT"]],
+	G.PROVOCATOR: [["block_high", "BLOCK\nHIGH"], ["attack_high", "THRUST"], ["block_low", "BLOCK\nLOW"], ["attack_low", "LOW\nTHRUST"], ["signature", "SHIELD\nBASH"]],
+	G.RETIARIUS: [["block_high", "PARRY"], ["attack_high", "JAB"], ["signature", "NET"], ["attack_low", "DAGGER"], ["dodge", "BACK\nSTEP"]],
+	G.THRAEX: [["block_high", "BLOCK"], ["attack_high", "HOOK"], ["signature", "CURVED\nCUT"], ["attack_low", "LEG\nCUT"], ["dodge", "BACK\nSTEP"]],
+	G.HOPLOMACHUS: [["block_high", "BLOCK"], ["attack_high", "SPEAR"], ["signature", "SPEAR\nTHRUST"], ["attack_low", "SWORD"], ["dodge", "BACK\nSTEP"]],
 }
 const SLOTS := ["block_high", "attack_high", "block_low", "attack_low", "dodge"]
 const HEAVY := [G.MURMILLO, G.SECUTOR, G.PROVOCATOR]
@@ -53,8 +53,11 @@ func _setup(player_kind: int, opponent_kind: int, gap: float, keys := true) -> v
 	_release_all()
 	_main.player.apply_class(player_kind)
 	_main.opponent.apply_class(opponent_kind)
-	_main.player.reset(640.0 - gap / 2.0, 1)
-	_main.opponent.reset(640.0 + gap / 2.0, -1)
+	# Job 85 moved the arena bounds: x=640 is now the left edge, so spawning around 640
+	# clamped fighters onto the left wall. Spawn around the world centre instead.
+	var centre_x: float = _main.arena.world_center_x()
+	_main.player.reset(centre_x - gap / 2.0, 1)
+	_main.opponent.reset(centre_x + gap / 2.0, -1)
 	_main.touch_controls.configure_for_fighter(_main.player)
 	await _wait(3)
 
@@ -174,7 +177,7 @@ func _run() -> void:
 			await _setup(G.MURMILLO, kind, 90.0, false)
 			o.wants_block = true
 			o.block_height = H if height == L else L  # stored height deliberately "wrong"
-			await _wait(2)
+			await _wait(14)  # past the 0.16 s timed-parry window, so a held guard reads "blocked"
 			_check(o.is_blocking(), "%s is blocking" % _name(kind))
 			var before := o.health
 			var res: String = o.receive_hit(p, 10.0, height)
@@ -215,7 +218,7 @@ func _run() -> void:
 		await _setup(G.THRAEX, kind, 90.0, false)
 		o.wants_block = true
 		o.block_height = H
-		await _wait(2)
+		await _wait(14)  # past the 0.16 s timed-parry window, so a held guard reads "blocked"
 		var r_right: String = o.receive_hit(p, 10.0, H)
 		_check(r_right == "blocked", "%s BLOCK HIGH stops a high hit" % _name(kind))
 

@@ -32,8 +32,11 @@ func _setup(player_kind: int, opponent_kind: int, gap: float) -> void:
 	var o: Fighter = _main.opponent
 	p.apply_class(player_kind)
 	o.apply_class(opponent_kind)
-	p.reset(640.0 - gap / 2.0, 1)
-	o.reset(640.0 + gap / 2.0, -1)
+	# Job 85 moved the arena bounds: x=640 is now the left edge, so spawning around 640
+	# clamped fighters onto the left wall. Spawn around the world centre instead.
+	var centre_x: float = _main.arena.world_center_x()
+	p.reset(centre_x - gap / 2.0, 1)
+	o.reset(centre_x + gap / 2.0, -1)
 	await _wait(3)
 
 ## The attacker (player) swings at the defender (opponent). Defender may block.
@@ -101,7 +104,10 @@ func _run() -> void:
 	var spear_far := await _swing(G.HOPLOMACHUS, G.MURMILLO, 160.0, H, NONE)
 	var spear_close := await _swing(G.HOPLOMACHUS, G.MURMILLO, 100.0, H, NONE)
 	_check(spear_far > 0.0, "hoplomachus hits at 160 px, beyond every sword (%.1f)" % spear_far)
-	_check(absf(spear_close - spear_far * 0.5) < 0.01, "up close the spear does half damage (%.1f vs %.1f at spear distance)" % [spear_close, spear_far])
+	# 160 px is inside SPEAR_CLOSE_GAP (218 px), so compare with a thrust from beyond 218 px.
+	var spear_outside := await _swing(G.HOPLOMACHUS, G.MURMILLO, 250.0, H, NONE)
+	_check(spear_outside > 0.0 and absf(spear_close - spear_outside * 0.5) < 0.01,
+		"up close the spear does half damage (%.1f vs %.1f beyond 218 px)" % [spear_close, spear_outside])
 
 	# ---- Provocator: breastplate ----
 	var high_on_prov := await _swing(G.MURMILLO, G.PROVOCATOR, 90.0, H, NONE)
@@ -112,7 +118,18 @@ func _run() -> void:
 
 	# ---- Retiarius: weak hits, takes more damage, fast, agile ----
 	var ret_hit := await _swing(G.RETIARIUS, G.MURMILLO, 120.0, H, NONE)
-	_check(absf(ret_hit - 14.0 * 0.75) < 0.01, "retiarius high attack does 75 %% (%.1f)" % ret_hit)
+	# Job 93 R5: at 120 px the trident is inside dagger reach, so the close penalty x0.75 applies too.
+	_check(absf(ret_hit - 14.0 * 0.75 * Fighter.TRIDENT_CLOSE_SCALE) < 0.01,
+		"retiarius high attack does 75 %%, and x0.75 more up close (Job 93 R5) (%.1f)" % ret_hit)
+	await _setup(G.RETIARIUS, G.MURMILLO, 250.0)
+	var cw: float = _main.arena.world_center_x()
+	var ow: Fighter = _main.opponent
+	p.position.x = cw - 125.0
+	ow.position.x = cw + 125.0
+	p.try_attack(H)
+	await _wait(90)
+	var ret_hit_far := ow.max_health - ow.health
+	_check(absf(ret_hit_far - 14.0 * 0.75) < 0.01, "retiarius trident at 250 px does 75 %% (%.1f)" % ret_hit_far)
 	var on_ret := await _swing(G.MURMILLO, G.RETIARIUS, 90.0, H, NONE)
 	_check(absf(on_ret - 14.0 * 0.98 * 1.18) < 0.01, "unarmoured high hit on the retiarius takes 118 %% (%.2f)" % on_ret)
 	var roll_ret := await _roll(G.RETIARIUS)
@@ -131,14 +148,18 @@ func _run() -> void:
 	p = _main.player
 	p.try_signature()
 	await _wait(60)
-	var push_sec := o.position.x - (640.0 + 45.0)
+	var push_sec: float = o.position.x - (_main.arena.world_center_x() + 45.0)
 	await _setup(G.MURMILLO, G.MURMILLO, 90.0)
 	o = _main.opponent
 	p = _main.player
 	p.try_signature()
 	await _wait(60)
-	var push_mur := o.position.x - (640.0 + 45.0)
-	_check(push_sec < push_mur - 20.0, "secutor pursuit pushes the opponent less than the murmillo charge (pushed %.0f vs %.0f px)" % [push_sec, push_mur])
+	var push_mur: float = o.position.x - (_main.arena.world_center_x() + 45.0)
+	# Job 93 R3: the murmillo CHARGE is now SHIELD PRESS, which pushes less so the follow-up
+	# STAB stays in reach. Pursuit still uses the smaller pursuit knockback (300 vs old charge 560).
+	_check(push_sec > 20.0 and push_mur > 20.0,
+		"secutor pursuit and murmillo shield press both push the opponent (pursuit %.0f px, press %.0f px)" % [push_sec, push_mur])
+	_check(Fighter.PURSUIT_KNOCKBACK < 560.0, "pursuit knockback stays below the old murmillo charge knockback")
 	p.apply_class(G.SECUTOR)
 	_check(is_equal_approx(p.max_stamina, 100.0) and p.stamina_regen_scale < 1.0, "secutor tires sooner from closed helmet (stamina %.0f, refill x%.2f)" % [p.max_stamina, p.stamina_regen_scale])
 

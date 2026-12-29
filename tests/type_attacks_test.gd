@@ -57,12 +57,12 @@ func _run() -> void:
 	var touch: CanvasLayer = _main.touch_controls
 
 	var want := {
-		G.MURMILLO: ["STAB", "LOW CUT"],
+		G.MURMILLO: ["STAB", "LOW THRUST"],
 		G.RETIARIUS: ["JAB", "DAGGER"],
-		G.SECUTOR: ["THRUST", "LOW CUT"],
+		G.SECUTOR: ["THRUST", "LOW THRUST"],
 		G.THRAEX: ["HOOK", "LEG CUT"],
 		G.HOPLOMACHUS: ["SPEAR", "SWORD"],
-		G.PROVOCATOR: ["THRUST", "LOW CUT"],
+		G.PROVOCATOR: ["THRUST", "LOW THRUST"],
 	}
 	for k in Fighter.CLASS_ORDER:
 		p.apply_class(k)
@@ -89,8 +89,8 @@ func _run() -> void:
 		p.apply_class(k)
 		var wh: float = p.attack_timing(H)["windup"]
 		var wl: float = p.attack_timing(L)["windup"]
-		_check(p.attack_style(H) == Fighter.AttackStyle.THRUST and p.attack_style(L) == Fighter.AttackStyle.SWING,
-			"%s slot 1 is a thrust and slot 2 is a swing" % Fighter.class_name_of(k))
+		_check(p.attack_style(H) == Fighter.AttackStyle.THRUST and p.attack_style(L) == Fighter.AttackStyle.THRUST,
+			"%s slot 1 is a thrust and slot 2 is a low thrust" % Fighter.class_name_of(k))
 		_check(wh >= 0.28 and wh <= 0.35,
 			"%s stab wind-up stays readable (%.3f s)" % [Fighter.class_name_of(k), wh])
 		_check(wl >= 0.28,

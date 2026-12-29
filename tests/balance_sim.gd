@@ -26,6 +26,13 @@ func _run() -> void:
 	await physics_frame
 	await physics_frame
 	_main.player_controller.set_physics_process(false)
+	# Job 93 harness fix: Main ends the round when a fighter dies and, 1.2 s later,
+	# plays the verdict, which switched the scene's AI (right fighter) off during
+	# later bouts, so the left fighter won almost every bout after the first.
+	for f in [_main.player, _main.opponent]:
+		if f.died.is_connected(_main._on_fighter_died):
+			f.died.disconnect(_main._on_fighter_died)
+	_main.set_physics_process(false)
 	_left_ai = load("res://scripts/ai_controller.gd").new()
 	_main.add_child(_left_ai)
 	_left_ai.fighter = _main.player
@@ -108,8 +115,12 @@ func _run() -> void:
 func _bout(left: int, right: int, seed_value: int) -> Dictionary:
 	_main.player.apply_class(left)
 	_main.opponent.apply_class(right)
-	_main.player.reset(400.0, 1)
-	_main.opponent.reset(880.0, -1)
+	# Job 93 harness fix: 400/880 was fine before Job 85, but the arena bounds now
+	# start at x=640, so the left fighter was clamped onto the left wall. Spawn
+	# around the world centre instead, same 480 px gap, both inside the bounds.
+	var centre_x: float = _main.arena.world_center_x()
+	_main.player.reset(centre_x - 240.0, 1)
+	_main.opponent.reset(centre_x + 240.0, -1)
 	_main.round_active = true
 	_left_ai._rng.seed = seed_value
 	_right_ai._rng.seed = seed_value * 7919 + 13

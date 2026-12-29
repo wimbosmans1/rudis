@@ -327,6 +327,34 @@ const AROUND_SHIELD_PART := 0.35
 const SPEAR_CLOSE_GAP := 218.0        ## ASSUMED: Job 86 matches gladius range so inside-sword spear penalty still holds.
 const SPEAR_CLOSE_SCALE := 0.5
 
+# ---------------------------------------------------------------------------
+# Job 93 shared moveset rules. Every number here is ASSUMED unless noted.
+# ---------------------------------------------------------------------------
+## R5: trident damage multiplier inside dagger reach (pugio reach 204 px).
+const TRIDENT_CLOSE_GAP := 204.0
+const TRIDENT_CLOSE_SCALE := 0.75
+## R6: BACK STEP replaces the ground roll for the light types.
+const BACK_STEP_COST := 8.0
+const BACK_STEP_TIME := 0.34
+const BACK_STEP_INVULN := 0.22     ## cannot be hit only during the first 0.22 s
+const BACK_STEP_SPEED := 330.0     ## px/s, about 112 px against 172 px for the old roll
+## R3: shield strikes (SHIELD PRESS, SHIELD BASH) push and drain the guard by
+## attacker shield mass x strength versus the defender's total mass.
+const SHIELD_STRIKE_REF := 0.076   ## murmillo scutum 6.0 kg x strength 1.18 / reference mass 93.5 kg
+const SHIELD_GUARD_DRAIN := 9.0    ## guard stamina drained at the reference ratio, on top of BLOCK_STAMINA_COST
+const SHIELD_PUSH_BLOCKED := 150.0 ## push speed (px/s) against a raised guard, at the reference ratio
+const SHIELD_PUSH_OPEN := 300.0    ## push speed (px/s) against an unguarded defender, at the reference ratio
+const SHIELD_RATIO_MIN := 0.35
+const SHIELD_RATIO_MAX := 1.80
+const NO_SHIELD_STAGGER := 1.5     ## stagger multiplier when the defender carries no shield
+const PRESS_RUSH := 0.18          ## SHIELD PRESS rush (s), shorter than the old CHARGE rush 0.26
+## R4: a net that lands while the target is striking or recovering tangles the weapon arm.
+const NET_ESCAPE_HITS_ARM := 4
+## R7: timed parry by a shield-and-sword fighter against a long-weapon thrust.
+const DISARM_CHANCE := 0.35
+const DISARM_TIME := 1.0
+const DISARM_STEP_BACK := 220.0    ## push speed (px/s) that makes the disarmed attacker step back
+
 const CLASS_SIGNATURE := {
 	GladiatorClass.MURMILLO: Signature.CHARGE,
 	GladiatorClass.RETIARIUS: Signature.NET,
@@ -399,7 +427,9 @@ const WEAPONS := {
 	"trident": {
 		"mass_kg": 1.9, "length_m": 1.31, "reach": 256.0,  # ASSUMED: Job 86 polearm reach advantage
 		"style": AttackStyle.THRUST, "damage_scale": 0.75,
-		"shield_pierce": 0.0, "close_gap": 0.0, "close_scale": 1.0,
+		"shield_pierce": 0.0,
+		# Job 93 R5: a long trident is awkward inside dagger reach (ASSUMED x0.75).
+		"close_gap": TRIDENT_CLOSE_GAP, "close_scale": TRIDENT_CLOSE_SCALE,
 	},
 	# Pugio (backup dagger): close-range finisher, especially on a tangled foe. ASSUMED.
 	"pugio": {
@@ -425,7 +455,7 @@ const WEAPONS := {
 	# Short sword (hoplomachus backup weapon): no close-range penalty. ASSUMED.
 	"short_sword": {
 		"mass_kg": 0.80, "length_m": 0.42, "reach": 212.0,  # ASSUMED: Job 86 Option 3 scale
-		"style": AttackStyle.SWING, "damage_scale": 1.0,
+		"style": AttackStyle.THRUST, "damage_scale": 1.0,  # Job 93 R1: backup sword thrusts
 		"shield_pierce": 0.0, "close_gap": 0.0, "close_scale": 1.0,
 	},
 }
@@ -506,7 +536,7 @@ const LOADOUTS := {
 		"torso": "bare_torso", "legs": "short_greave", "arm": "manica", "special": "none",
 		"attacks": [
 			{"label": "STAB", "height": "high", "weapon": "gladius", "style": AttackStyle.THRUST, "damage_scale": 0.98},
-			{"label": "LOW CUT", "height": "low", "weapon": "gladius", "style": AttackStyle.SWING, "damage_scale": 1.0},
+			{"label": "LOW THRUST", "height": "low", "weapon": "gladius", "style": AttackStyle.THRUST, "damage_scale": 1.0},
 		],
 	},
 	GladiatorClass.RETIARIUS: {
@@ -524,7 +554,7 @@ const LOADOUTS := {
 		"torso": "bare_torso", "legs": "short_greave", "arm": "manica", "special": "none",
 		"attacks": [
 			{"label": "THRUST", "height": "high", "weapon": "gladius", "style": AttackStyle.THRUST, "damage_scale": 0.92},
-			{"label": "LOW CUT", "height": "low", "weapon": "gladius", "style": AttackStyle.SWING, "damage_scale": 1.0},
+			{"label": "LOW THRUST", "height": "low", "weapon": "gladius", "style": AttackStyle.THRUST, "damage_scale": 1.0},
 		],
 	},
 	GladiatorClass.THRAEX: {
@@ -542,7 +572,7 @@ const LOADOUTS := {
 		"torso": "bare_torso", "legs": "tall_greaves", "arm": "manica", "special": "none",
 		"attacks": [
 			{"label": "SPEAR", "height": "high", "weapon": "hasta", "style": AttackStyle.THRUST, "close_penalty": true},
-			{"label": "SWORD", "height": "low", "weapon": "short_sword", "style": AttackStyle.SWING, "close_penalty": false},
+			{"label": "SWORD", "height": "low", "weapon": "short_sword", "style": AttackStyle.THRUST, "close_penalty": false},
 		],
 	},
 	GladiatorClass.PROVOCATOR: {
@@ -551,7 +581,7 @@ const LOADOUTS := {
 		"torso": "cardiophylax", "legs": "short_greave", "arm": "manica", "special": "none",
 		"attacks": [
 			{"label": "THRUST", "height": "high", "weapon": "gladius", "style": AttackStyle.THRUST, "damage_scale": 0.92},
-			{"label": "LOW CUT", "height": "low", "weapon": "gladius", "style": AttackStyle.SWING, "damage_scale": 1.0},
+			{"label": "LOW THRUST", "height": "low", "weapon": "gladius", "style": AttackStyle.THRUST, "damage_scale": 1.0},
 		],
 	},
 }
@@ -712,6 +742,7 @@ var stat_attacks := 0
 var stat_high_hits := 0
 var stat_low_hits := 0
 var stat_parries := 0
+var stat_disarms := 0
 var stat_lunges := 0
 var stat_special_hits := 0
 var last_killing_blow_was_special := false
@@ -746,6 +777,11 @@ var _net_caught := false            # net is lying on a tangled opponent
 var _net_retracting := false        # visual pull-back only; does not lock the retiarius
 var _net_retract_time := 0.0
 var _net_retract_from_x := 0.0
+## Job 93 R7: seconds the long weapon stays knocked aside, and which weapon.
+var _disarm_timer := 0.0
+var _disarmed_weapon := ""
+## Job 93: last net tangle needed the 4-cut arm escape.
+var last_net_caught_arm := false
 
 ## Derived runtime values computed by apply_class() from the 3 layers.
 var stamina_regen_scale := 1.0
@@ -1094,7 +1130,7 @@ func signature_label() -> String:
 		GladiatorClass.PROVOCATOR:
 			return "SHIELD BASH"
 		_:
-			return "CHARGE"
+			return "SHIELD PRESS"  # Job 93 R3: murmillo shield press
 
 
 ## Name of the single defense button of a light / nimble type.
@@ -1141,6 +1177,9 @@ func reset(start_x: float, start_facing: int) -> void:
 	_net_caught = false
 	_net_retracting = false
 	_net_retract_time = 0.0
+	_disarm_timer = 0.0
+	_disarmed_weapon = ""
+	last_net_caught_arm = false
 	victory_pose = false
 	appeal_pose = false
 	stat_damage_dealt = 0.0
@@ -1149,6 +1188,7 @@ func reset(start_x: float, start_facing: int) -> void:
 	stat_high_hits = 0
 	stat_low_hits = 0
 	stat_parries = 0
+	stat_disarms = 0
 	stat_lunges = 0
 	stat_special_hits = 0
 	last_killing_blow_was_special = false
@@ -1272,6 +1312,8 @@ func try_attack(kind: AttackKind) -> bool:
 	if is_tangled():
 		# Sprint 1: any attack button strikes / cuts the net instead of the opponent.
 		return try_cut_net()
+	if _weapon_locked(_slot_weapon_id(kind)):
+		return false
 	if not _can_act():
 		return false
 	var cost: float = attack_timing(kind)["stamina"]
@@ -1290,6 +1332,8 @@ func try_attack(kind: AttackKind) -> bool:
 func try_signature() -> bool:
 	if is_tangled():
 		return try_cut_net()
+	if signature_kind() == Signature.SPEAR_THRUST and _weapon_locked("hasta"):
+		return false
 	if not _can_act():
 		return false
 	if _signature_cooldown > 0.0 or stamina < action_cost(SIGNATURE_COST):
@@ -1320,13 +1364,15 @@ func change_attack_to_signature() -> bool:
 	return true
 
 
-func try_dodge(direction: float) -> bool:
+## Job 93 R6: a quick BACK STEP on the feet, always away from the opponent.
+## direction is kept for the callers but no longer chooses the direction.
+func try_dodge(_direction: float) -> bool:
 	if not can_roll():
 		return false
-	if not _can_act() or stamina < action_cost(DODGE_COST):
+	if not _can_act() or stamina < action_cost(BACK_STEP_COST):
 		return false
-	_spend_stamina(action_cost(DODGE_COST))
-	_dodge_direction = signf(direction) if direction != 0.0 else -float(facing)
+	_spend_stamina(action_cost(BACK_STEP_COST))
+	_dodge_direction = -float(facing)
 	_dodge_scale_now = dodge_scale * clampf(0.85 + 0.15 * speed_stat, 0.75, 1.25)
 	stat_lunges += 1
 	_enter_state(State.DODGE)
@@ -1348,6 +1394,57 @@ func current_attack() -> AttackKind:
 
 func is_blocking() -> bool:
 	return state == State.BLOCK
+
+## Job 93 R6: the BACK STEP avoids hits only during its first 0.22 s (ASSUMED).
+func is_evading() -> bool:
+	return state == State.DODGE and _state_time <= BACK_STEP_INVULN
+
+
+## Job 93 R2: a tall scutum (shield_action shields) is the shield a curved blade reaches behind.
+func has_tall_scutum() -> bool:
+	return uses_heavy_scutum()
+
+
+func shield_mass_kg() -> float:
+	return float(SHIELDS[LOADOUTS[gladiator_class]["shield"]]["mass_kg"])
+
+
+## Job 93 R4: true while this fighter is in the strike or the recovery of an attack
+## or a strike signature, so the weapon arm is out and a net can snag it.
+func is_in_strike_or_recovery() -> bool:
+	if state == State.ATTACK:
+		var data: Dictionary = attack_timing(_current_attack)
+		return _state_time >= float(data["pullback"])
+	if state == State.SPECIAL:
+		match signature_kind():
+			Signature.CURVED_CUT:
+				return _state_time >= CUT_WINDUP * 0.5
+			Signature.SPEAR_THRUST:
+				return _state_time >= THRUST_WINDUP * 0.5
+			_:
+				return false
+	return false
+
+
+## Job 93 R7: weapon id of the attack slot, or of the signature.
+func _slot_weapon_id(kind: AttackKind) -> String:
+	var spec := attack_spec(kind)
+	return str(spec.get("weapon", LOADOUTS[gladiator_class]["primary_weapon"]))
+
+
+func is_disarmed() -> bool:
+	return _disarm_timer > 0.0
+
+
+func _weapon_locked(weapon_id: String) -> bool:
+	return _disarm_timer > 0.0 and weapon_id == _disarmed_weapon
+
+
+## True if this fighter carries a shield and a sword/dagger, so a timed parry can
+## knock a long weapon aside (R7). The retiarius has no shield.
+func can_disarm_by_parry() -> bool:
+	return shield_mass_kg() > 0.0
+
 
 func is_tangled() -> bool:
 	return _tangle > 0.0 and _net_hits_left > 0
@@ -1434,6 +1531,7 @@ func _physics_process(delta: float) -> void:
 	_spark_time = maxf(_spark_time - delta, 0.0)
 
 	_signature_cooldown = maxf(_signature_cooldown - delta, 0.0)
+	_disarm_timer = maxf(_disarm_timer - delta, 0.0)
 	# Sprint 1: the net no longer falls off by itself; it holds until cut 3 times
 	# (or the bout is reset / a fighter falls).
 	_net_cut_timer = maxf(_net_cut_timer - delta, 0.0)
@@ -1459,8 +1557,8 @@ func _physics_process(delta: float) -> void:
 			State.SPECIAL:
 				_update_signature(delta)
 			State.DODGE:
-				position.x += _dodge_direction * DODGE_SPEED * _dodge_scale_now * delta
-				if _state_time >= DODGE_TIME:
+				position.x += _dodge_direction * BACK_STEP_SPEED * _dodge_scale_now * delta
+				if _state_time >= BACK_STEP_TIME:
 					_enter_state(State.IDLE)
 			State.HURT:
 				if _state_time >= _hurt_duration:
@@ -1569,8 +1667,10 @@ func _update_signature(delta: float) -> void:
 			if _state_time >= NET_WINDUP + NET_RECOVERY / skill:
 				_enter_state(State.IDLE)
 		Signature.CURVED_CUT:
+			# Job 93 R2: the curved cut goes round a tall scutum only.
+			var round_tall := opponent != null and opponent.has_tall_scutum()
 			_update_strike_signature(CUT_WINDUP, CUT_ACTIVE, CUT_RECOVERY,
-				reach, CUT_DAMAGE, true, false)
+				reach, CUT_DAMAGE, round_tall, false)
 		Signature.SPEAR_THRUST:
 			_update_strike_signature(THRUST_WINDUP, THRUST_ACTIVE, THRUST_RECOVERY,
 				reach + THRUST_EXTRA_REACH, THRUST_DAMAGE, false, true)
@@ -1587,7 +1687,9 @@ func _update_signature(delta: float) -> void:
 
 
 func _charge_rush_time() -> float:
-	return PURSUIT_RUSH if gladiator_class == GladiatorClass.SECUTOR else CHARGE_RUSH
+	if gladiator_class == GladiatorClass.SECUTOR:
+		return PURSUIT_RUSH
+	return PRESS_RUSH  # Job 93 R3: murmillo SHIELD PRESS is a shorter rush
 
 
 func _update_strike_signature(windup: float, active: float, recovery: float,
@@ -1630,7 +1732,7 @@ func _effective_block_strength(kind: AttackKind) -> float:
 
 
 func receive_signature_strike(attacker: Fighter, damage: float, is_around_shield: bool, is_thrust: bool = false) -> String:
-	if state == State.DODGE or state == State.DEAD:
+	if is_evading() or state == State.DEAD:
 		return "dodged"
 	var push_direction := signf(position.x - attacker.position.x)
 	var hit_from_front := signf(attacker.position.x - position.x) == float(facing)
@@ -1682,18 +1784,35 @@ func _try_bash_hit() -> void:
 
 
 func receive_bash(attacker: Fighter, damage: float) -> String:
-	if state == State.DODGE or state == State.DEAD:
+	return receive_shield_strike(attacker, damage)
+
+
+## Job 93 R3: shared shield-strike rule for SHIELD PRESS (murmillo) and SHIELD BASH
+## (provocator). The strike pushes the defender and drains guard stamina in
+## proportion to the attacker's shield mass x strength versus the defender's
+## total mass. A tall scutum held high mostly gets pushed; a defender with no
+## shield staggers longer. All numbers ASSUMED.
+func shield_strike_ratio(attacker: Fighter) -> float:
+	if attacker == null:
+		return 1.0
+	var raw := attacker.shield_mass_kg() * attacker.strength / maxf(total_mass_kg(), 1.0)
+	return clampf(raw / SHIELD_STRIKE_REF, SHIELD_RATIO_MIN, SHIELD_RATIO_MAX)
+
+
+func receive_shield_strike(attacker: Fighter, damage: float) -> String:
+	if is_evading() or state == State.DEAD:
 		return "dodged"
 	var push_direction := signf(position.x - attacker.position.x)
 	var hit_from_front := signf(attacker.position.x - position.x) == float(facing)
 	_spark_position = Vector2(30.0, -105.0)
 	_spark_time = 0.15
+	var ratio := shield_strike_ratio(attacker)
 	if state == State.BLOCK and hit_from_front and _guard_meets(AttackKind.HIGH):
 		var eff_block := _effective_block_strength(AttackKind.HIGH)
 		_take_damage(damage * (1.0 - eff_block) * taken_scale)
-		_spend_stamina(action_cost(BLOCK_STAMINA_COST))
+		_spend_stamina(action_cost(BLOCK_STAMINA_COST + SHIELD_GUARD_DRAIN * ratio))
 		_spark_was_blocked = true
-		_knockback = push_direction * 120.0 * _knockback_taken(attacker)
+		_knockback = push_direction * SHIELD_PUSH_BLOCKED * ratio * _knockback_taken(attacker)
 		if is_exhausted() and not is_dead():
 			_hurt_duration = GUARD_BREAK_TIME
 			_enter_state(State.HURT)
@@ -1702,14 +1821,15 @@ func receive_bash(attacker: Fighter, damage: float) -> String:
 		return "blocked"
 	_spark_was_blocked = false
 	_flash = FLASH_TIME
-	_knockback = push_direction * BASH_KNOCKBACK * _knockback_taken(attacker)
+	_knockback = push_direction * SHIELD_PUSH_OPEN * ratio * _knockback_taken(attacker)
 	got_hit.emit("hit")
 	_take_damage(damage * attacker._strength_damage_mult() * _armour_scale(AttackKind.HIGH, false))
 	attacker.stat_special_hits += 1
 	if is_dead():
 		attacker.last_killing_blow_was_special = true
 	if not is_dead():
-		_hurt_duration = HURT_TIME * _composure_stagger_mult()
+		var stagger := NO_SHIELD_STAGGER if shield_mass_kg() <= 0.0 else 1.0
+		_hurt_duration = HURT_TIME * _composure_stagger_mult() * stagger
 		_enter_state(State.HURT)
 	return "hit"
 
@@ -1720,12 +1840,17 @@ func _try_charge_hit() -> void:
 	var in_front := signf(opponent.position.x - position.x) == float(facing)
 	if in_front and distance_to_fighter(opponent) <= MIN_GAP + CHARGE_REACH + 6.0:
 		_special_connected = true
-		if opponent.receive_charge(self, CHARGE_DAMAGE * damage_multiplier) == "dodged":
+		var res := ""
+		if gladiator_class == GladiatorClass.SECUTOR:
+			res = opponent.receive_charge(self, CHARGE_DAMAGE * damage_multiplier)
+		else:
+			res = opponent.receive_shield_strike(self, CHARGE_DAMAGE * damage_multiplier)
+		if res == "dodged":
 			_report_special_dodge()
 
 
 func receive_charge(attacker: Fighter, damage: float) -> String:
-	if state == State.DODGE or state == State.DEAD:
+	if is_evading() or state == State.DEAD:
 		return "dodged"
 	var push_direction := signf(position.x - attacker.position.x)
 	var hit_from_front := signf(attacker.position.x - position.x) == float(facing)
@@ -1846,7 +1971,7 @@ func _update_net(delta: float) -> void:
 
 
 func receive_net(attacker: Fighter, damage: float) -> String:
-	if state == State.DODGE or state == State.DEAD:
+	if is_evading() or state == State.DEAD:
 		return "dodged"
 	var hit_from_front := attacker == null or signf(attacker.position.x - position.x) == float(facing)
 	# A raised guard meets the thrown net. Either block height counts: the shield
@@ -1863,7 +1988,10 @@ func receive_net(attacker: Fighter, damage: float) -> String:
 		stat_blocks += 1
 		return "blocked"
 	_tangle = 1.0
-	_net_hits_left = NET_ESCAPE_HITS
+	# Job 93 R4: caught mid-strike or in recovery, the weapon arm is tangled too:
+	# the attack is stopped (below) and one extra cut is needed (4 instead of 3).
+	last_net_caught_arm = is_in_strike_or_recovery()
+	_net_hits_left = NET_ESCAPE_HITS_ARM if last_net_caught_arm else NET_ESCAPE_HITS
 	_net_cut_timer = 0.0
 	_flash = FLASH_TIME
 	_take_damage(damage)
@@ -1913,7 +2041,7 @@ func _try_hit_opponent(damage: float) -> void:
 
 
 func receive_hit(attacker: Fighter, damage: float, kind: AttackKind) -> String:
-	if state == State.DODGE or state == State.DEAD:
+	if is_evading() or state == State.DEAD:
 		return "dodged"
 
 	var push_direction := signf(position.x - attacker.position.x)
@@ -1933,6 +2061,7 @@ func receive_hit(attacker: Fighter, damage: float, kind: AttackKind) -> String:
 			stat_blocks += 1
 			stat_parries += 1
 			attacker._apply_parry_stagger()
+			_try_parry_disarm(attacker, push_direction)
 			trigger_hitstop(HITSTOP_BLOCK_HIT, 2.0)
 			attacker.trigger_hitstop(HITSTOP_BLOCK_HIT, 0.0)
 			return "parried"
@@ -2026,6 +2155,26 @@ func _composure_stagger_mult() -> float:
 	if health > max_health * LOW_HP_COMPOSURE_RATIO:
 		return tgh_mult
 	return clampf(tgh_mult * (1.0 - (bravery - 1.0) * 0.35), 0.65, 1.30)
+
+
+## Job 93 R7: a timed parry by a shield-and-sword fighter against a thrust from a
+## long weapon (trident, spear) can knock that weapon aside: the attacker cannot
+## use it for DISARM_TIME and is pushed back. Hoplomachus still has SWORD.
+func _try_parry_disarm(attacker: Fighter, push_direction: float) -> void:
+	if attacker == null or not can_disarm_by_parry():
+		return
+	var wid := attacker._slot_weapon_id(attacker._current_attack)
+	var w: Dictionary = WEAPONS[wid]
+	if float(w.get("length_m", 0.0)) < 1.2:
+		return  # only long weapons (hasta 2.0 m, trident 1.31 m)
+	if attacker.attack_style(attacker._current_attack) != AttackStyle.THRUST:
+		return
+	if randf() >= DISARM_CHANCE * clampf(skill / maxf(attacker.skill, 0.5), 0.6, 1.5):
+		return
+	attacker._disarm_timer = DISARM_TIME
+	attacker._disarmed_weapon = wid
+	attacker._knockback = -push_direction * DISARM_STEP_BACK * REFERENCE_TOTAL_MASS_KG / attacker.total_mass_kg()
+	stat_disarms += 1
 
 
 func _apply_parry_stagger() -> void:
