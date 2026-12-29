@@ -111,8 +111,11 @@ func _draw() -> void:
 		return
 	var font := ThemeDB.fallback_font
 	var step: Dictionary = steps[step_index]
-	var lines := str(step["text"]).split("\n")
-	var extra_h := maxi(0, lines.size() - 2) * 24
+	var font0 := ThemeDB.fallback_font
+	var lines := PackedStringArray()
+	for raw in str(step["text"]).split("\n"):
+		lines.append_array(_wrap_line(font0, raw, 19, 740.0))
+	var extra_h := maxi(0, lines.size() - 2) * 24 + 8
 	# Banner across the upper sand, below the health bars, above the fighters' heads.
 	var rect := Rect2(250, 114, 780, 118 + extra_h)
 	draw_rect(rect, Color(0.10, 0.05, 0.03, 0.82))
@@ -124,3 +127,22 @@ func _draw() -> void:
 		draw_string(font, Vector2(262, y), line, HORIZONTAL_ALIGNMENT_CENTER, 756, 19, col)
 		y += 24.0
 	draw_string(font, Vector2(250, rect.end.y - 10.0), "Tap to skip", HORIZONTAL_ALIGNMENT_CENTER, 780, 15, Color(1, 1, 1, 0.6))
+
+
+## Job 96 review: long editor names pushed the pompa line past the banner edge.
+static func _wrap_line(font: Font, text: String, size: int, max_w: float) -> PackedStringArray:
+	var out := PackedStringArray()
+	if font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x <= max_w:
+		out.append(text)
+		return out
+	var cur := ""
+	for word in text.split(" "):
+		var cand := word if cur.is_empty() else cur + " " + word
+		if font.get_string_size(cand, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x > max_w and not cur.is_empty():
+			out.append(cur)
+			cur = word
+		else:
+			cur = cand
+	if not cur.is_empty():
+		out.append(cur)
+	return out

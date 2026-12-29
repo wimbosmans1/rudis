@@ -707,6 +707,35 @@ static func move_frame(move_name: String, t: float, loop := false) -> int:
 	return start + clampi(int(round(clampf(t, 0.0, 1.0) * float(cnt - 1))), 0, cnt - 1)
 
 
+## Job 96 review: the modular attack strips play the cocked wind-up pose only at
+## the very start, so by mid wind-up the weapon was already extended and the tell
+## read as a strike. Hold the cocked frames across the wind-up, then play the
+## strike and recovery frames over the rest of the move. Visual only.
+const WINDUP_COCKED := {
+	"high_stab": [2, 3],      ## ASSUMED: frames with the gladius drawn back / up.
+	"low_thrust": [1, 2],     ## ASSUMED: frames with the gladius drawn back low.
+	"shield_press": [2, 3],   ## ASSUMED: frames with the sword drawn back behind the shield.
+}
+
+static func _attack_frame(fighter: Fighter, mv: String, total: float, windup_override := -1.0) -> int:
+	var md: Dictionary = _meta["moves"][mv]
+	var start: int = int(md["start"])
+	var cnt: int = int(md["count"])
+	var windup := windup_override
+	if windup < 0.0:
+		windup = float(fighter.current_attack_timing()["windup"])
+	var cocked: Array = WINDUP_COCKED[mv]
+	var st: float = fighter._state_time
+	if st < windup:
+		var u := clampf(st / maxf(windup, 0.001), 0.0, 1.0)
+		var ci := 0 if u < 0.18 else 1
+		return start + int(cocked[ci])
+	var first_after: int = int(cocked[1]) + 1
+	var rest := maxf(total - windup, 0.001)
+	var v := clampf((st - windup) / rest, 0.0, 1.0)
+	return start + first_after + clampi(int(round(v * float(cnt - 1 - first_after))), 0, cnt - 1 - first_after)
+
+
 static func frame_index_for(fighter: Fighter) -> int:
 	if not ensure_loaded():
 		return 0
@@ -726,8 +755,7 @@ static func frame_index_for(fighter: Fighter) -> int:
 			return move_frame("hurt", t_hurt)
 		Fighter.State.SPECIAL:
 			var total_sp: float = Fighter.CHARGE_WINDUP + float(fighter._charge_rush_time()) + Fighter.CHARGE_RECOVERY / maxf(float(fighter.skill), 0.5) + float(fighter._attack_extra_recovery)
-			var t_sp := clampf(fighter._state_time / maxf(total_sp, 0.1), 0.0, 1.0)
-			return move_frame("shield_press", t_sp)
+			return _attack_frame(fighter, "shield_press", total_sp, Fighter.CHARGE_WINDUP)
 		Fighter.State.BLOCK:
 			var mv := "block_low" if fighter.block_height == Fighter.AttackKind.LOW else "block_high"
 			var t_blk := clampf(fighter._block_age / 0.14, 0.0, 0.65)
@@ -735,9 +763,8 @@ static func frame_index_for(fighter: Fighter) -> int:
 		Fighter.State.ATTACK:
 			var data: Dictionary = fighter.current_attack_timing()
 			var total_atk: float = maxf(float(data["windup"]) + float(data["active"]) + float(data["recovery"]), 0.1)
-			var t_atk := clampf(fighter._state_time / total_atk, 0.0, 1.0)
 			var mv := "low_thrust" if fighter._current_attack == Fighter.AttackKind.LOW else "high_stab"
-			return move_frame(mv, t_atk)
+			return _attack_frame(fighter, mv, total_atk)
 		Fighter.State.WALK:
 			var fwd: bool = (fighter._walk_anim_dir * float(fighter.facing) > 0.0)
 			return move_frame("advance" if fwd else "retreat", fighter._walk_anim_phase, true)
@@ -749,3 +776,38 @@ static func frame_index_for(fighter: Fighter) -> int:
 			var fat := fighter._physique_fatigue_level()
 			var breath_rate := lerpf(0.55, 0.28, clampf((fat - 0.25) / 0.75, 0.0, 1.0))
 			return move_frame("idle", fighter._breathe_time * breath_rate, true)
+
+
+## Job 96 review: weapon tip of a modular frame, in modular frame pixels
+## (same space as the frame texture). Uses the rig's own hilt / length / angle,
+## including the height & weight warp applied to the hilt.
+static func weapon_tip_px(cfg: Dictionary, frame_idx: int) -> Vector2:
+	if not ensure_loaded():
+		return Vector2(-1.0, -1.0)
+	var frames_arr: Array = _meta["frames"]
+	var fi := clampi(frame_idx, 0, frames_arr.size() - 1)
+	var fm: Dictionary = frames_arr[fi]
+	var weap_d: Dictionary = fm["weapon"]
+	if not bool(weap_d.get("visible", true)):
+		return Vector2(-1.0, -1.0)
+	var pal := _get_palette(config_key(cfg), cfg)
+	var wx: float = float(pal["wx"])
+	var hy: float = float(pal["hy"])
+	var ref_len: float = maxf(float(_meta.get("weapon_ref_len", 50.0)), 12.0)
+	var anchor_arr: Array = _meta["anchor"]
+	var ay: float = float(anchor_arr[1])
+	var bcx: float = float((fm["body"] as Dictionary)["cx"])
+	var raw_hx: float = float(weap_d["hx"])
+	var raw_hy: float = float(weap_d["hy"])
+	var raw_len: float = float(weap_d["length"])
+	var a_rad := deg_to_rad(float(weap_d["angle_deg"]))
+	var tip_x := raw_hx + cos(a_rad) * raw_len
+	var tip_y := raw_hy + sin(a_rad) * raw_len
+	var eff_hx := raw_hx
+	var eff_hy := raw_hy
+	if raw_len > ref_len * 1.15:
+		eff_hx = raw_hx + cos(a_rad) * (raw_len - ref_len)
+		eff_hy = raw_hy + sin(a_rad) * (raw_len - ref_len)
+	var w_hx := bcx + (eff_hx - bcx) * wx
+	var w_hy := ay + (eff_hy - ay) * hy
+	return Vector2(w_hx + (tip_x - eff_hx), w_hy + (tip_y - eff_hy))

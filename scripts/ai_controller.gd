@@ -7,65 +7,53 @@ extends Node
 @export_range(0.0, 1.0) var correct_block_chance := 0.8
 @export var tired_stamina := 30.0
 
-# Job 96 Part 3: opponent habit styles (English + Latin) and adaptation tuning (all ASSUMED).
+# Job 96 Part 3 / review: opponent behaviour styles (English + Latin) with distinct,
+# visible behaviour patterns (all ASSUMED). Behaviour is chosen by style, not by
+# small probability nudges.
 const HABIT_STYLES := {
 	"rusher": {
 		"english": "Aggressive Rusher",
 		"latin": "Impetuosus",
-		"aggression_delta": 0.10,
-		"block_delta": -0.06,
-		"kite_delta": -0.06,
-		"sig_delta": 0.03,
-		"pref_dist_delta": -12.0,
-		"punish_bias": 0.08,
 	},
 	"counter": {
 		"english": "Patient Counter-Fighter",
 		"latin": "Cautus",
-		"aggression_delta": -0.07,
-		"block_delta": 0.09,
-		"kite_delta": 0.03,
-		"sig_delta": -0.02,
-		"pref_dist_delta": 0.0,
-		"punish_bias": 0.14,
 	},
 	"keeper": {
 		"english": "Distance Keeper",
-		"latin": "Spatiosus",
-		"aggression_delta": -0.03,
-		"block_delta": 0.02,
-		"kite_delta": 0.10,
-		"sig_delta": 0.02,
-		"pref_dist_delta": 14.0,
-		"punish_bias": 0.06,
+		"latin": "Longinquus",
 	},
 	"brawler": {
 		"english": "Heavy Brawler",
-		"latin": "Ferox",
-		"aggression_delta": 0.06,
-		"block_delta": -0.02,
-		"kite_delta": -0.05,
-		"sig_delta": 0.04,
-		"pref_dist_delta": -8.0,
-		"punish_bias": 0.04,
+		"latin": "Robustus",
 	},
 }
 const NEUTRAL_HABIT := {
 	"english": "Balanced Fighter",
 	"latin": "Aequus",
-	"aggression_delta": 0.0,
-	"block_delta": 0.0,
-	"kite_delta": 0.0,
-	"sig_delta": 0.0,
-	"pref_dist_delta": 0.0,
-	"punish_bias": 0.0,
 }
 const HABIT_STYLE_ORDER := ["rusher", "counter", "keeper", "brawler"]
+# Style behaviour tuning (all ASSUMED).
+const RUSHER_ATTACK_CHANCE := 0.92     ## ASSUMED: rusher attacks almost every decision in reach.
+const RUSHER_LUNGE_REACH := 1.22       ## ASSUMED: rusher starts lunging attacks from just outside reach.
+const COUNTER_GUARD_CHANCE := 0.62    ## ASSUMED: counter-fighter holds guard while waiting in reach.
+const COUNTER_GUARD_S := 0.55         ## ASSUMED: guard hold duration while baiting.
+const COUNTER_ATTACK_CHANCE := 0.22   ## ASSUMED: counter-fighter rarely attacks first.
+const COUNTER_PUNISH_BONUS := 0.25    ## ASSUMED: counter-fighter punishes openings more reliably.
+const KEEPER_TIP_FRAC := 0.94         ## ASSUMED: keeper holds just inside the tip of its own reach.
+const KEEPER_STEP_OUT_FRAC := 0.80    ## ASSUMED: keeper steps out when the opponent gets closer than this.
+const KEEPER_STEP_OUT_CHANCE := 0.85  ## ASSUMED
+const KEEPER_ATTACK_CHANCE := 0.70    ## ASSUMED: keeper attacks from its tip range.
+const BRAWLER_SIG_CHANCE := 0.80      ## ASSUMED: brawler uses its signature whenever ready and in range.
+const BRAWLER_HIGH_BIAS := 0.85       ## ASSUMED: brawler favours the stronger HIGH attack (14 vs 9 damage).
+const BRAWLER_ATTACK_CHANCE := 0.80   ## ASSUMED
 const HABIT_MEMORY_SIZE := 6          ## ASSUMED: sliding window of recent target attacks/blocks remembered.
 const HABIT_REPEAT_THRESHOLD := 4     ## ASSUMED: repeated height count (out of 6) that triggers adaptation.
 const HABIT_STREAK_THRESHOLD := 3     ## ASSUMED: consecutive same-height attacks that trigger adaptation.
 const HABIT_BLOCK_BONUS_MAX := 0.22   ## ASSUMED: max extra block-height accuracy vs repeated height (scaled by mastery).
-const HABIT_MIXUP_SHIFT_MAX := 0.22   ## ASSUMED: max attack-height shift away from repeated target guard.
+const HABIT_MIXUP_SHIFT_MAX := 0.60   ## ASSUMED (Job 96 review): max attack-height shift away from a repeatedly blocked line (scaled by mastery).
+const HABIT_DEFENCE_BONUS_MAX := 0.45 ## ASSUMED (Job 96 review): max extra chance to block/evade a repeated attack height (scaled by mastery).
+const HABIT_DEFENCE_CAP := 0.90       ## ASSUMED (Job 96 review): defence chance cap so a repeating player can still land hits.
 const HABIT_BLOCK_CAP := 0.94         ## ASSUMED: never 100% unbeatable even for champions.
 
 var fighter: Fighter
@@ -96,23 +84,17 @@ static func _stable_name_jitter(fighter_name: String, key: String) -> float:
 	return float(h % 1000) / 1000.0 * 0.14
 
 
-static func derive_style_id(f: Fighter, fighter_name: String = "") -> String:
-	if f == null:
-		return "counter"
-	var scores := {
-		"rusher": (f.bravery - 1.0) * 1.15 + (f.speed_stat - 1.0) * 0.90 + _stable_name_jitter(fighter_name, "rusher"),
-		"counter": (f.skill - 1.0) * 1.25 + (f.toughness - 1.0) * 0.70 + _stable_name_jitter(fighter_name, "counter"),
-		"keeper": (f.speed_stat - 1.0) * 1.10 + (f.endurance - 1.0) * 0.80 + _stable_name_jitter(fighter_name, "keeper"),
-		"brawler": (f.strength - 1.0) * 1.15 + (f.toughness - 1.0) * 0.85 + _stable_name_jitter(fighter_name, "brawler"),
-	}
-	var best := "counter"
-	var best_score := -999.0
-	for sid in HABIT_STYLE_ORDER:
-		var sc: float = float(scores[sid])
-		if sc > best_score:
-			best_score = sc
-			best = sid
-	return best
+## Job 96 review: style comes from a stable hash of the opponent's name, spread
+## evenly over the four styles, so Free Play opponents (whose class stats are
+## fixed) really vary across styles, while a given name always fights the same way.
+static func derive_style_id(_f: Fighter, fighter_name: String = "") -> String:
+	var key := fighter_name
+	if key.is_empty() and _f != null:
+		key = "class:%d" % int(_f.gladiator_class)
+	var h := 2166136261
+	for i in key.length():
+		h = int(((h ^ key.unicode_at(i)) * 16777619) & 0x7FFFFFFF)
+	return HABIT_STYLE_ORDER[h % HABIT_STYLE_ORDER.size()]
 
 
 func configure_style(fighter_name: String = "") -> String:
@@ -158,7 +140,10 @@ func _observe_target() -> void:
 
 	if target.stat_blocks > _last_seen_target_blocks:
 		_last_seen_target_blocks = target.stat_blocks
-		_recent_target_blocks.append(int(target.block_height))
+		# Job 96 review: remember which attack line the opponent's guard stopped (works for
+		# light types whose single defence button covers both heights).
+		var stopped := int(fighter.current_attack()) if fighter.state == Fighter.State.ATTACK else int(target.block_height)
+		_recent_target_blocks.append(stopped)
 		if _recent_target_blocks.size() > HABIT_MEMORY_SIZE:
 			_recent_target_blocks.pop_front()
 
@@ -196,18 +181,37 @@ func _decide() -> void:
 	var distance := fighter.distance_to_fighter(target)
 	var toward := signf(target.position.x - fighter.position.x)
 	var doc: Dictionary = Fighter.style_doctrine(fighter.gladiator_class)
-	var habit: Dictionary = style_info()
-	var block_chance: float = clampf(float(doc["block_chance"]) + float(habit["block_delta"]), 0.12, 0.88)
+	var style := style_id if HABIT_STYLES.has(style_id) else ""
+	var block_chance: float = clampf(float(doc["block_chance"]), 0.12, 0.88)
 	var dodge_chance: float = float(doc["dodge_chance"])
 	# Heavy scutum types cannot roll: their dodge share goes to blocking instead.
 	if not fighter.can_roll():
 		block_chance = minf(1.0, block_chance + dodge_chance)
 		dodge_chance = 0.0
-	var aggression: float = clampf(float(doc["aggression"]) + float(habit["aggression_delta"]), 0.25, 0.92)
-	var sig_chance: float = clampf(float(doc["signature_chance"]) + float(habit["sig_delta"]), 0.05, 0.55)
-	var pref_min: float = maxf(0.0, float(doc["preferred_min_dist"]) + float(habit["pref_dist_delta"]))
-	var kite_chance: float = clampf(float(doc["kite_chance"]) + float(habit["kite_delta"]), 0.0, 0.88)
-	var punish_bias: float = float(habit["punish_bias"])
+	var aggression: float = clampf(float(doc["aggression"]), 0.25, 0.92)
+	var sig_chance: float = clampf(float(doc["signature_chance"]), 0.05, 0.55)
+	var pref_min: float = maxf(0.0, float(doc["preferred_min_dist"]))
+	var kite_chance: float = clampf(float(doc["kite_chance"]), 0.0, 0.88)
+	var punish_bias := COUNTER_PUNISH_BONUS if style == "counter" else 0.0
+	# Job 96 review: style behaviour patterns.
+	if style == "rusher":
+		aggression = RUSHER_ATTACK_CHANCE
+		kite_chance = 0.0
+	elif style == "counter":
+		aggression = minf(aggression, COUNTER_ATTACK_CHANCE)
+		block_chance = minf(0.88, block_chance + 0.15)
+	elif style == "keeper":
+		aggression = KEEPER_ATTACK_CHANCE
+	elif style == "brawler":
+		aggression = BRAWLER_ATTACK_CHANCE
+		sig_chance = BRAWLER_SIG_CHANCE
+		kite_chance = 0.0
+	# Habit adaptation: defend / evade more against a repeated attack height (all classes).
+	var habit_def := _habit_defence_bonus()
+	if habit_def > 0.0:
+		block_chance = minf(HABIT_DEFENCE_CAP, block_chance + habit_def)
+		if dodge_chance > 0.0:
+			dodge_chance = minf(HABIT_DEFENCE_CAP, dodge_chance + habit_def)
 	var tangle_rush: bool = bool(doc["tangle_rush"])
 	var pursue_fresh: bool = bool(doc["pursue_when_fresh"])
 	fighter.wants_block = false
@@ -336,11 +340,45 @@ func _decide() -> void:
 		fighter.move_input = toward
 		return
 
+	# 2e. Job 96 review: style movement patterns outside / around striking range.
+	var own_reach := fighter.reach
+	if style == "keeper":
+		# Hold near the tip of its own reach; step out when crowded.
+		if distance < own_reach * KEEPER_STEP_OUT_FRAC and not _backed_to_wall(toward) \
+				and _rng.randf() < KEEPER_STEP_OUT_CHANCE:
+			fighter.move_input = -toward
+			return
+		if distance > own_reach * 1.04:
+			fighter.move_input = toward
+			return
+	elif style == "counter" and distance <= own_reach * 1.15 and distance > own_reach * 0.70:
+		# Wait in guard and bait: hold the guard, rarely start an attack.
+		if _rng.randf() < COUNTER_GUARD_CHANCE:
+			_block_timer = COUNTER_GUARD_S
+			fighter.wants_block = true
+			fighter.block_height = _pick_block_height()
+			fighter.move_input = 0.0
+			return
+	elif style == "rusher" and distance > own_reach * 0.96 and distance <= own_reach * RUSHER_LUNGE_REACH \
+			and fighter.stamina >= 20.0 and _rng.randf() < 0.55:
+		# Rusher lunges in with an attack from just outside reach.
+		fighter.move_input = 0.0
+		if fighter.try_attack(_pick_attack(distance, doc)):
+			return
+
 	# 3. Close enough: attack, kite to preferred range, or press in.
 	if distance <= fighter.reach * 0.96:
 		fighter.move_input = 0.0
+		if style == "counter" and _rng.randf() < COUNTER_GUARD_CHANCE:
+			# Counter-fighter waits in guard inside reach too, baiting the opponent's attack.
+			_block_timer = COUNTER_GUARD_S
+			fighter.wants_block = true
+			fighter.block_height = _pick_block_height()
+			return
 		# Distance fighters (Retiarius, Hoplomachus) back-step when crowded inside
 		# their preferred range (unless Hoplomachus is already in backup sword range).
+		if style == "rusher":
+			pref_min = 0.0
 		if pref_min > 0.0 and distance < pref_min:
 			var low_reach := fighter.attack_reach(Fighter.AttackKind.LOW)
 			var should_kite := true
@@ -409,6 +447,14 @@ func _target_repeats_height(kind: Fighter.AttackKind) -> bool:
 	return false
 
 
+func _habit_defence_bonus() -> float:
+	if target == null or not target.is_attacking():
+		return 0.0
+	if not _target_repeats_height(target.current_attack()):
+		return 0.0
+	return HABIT_DEFENCE_BONUS_MAX * _mastery_factor()
+
+
 func _effective_block_accuracy(incoming: Fighter.AttackKind) -> float:
 	var acc := correct_block_chance
 	if _target_repeats_height(incoming):
@@ -436,24 +482,41 @@ func _pick_punish_attack(distance: float) -> Fighter.AttackKind:
 	return Fighter.AttackKind.HIGH
 
 
-func _pick_attack(distance: float, doc: Dictionary) -> Fighter.AttackKind:
-	var low_reach := fighter.attack_reach(Fighter.AttackKind.LOW)
-	if fighter.gladiator_class == Fighter.GladiatorClass.HOPLOMACHUS:
-		return Fighter.AttackKind.LOW if distance <= low_reach else Fighter.AttackKind.HIGH
-	if fighter.gladiator_class == Fighter.GladiatorClass.RETIARIUS:
-		return Fighter.AttackKind.LOW if distance <= low_reach else Fighter.AttackKind.HIGH
-	var high_bias: float = float(doc.get("high_attack_bias", 0.5))
-	# Remember if the opponent keeps blocking the same height and mix up the line.
-	var hi_blocks := 0
-	var lo_blocks := 0
+func _blocked_line_shift() -> float:
+	## Returns >0 if the opponent keeps stopping our HIGH attacks (switch to LOW),
+	## <0 if it keeps stopping our LOW attacks (switch to HIGH), 0 otherwise.
+	var hi := 0
+	var lo := 0
 	for b in _recent_target_blocks:
 		if b == int(Fighter.AttackKind.HIGH):
-			hi_blocks += 1
+			hi += 1
 		else:
-			lo_blocks += 1
-	var shift := HABIT_MIXUP_SHIFT_MAX * _mastery_factor()
-	if hi_blocks >= 3 and hi_blocks > lo_blocks:
-		high_bias = clampf(high_bias - shift, 0.20, 0.85)
-	elif lo_blocks >= 3 and lo_blocks > hi_blocks:
-		high_bias = clampf(high_bias + shift, 0.20, 0.85)
+			lo += 1
+	var recent: int = _recent_target_blocks[-1] if not _recent_target_blocks.is_empty() else -1
+	if hi >= 2 and hi > lo and recent == int(Fighter.AttackKind.HIGH):
+		return 1.0
+	if lo >= 2 and lo > hi and recent == int(Fighter.AttackKind.LOW):
+		return -1.0
+	return 0.0
+
+
+func _pick_attack(distance: float, doc: Dictionary) -> Fighter.AttackKind:
+	var low_reach := fighter.attack_reach(Fighter.AttackKind.LOW)
+	var high_bias: float = float(doc.get("high_attack_bias", 0.5))
+	if fighter.gladiator_class == Fighter.GladiatorClass.HOPLOMACHUS \
+			or fighter.gladiator_class == Fighter.GladiatorClass.RETIARIUS:
+		high_bias = 0.0 if distance <= low_reach else 1.0
+	if style_id == "brawler":
+		high_bias = maxf(high_bias, BRAWLER_HIGH_BIAS) if high_bias < 1.0 else high_bias
+		if high_bias == 0.0 and distance > low_reach:
+			high_bias = BRAWLER_HIGH_BIAS
+	# Job 96 review: switch the attack line away from a line the opponent keeps blocking.
+	var dir := _blocked_line_shift()
+	if dir != 0.0:
+		var shift := HABIT_MIXUP_SHIFT_MAX * _mastery_factor()
+		high_bias = clampf(high_bias - dir * shift, 0.08, 0.92)
+		# Spear / trident users: the LOW backup weapon only reaches up close.
+		if (fighter.gladiator_class == Fighter.GladiatorClass.HOPLOMACHUS \
+				or fighter.gladiator_class == Fighter.GladiatorClass.RETIARIUS) and distance > low_reach:
+			high_bias = 1.0
 	return Fighter.AttackKind.HIGH if _rng.randf() < high_bias else Fighter.AttackKind.LOW

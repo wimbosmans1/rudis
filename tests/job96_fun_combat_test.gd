@@ -11,6 +11,8 @@ var _passed := 0
 var _failed := 0
 
 
+const AI_SCRIPT = preload("res://scripts/ai_controller.gd")
+
 func _init() -> void:
 	call_deferred("_run")
 
@@ -153,7 +155,9 @@ func _run() -> void:
 	# ---- 3. Clearer attack tells ----
 	_check(is_equal_approx(Fighter.SWING_PACE, 0.85), "SWING_PACE remains 0.85")
 	var low_pb := float(a.attack_timing(Fighter.AttackKind.LOW)["pullback"])
-	_check(low_pb >= 0.22 and low_pb <= 0.36, "Heavier LOW attack pull-back sits in ~0.25-0.35 s band (%.3f s)" % low_pb)
+	var high_pb := float(a.attack_timing(Fighter.AttackKind.HIGH)["pullback"])
+	_check(low_pb > high_pb and low_pb < 0.22,
+		"LOW pull-back follows its larger swing arc, no 'heavier LOW' multiplier (LOW %.3f s vs HIGH %.3f s; LOW damage 9 < HIGH 14)" % [low_pb, high_pb])
 	_check(Fighter.CHARGE_WINDUP >= 0.25 and Fighter.CHARGE_WINDUP <= 0.35 and Fighter.BASH_WINDUP >= 0.25,
 		"Signature wind-ups sit in 0.25-0.35 s band")
 
@@ -170,8 +174,18 @@ func _run() -> void:
 		"HIGH wind-up emits 'high' weapon glint (alpha=%.2f)" % float(m_hi["glint_alpha"]))
 	_check(String(m_lo["glint_kind"]) == "low" and float(m_lo["glint_alpha"]) > 0.2,
 		"LOW wind-up emits 'low' weapon glint (alpha=%.2f)" % float(m_lo["glint_alpha"]))
-	_check(float(m_hi["glint_pos"].y) < float(m_lo["glint_pos"].y) - 60.0,
-		"HIGH and LOW glints sit at clearly distinct heights (hi=%.0f vs lo=%.0f)" % [float(m_hi["glint_pos"].y), float(m_lo["glint_pos"].y)])
+	a.reset(500.0, 1)
+	a.try_attack(Fighter.AttackKind.HIGH)
+	_step([a, b], 8)
+	var tip_hi: Vector2 = a._windup_weapon_tip_local()
+	a.reset(500.0, 1)
+	a.try_attack(Fighter.AttackKind.LOW)
+	_step([a, b], 10)
+	var tip_lo: Vector2 = a._windup_weapon_tip_local()
+	_check(tip_hi.is_finite() and tip_lo.is_finite() and tip_hi.y < tip_lo.y - 60.0,
+		"HIGH and LOW glints are anchored on the weapon at clearly distinct heights (hi=%.0f vs lo=%.0f)" % [tip_hi.y, tip_lo.y])
+	_check(is_equal_approx(float(m_lo["scale_y"]), 1.0), "LOW wind-up keeps natural sprite height (Job 87); crouch is in the drawn frames (scale_y=%.2f)" % float(m_lo["scale_y"]))
+	_check(float(m_hi["offset_x"]) < -18.0, "HIGH wind-up draws back clearly (offset_x=%.1f)" % float(m_hi["offset_x"]))
 	_check(float(m_hi["lean_rad"]) < -0.05 and float(m_lo["lean_rad"]) > 0.02,
 		"HIGH leans back (%.3f) while LOW crouches forward (%.3f)" % [float(m_hi["lean_rad"]), float(m_lo["lean_rad"])])
 
@@ -238,6 +252,43 @@ func _run() -> void:
 		"Veteranus", Fighter.GladiatorClass.THRAEX, "Flamma", ai.style_announcement_label())
 	_check(str(steps[0]["text"]).find(ai.style_announcement_label()) >= 0,
 		"Pre-fight POMPA announcement shows opponent style in English and Latin")
+
+	# Free Play style variety: names across rounds spread over all four styles.
+	var rn = preload("res://scripts/roman_names.gd")
+	var seen := {}
+	for k in Fighter.CLASS_ORDER:
+		var f := Fighter.new()
+		f.apply_class(k)
+		var per_class := {}
+		for rnd in 40:
+			var nm: String = rn.gladiator("freeplay:%d:opponent:%d" % [rnd, k])
+			var st := AI_SCRIPT.derive_style_id(f, nm)
+			per_class[st] = true
+			seen[st] = true
+		_check(per_class.size() >= 3, "%s Free Play opponents vary across styles (%d of 4)" % [Fighter.class_name_of(k), per_class.size()])
+		f.free()
+	var latin_ok := true
+	for st in AI_SCRIPT.HABIT_STYLES:
+		var lat := str(AI_SCRIPT.HABIT_STYLES[st]["latin"])
+		if lat == "Spatiosus" or lat == "Ferox" or rn.GLADIATORS.has(lat):
+			latin_ok = false
+	_check(latin_ok and seen.size() == 4, "Style Latin names are fitting and not gladiator names; all 4 styles appear")
+
+	# Habit defence: repeated height raises chance to defend / evade.
+	ai.reset_memory()
+	ai.style_id = ""
+	a.reset(500.0, 1)
+	b.reset(700.0, -1)
+	a.try_attack(Fighter.AttackKind.HIGH)
+	_step([a, b], 2, [ai])
+	var d0 := ai._habit_defence_bonus()
+	for _r in 3:
+		a.state = Fighter.State.IDLE
+		_step([a, b], 2, [ai])
+		a.try_attack(Fighter.AttackKind.HIGH)
+		_step([a, b], 2, [ai])
+	var d1 := ai._habit_defence_bonus()
+	_check(d0 == 0.0 and d1 >= 0.15, "Repeated HIGH raises AI defend/evade chance by %.2f (mastery-scaled)" % d1)
 
 	a.queue_free()
 	b.queue_free()

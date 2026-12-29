@@ -208,8 +208,17 @@ const THRUST_REBOUND_SCALE := 0.78    ## ASSUMED: straight-line thrusts glance o
 const SIG_BALANCE_SCALE := 0.50       ## ASSUMED: fraction of body-balance penalty added to missed/blocked signatures.
 const COUNTER_WINDOW_S := 0.42        ## ASSUMED: window (s) after a block/parry for a fast counter-strike.
 const COUNTER_PULLBACK_MULT := 0.30   ## ASSUMED: counter-strike keeps 30% of pull-back (skips 70%) so punish lands.
+# Job 96 review: readable wind-up tells (all ASSUMED). Pose rises quickly, holds, then releases into the strike.
+const TELL_RISE_FRAC := 0.22       ## ASSUMED: fraction of the wind-up used to reach the full tell pose.
+const TELL_HOLD_END_FRAC := 0.80   ## ASSUMED: tell pose held until this fraction of the wind-up.
+const TELL_HIGH_BACK_PX := 26.0    ## ASSUMED: HIGH wind-up draw-back (px).
+const TELL_HIGH_LEAN_RAD := -0.22  ## ASSUMED: HIGH wind-up lean back (~12.6 deg).
+const TELL_LOW_BACK_PX := 12.0     ## ASSUMED: LOW wind-up draw-back (px), smaller than HIGH.
+const TELL_LOW_LEAN_RAD := 0.16    ## ASSUMED: LOW wind-up forward crouch lean (~9 deg).
+const TELL_SIG_BACK_PX := 30.0     ## ASSUMED: signature wind-up draw-back (px).
+const TELL_SIG_LEAN_RAD := -0.30   ## ASSUMED: signature wind-up deep lean back (~17 deg).
+const TELL_SIG_CROUCH_SY := 0.90   ## ASSUMED: signature wind-up crouch (vertical scale).
 # Job 96 Part 2: clearer attack tells (heavier pull-back & readable wind-up lean/glint; all ASSUMED).
-const HEAVY_PULLBACK_MULT := 1.55     ## ASSUMED: longer pull-back on heavier (LOW) attacks (~0.25-0.30 s) while keeping SWING_PACE 0.85.
 const HITSTOP_CLEAN_HIT := 0.055  ## ASSUMED (Job 95 P3): ~55 ms impact pause on clean weapon hit at closer zoom.
 const HITSTOP_BLOCK_HIT := 0.042  ## ASSUMED (Job 95 P3): ~42 ms impact pause on shield block / parry at closer zoom.
 const STEP_BOB_PX := 4.0          ## ASSUMED: Job 86 legacy constant (Job 87 replaces upward bob with grounded compression).
@@ -1317,8 +1326,10 @@ func attack_timing(kind: AttackKind) -> Dictionary:
 			data["strike"] = _swing_time(LOW_STRIKE, mass, length)
 			data["recovery"] = _swing_time(LOW_RETURN, mass, length)
 	var snap_scale := 1.0 / sqrt(clampf(speed_stat, 0.65, 1.55))  ## ASSUMED Speed/Explosiveness swing snap
-	var heavy_mult := HEAVY_PULLBACK_MULT if (not high_line and mass >= 1.1) else 1.0
-	data["pullback"] = float(data["pullback"]) * snap_scale * heavy_mult
+	# Job 96 review: the extra LOW pull-back multiplier is removed. LOW is the lighter
+	# blow (9 damage vs 14 for HIGH); LOW already winds up longer only because its
+	# drawn swing arc is larger (LOW_PULLBACK 133 deg vs HIGH_PULLBACK 48 deg).
+	data["pullback"] = float(data["pullback"]) * snap_scale
 	data["strike"] = float(data["strike"]) * snap_scale
 	data["style"] = AttackStyle.THRUST if thrusting else AttackStyle.SWING
 	data["windup"] = float(data["pullback"]) + float(data["strike"])
@@ -3500,54 +3511,53 @@ func swing_motion_state() -> Dictionary:
 		if is_low:
 			attack_profile = "low_thrust" if is_thrust else "low_sweep"
 			smear_band_y = -72.0 if is_thrust else -66.0  # ASSUMED: bottom ~25-28% of fighter height (shin/knee level)
-			coil_x = -12.0                                # ASSUMED (Job 96 Part 2): clear crouch draw-back
+			coil_x = -TELL_LOW_BACK_PX                    # ASSUMED (Job 96 review): short draw-back while crouching
 			peak_lunge = 30.0 if is_thrust else 26.0      # ASSUMED
-			coil_lean = 0.058                             # ASSUMED (Job 96 Part 2): forward crouch-coil, opposite to HIGH lean-back
+			coil_lean = TELL_LOW_LEAN_RAD                 # ASSUMED (Job 96 review): forward crouch, opposite to HIGH lean-back
+			windup_sy = 1.0                              # Job 87 rule: LOW keeps natural sprite height; the crouch comes from drawn frames 5 -> 6
 			strike_lean = LOW_ATTACK_LEAN_RAD
-			# Job 88: frames 5 and 6 contain the actual low attack poses; no squash or stretch.
 			windup_sx = 1.0
-			windup_sy = 1.0
 			strike_sx = 1.0
 			strike_sy = 1.0
 		elif is_thrust:
 			attack_profile = "high_thrust"
 			smear_band_y = -146.0                         # ASSUMED: ~56% mid-torso horizontal piercing line
-			coil_x = -18.0                                # ASSUMED (Job 96 Part 2): readable pull-back on iPhone
+			coil_x = -TELL_HIGH_BACK_PX                   # ASSUMED (Job 96 review): readable pull-back on iPhone
 			peak_lunge = THRUST_LONG_LUNGE_PX
-			coil_lean = -0.105                            # ASSUMED (Job 96 Part 2): clear upper-body draw-back
+			coil_lean = TELL_HIGH_LEAN_RAD                # ASSUMED (Job 96 review): lean back, weapon drawn back high
 			strike_lean = THRUST_LONG_LEAN_RAD
 			# Job 90: drawn in-between frames carry the motion at natural scale.
 		else:
 			attack_profile = "high_cleave"
 			smear_band_y = -204.0                         # ASSUMED: ~78-92% overhead/helmet-to-shoulder cleave
-			coil_x = -18.0                                # ASSUMED (Job 96 Part 2): readable pull-back on iPhone
+			coil_x = -TELL_HIGH_BACK_PX                   # ASSUMED (Job 96 review): readable pull-back on iPhone
 			peak_lunge = 24.0                             # ASSUMED
-			coil_lean = -0.145                            # ASSUMED (Job 96 Part 2): stronger overhead coil lean-back
+			coil_lean = TELL_HIGH_LEAN_RAD                # ASSUMED (Job 96 review): lean back, weapon drawn back high
 			strike_lean = SWING_STRIKE_LEAN_RAD
 			# Job 90: drawn in-between frames carry the motion at natural scale.
 
 		if _state_time < windup:
 			phase = "windup"
 			var u := clampf(_state_time / windup, 0.0, 1.0)
-			if u >= 0.18 and u <= 0.88:
-				var gu := (u - 0.18) / 0.70
-				glint_alpha = sin(gu * PI)
+			if u >= 0.04:
+				# Job 96 review: glint stays lit for the whole wind-up (gentle pulse), not a 1-2 frame flash.
+				glint_alpha = _tell_glint_alpha(u)
 				glint_kind = "low" if is_low else "high"
-				if is_low:
-					glint_pos = Vector2(-10.0, -76.0)
-				elif is_thrust:
-					glint_pos = Vector2(-16.0, -158.0)
-				else:
-					glint_pos = Vector2(-22.0, -194.0)
-			if u < 0.75:
-				var c := u / 0.75
+			if u < TELL_RISE_FRAC:
+				var c := u / TELL_RISE_FRAC
 				var ease_c := c * c * (3.0 - 2.0 * c)
 				offset_x = coil_x * ease_c
 				lean_rad = coil_lean * ease_c
 				scale_x = lerpf(1.0, windup_sx, ease_c)
 				scale_y = lerpf(1.0, windup_sy, ease_c)
+			elif u < TELL_HOLD_END_FRAC:
+				# Hold the full tell pose through most of the wind-up so it can be read.
+				offset_x = coil_x
+				lean_rad = coil_lean
+				scale_x = windup_sx
+				scale_y = windup_sy
 			else:
-				var s := (u - 0.75) / 0.25
+				var s := (u - TELL_HOLD_END_FRAC) / (1.0 - TELL_HOLD_END_FRAC)
 				var ease_s := s * s
 				offset_x = lerpf(coil_x, -2.0, ease_s)
 				lean_rad = lerpf(coil_lean, strike_lean * 0.30, ease_s)
@@ -3623,20 +3633,19 @@ func swing_motion_state() -> Dictionary:
 			var r := (THRUST_RECOVERY if is_sp else CUT_RECOVERY) / maxf(skill, 0.5)
 			var a_end := w + a
 			var peak := 36.0 if is_sp else 26.0         # ASSUMED
-			var coil := -16.0 if is_sp else -14.0       # ASSUMED
+			var coil := -TELL_SIG_BACK_PX                       # ASSUMED (Job 96 review): deep signature draw-back
 			var s_lean := 0.13 if is_sp else 0.12       # ASSUMED
 			if _state_time < w:
 				phase = "windup"
 				var u := clampf(_state_time / maxf(w, 0.001), 0.0, 1.0)
-				var e := u * u * (3.0 - 2.0 * u)
+				var e := _tell_envelope(u)
 				offset_x = coil * e
-				lean_rad = (-0.11 if is_sp else -0.145) * e
-				if u >= 0.15 and u <= 0.90:
-					glint_alpha = sin(((u - 0.15) / 0.75) * PI)
+				lean_rad = TELL_SIG_LEAN_RAD * e
+				scale_y = lerpf(1.0, TELL_SIG_CROUCH_SY, e)
+				if u >= 0.04:
+					glint_alpha = _tell_glint_alpha(u)
 					glint_kind = "signature"
 					glint_pos = Vector2(-16.0, -162.0 if is_sp else -188.0)
-				scale_y = 1.0
-				scale_x = 1.0
 			elif _state_time < a_end:
 				phase = "active"
 				var u := clampf((_state_time - w) / maxf(a, 0.001), 0.0, 1.0)
@@ -3666,15 +3675,14 @@ func swing_motion_state() -> Dictionary:
 			if _state_time < NET_WINDUP:
 				phase = "windup"
 				var u := clampf(_state_time / maxf(NET_WINDUP, 0.001), 0.0, 1.0)
-				var e := u * u * (3.0 - 2.0 * u)
-				offset_x = -16.0 * e  # ASSUMED: wide back-swing
-				lean_rad = -0.14 * e  # ASSUMED: ~-8 deg back-swing
-				if u >= 0.15 and u <= 0.90:
-					glint_alpha = sin(((u - 0.15) / 0.75) * PI)
+				var e := _tell_envelope(u)
+				offset_x = -26.0 * e  # ASSUMED (Job 96 review): wide back-swing, readable on iPhone
+				lean_rad = TELL_SIG_LEAN_RAD * e
+				scale_y = lerpf(1.0, TELL_SIG_CROUCH_SY, e)
+				if u >= 0.04:
+					glint_alpha = _tell_glint_alpha(u)
 					glint_kind = "signature"
 					glint_pos = Vector2(-18.0, -166.0)
-				scale_y = 1.0
-				scale_x = 1.0
 			else:
 				var ru := clampf((_state_time - NET_WINDUP) / maxf(NET_RECOVERY / maxf(skill, 0.5), 0.001), 0.0, 1.0)
 				phase = "follow_through" if ru < 0.45 else "recovery"
@@ -3694,15 +3702,14 @@ func swing_motion_state() -> Dictionary:
 			if _state_time < BASH_WINDUP:
 				phase = "windup"
 				var u := clampf(_state_time / maxf(BASH_WINDUP, 0.001), 0.0, 1.0)
-				var e := u * u * (3.0 - 2.0 * u)
-				offset_x = -12.0 * e
-				lean_rad = -0.095 * e
-				if u >= 0.15 and u <= 0.90:
-					glint_alpha = sin(((u - 0.15) / 0.75) * PI)
+				var e := _tell_envelope(u)
+				offset_x = -24.0 * e
+				lean_rad = TELL_SIG_LEAN_RAD * e
+				scale_y = lerpf(1.0, TELL_SIG_CROUCH_SY, e)
+				if u >= 0.04:
+					glint_alpha = _tell_glint_alpha(u)
 					glint_kind = "signature"
 					glint_pos = Vector2(18.0, -132.0)
-				scale_y = 1.0
-				scale_x = 1.0
 			elif _state_time < bash_end:
 				phase = "active"
 				var u := clampf((_state_time - BASH_WINDUP) / maxf(BASH_STEP, 0.001), 0.0, 1.0)
@@ -3734,14 +3741,14 @@ func swing_motion_state() -> Dictionary:
 			if _state_time < CHARGE_WINDUP:
 				phase = "windup"
 				var u := clampf(_state_time / maxf(CHARGE_WINDUP, 0.001), 0.0, 1.0)
-				var e := u * u * (3.0 - 2.0 * u)
-				if u >= 0.15 and u <= 0.90:
-					glint_alpha = sin(((u - 0.15) / 0.75) * PI)
+				var e := _tell_envelope(u)
+				if u >= 0.04:
+					glint_alpha = _tell_glint_alpha(u)
 					glint_kind = "signature"
 					glint_pos = Vector2(18.0, -132.0)
-				offset_x = -10.0 * e
-				lean_rad = 0.04 * e
-				scale_y = 1.0
+				offset_x = -TELL_SIG_BACK_PX * e   # ASSUMED (Job 96 review): charge coils back like other signatures
+				lean_rad = TELL_SIG_LEAN_RAD * e   # ASSUMED (Job 96 review): deep lean back before the charge
+				scale_y = lerpf(1.0, TELL_SIG_CROUCH_SY, e)
 				scale_x = 1.0
 			elif _state_time < rush_end:
 				phase = "active"
@@ -4048,43 +4055,173 @@ func _effective_modular_murmillo_config() -> Dictionary:
 	return cfg
 
 
-## Job 96 Part 2: brief, diegetic steel/bronze glint during wind-up, clearly
-## distinguishable for HIGH (high gold-white star), LOW (low amber-ivory horizontal
-## flash), and SIGNATURE (bright twin-ray flare), readable on iPhone screens.
+## Job 96 review: tell envelope — rises to the full pose by TELL_RISE_FRAC, holds
+## until TELL_HOLD_END_FRAC, then eases back out before the strike.
+func _tell_envelope(u: float) -> float:
+	if u < TELL_RISE_FRAC:
+		var c := u / TELL_RISE_FRAC
+		return c * c * (3.0 - 2.0 * c)
+	if u < TELL_HOLD_END_FRAC:
+		return 1.0
+	var s := (u - TELL_HOLD_END_FRAC) / (1.0 - TELL_HOLD_END_FRAC)
+	return 1.0 - s * s
+
+
+## Job 96 review: glint lit for the whole wind-up, with a gentle pulse.
+func _tell_glint_alpha(u: float) -> float:
+	var fade_in := clampf(u / 0.10, 0.0, 1.0)
+	var fade_out := clampf((1.0 - u) / 0.08, 0.0, 1.0)
+	var pulse := 0.86 + 0.14 * sin(u * TAU * 2.0)
+	return fade_in * fade_out * pulse
+
+
+## Job 96 review: weapon-tip anchors (frame pixels, 128x128 Option 3 cells) for the
+## wind-up frames 3/26 (HIGH), 5/28 (LOW) and 31/7 (signature). Measured from the
+## existing sheets so the wind-up glint sits on the weapon itself. Not new art.
+const WINDUP_WEAPON_TIPS := {
+	"builds/athletic/hoplomachus_sheet.png": {3: Vector2(112, 41), 26: Vector2(113, 42), 5: Vector2(12, 108), 28: Vector2(104, 103), 31: Vector2(119, 60), 7: Vector2(20, 84)},
+	"builds/athletic/murmillo_sheet.png": {3: Vector2(37, 21), 26: Vector2(108, 27), 5: Vector2(18, 102), 28: Vector2(31, 103), 31: Vector2(21, 103), 7: Vector2(19, 79)},
+	"builds/athletic/provocator_sheet.png": {3: Vector2(106, 19), 26: Vector2(105, 26), 5: Vector2(17, 101), 28: Vector2(32, 103), 31: Vector2(18, 89), 7: Vector2(16, 82)},
+	"builds/athletic/retiarius_sheet.png": {3: Vector2(113, 40), 26: Vector2(112, 41), 5: Vector2(13, 109), 28: Vector2(21, 109), 31: Vector2(116, 55), 7: Vector2(21, 20)},
+	"builds/athletic/secutor_sheet.png": {3: Vector2(71, 22), 26: Vector2(71, 19), 5: Vector2(15, 100), 28: Vector2(31, 103), 31: Vector2(26, 103), 7: Vector2(20, 81)},
+	"builds/athletic/thraex_sheet.png": {3: Vector2(101, 41), 26: Vector2(105, 26), 5: Vector2(15, 103), 28: Vector2(103, 92), 31: Vector2(105, 45), 7: Vector2(19, 72)},
+	"builds/heavy/hoplomachus_sheet.png": {3: Vector2(118, 39), 26: Vector2(120, 40), 5: Vector2(4, 108), 28: Vector2(109, 103), 31: Vector2(126, 59), 7: Vector2(14, 83)},
+	"builds/heavy/murmillo_sheet.png": {3: Vector2(34, 19), 26: Vector2(114, 25), 5: Vector2(12, 102), 28: Vector2(26, 103), 31: Vector2(16, 103), 7: Vector2(12, 78)},
+	"builds/heavy/provocator_sheet.png": {3: Vector2(112, 17), 26: Vector2(111, 24), 5: Vector2(10, 101), 28: Vector2(27, 103), 31: Vector2(12, 88), 7: Vector2(10, 81)},
+	"builds/heavy/retiarius_sheet.png": {3: Vector2(120, 38), 26: Vector2(118, 39), 5: Vector2(7, 109), 28: Vector2(13, 105), 31: Vector2(124, 53), 7: Vector2(122, 67)},
+	"builds/heavy/secutor_sheet.png": {3: Vector2(72, 20), 26: Vector2(73, 17), 5: Vector2(8, 100), 28: Vector2(26, 103), 31: Vector2(21, 103), 7: Vector2(14, 80)},
+	"builds/heavy/thraex_sheet.png": {3: Vector2(106, 39), 26: Vector2(111, 24), 5: Vector2(8, 103), 28: Vector2(108, 91), 31: Vector2(111, 43), 7: Vector2(12, 71)},
+	"builds/lean/hoplomachus_sheet.png": {3: Vector2(108, 41), 26: Vector2(109, 42), 5: Vector2(16, 108), 28: Vector2(100, 103), 31: Vector2(114, 60), 7: Vector2(24, 84)},
+	"builds/lean/murmillo_sheet.png": {3: Vector2(39, 21), 26: Vector2(104, 27), 5: Vector2(22, 102), 28: Vector2(34, 103), 31: Vector2(25, 103), 7: Vector2(22, 79)},
+	"builds/lean/provocator_sheet.png": {3: Vector2(103, 19), 26: Vector2(102, 26), 5: Vector2(21, 101), 28: Vector2(34, 103), 31: Vector2(22, 89), 7: Vector2(20, 82)},
+	"builds/lean/retiarius_sheet.png": {3: Vector2(109, 40), 26: Vector2(108, 41), 5: Vector2(18, 111), 28: Vector2(25, 109), 31: Vector2(112, 55), 7: Vector2(24, 20)},
+	"builds/lean/secutor_sheet.png": {3: Vector2(70, 22), 26: Vector2(71, 19), 5: Vector2(19, 100), 28: Vector2(34, 103), 31: Vector2(30, 103), 7: Vector2(24, 81)},
+	"builds/lean/thraex_sheet.png": {3: Vector2(65, 22), 26: Vector2(102, 26), 5: Vector2(19, 103), 28: Vector2(100, 92), 31: Vector2(102, 45), 7: Vector2(22, 72)},
+	"family_friendly/sheets/hoplomachus_sheet.png": {3: Vector2(104, 16), 26: Vector2(118, 45), 5: Vector2(16, 109), 28: Vector2(107, 102), 31: Vector2(121, 68), 7: Vector2(100, 40)},
+	"family_friendly/sheets/murmillo_sheet.png": {3: Vector2(50, 8), 26: Vector2(80, 13), 5: Vector2(15, 101), 28: Vector2(80, 106), 31: Vector2(3, 69), 7: Vector2(13, 73)},
+	"family_friendly/sheets/provocator_sheet.png": {3: Vector2(50, 12), 26: Vector2(106, 20), 5: Vector2(9, 104), 28: Vector2(64, 90), 31: Vector2(26, 74), 7: Vector2(15, 89)},
+	"family_friendly/sheets/retiarius_sheet.png": {3: Vector2(34, 12), 26: Vector2(112, 39), 5: Vector2(13, 105), 28: Vector2(106, 112), 31: Vector2(16, 72), 7: Vector2(38, 24)},
+	"family_friendly/sheets/secutor_sheet.png": {3: Vector2(69, 16), 26: Vector2(68, 14), 5: Vector2(11, 103), 28: Vector2(21, 115), 31: Vector2(14, 115), 7: Vector2(17, 86)},
+	"family_friendly/sheets/thraex_sheet.png": {3: Vector2(56, 11), 26: Vector2(108, 18), 5: Vector2(7, 107), 28: Vector2(114, 113), 31: Vector2(100, 30), 7: Vector2(21, 59)},
+	"heights/average/hoplomachus_sheet.png": {3: Vector2(112, 41), 26: Vector2(113, 42), 5: Vector2(12, 108), 28: Vector2(104, 103), 31: Vector2(119, 60), 7: Vector2(20, 84)},
+	"heights/average/murmillo_sheet.png": {3: Vector2(37, 21), 26: Vector2(108, 27), 5: Vector2(18, 102), 28: Vector2(31, 103), 31: Vector2(21, 103), 7: Vector2(19, 79)},
+	"heights/average/provocator_sheet.png": {3: Vector2(106, 19), 26: Vector2(105, 26), 5: Vector2(17, 101), 28: Vector2(32, 103), 31: Vector2(18, 89), 7: Vector2(16, 82)},
+	"heights/average/retiarius_sheet.png": {3: Vector2(113, 40), 26: Vector2(112, 41), 5: Vector2(13, 109), 28: Vector2(21, 109), 31: Vector2(116, 55), 7: Vector2(21, 20)},
+	"heights/average/secutor_sheet.png": {3: Vector2(71, 22), 26: Vector2(71, 19), 5: Vector2(15, 100), 28: Vector2(31, 103), 31: Vector2(26, 103), 7: Vector2(20, 81)},
+	"heights/average/thraex_sheet.png": {3: Vector2(101, 41), 26: Vector2(105, 26), 5: Vector2(15, 103), 28: Vector2(103, 92), 31: Vector2(105, 45), 7: Vector2(19, 72)},
+	"heights/short/hoplomachus_sheet.png": {3: Vector2(108, 51), 26: Vector2(110, 51), 5: Vector2(17, 108), 28: Vector2(101, 105), 31: Vector2(116, 67), 7: Vector2(22, 88)},
+	"heights/short/murmillo_sheet.png": {3: Vector2(39, 33), 26: Vector2(106, 38), 5: Vector2(21, 104), 28: Vector2(34, 103), 31: Vector2(28, 103), 7: Vector2(22, 84)},
+	"heights/short/provocator_sheet.png": {3: Vector2(104, 31), 26: Vector2(102, 37), 5: Vector2(20, 103), 28: Vector2(34, 103), 31: Vector2(22, 92), 7: Vector2(20, 87)},
+	"heights/short/retiarius_sheet.png": {3: Vector2(110, 50), 26: Vector2(108, 50), 5: Vector2(17, 110), 28: Vector2(22, 107), 31: Vector2(114, 63), 7: Vector2(112, 74)},
+	"heights/short/secutor_sheet.png": {3: Vector2(71, 34), 26: Vector2(71, 31), 5: Vector2(18, 102), 28: Vector2(33, 103), 31: Vector2(31, 103), 7: Vector2(23, 86)},
+	"heights/short/thraex_sheet.png": {3: Vector2(83, 41), 26: Vector2(102, 37), 5: Vector2(18, 105), 28: Vector2(100, 95), 31: Vector2(104, 57), 7: Vector2(22, 78)},
+	"heights/tall/hoplomachus_sheet.png": {3: Vector2(113, 35), 26: Vector2(114, 35), 5: Vector2(10, 107), 28: Vector2(104, 102), 31: Vector2(120, 55), 7: Vector2(18, 81)},
+	"heights/tall/murmillo_sheet.png": {3: Vector2(36, 13), 26: Vector2(110, 20), 5: Vector2(17, 101), 28: Vector2(31, 103), 31: Vector2(18, 103), 7: Vector2(18, 76)},
+	"heights/tall/provocator_sheet.png": {3: Vector2(108, 11), 26: Vector2(106, 18), 5: Vector2(16, 100), 28: Vector2(30, 103), 31: Vector2(17, 86), 7: Vector2(15, 79)},
+	"heights/tall/retiarius_sheet.png": {3: Vector2(114, 34), 26: Vector2(113, 35), 5: Vector2(13, 110), 28: Vector2(20, 108), 31: Vector2(118, 50), 7: Vector2(20, 12)},
+	"heights/tall/secutor_sheet.png": {3: Vector2(71, 14), 26: Vector2(72, 11), 5: Vector2(14, 99), 28: Vector2(28, 103), 31: Vector2(24, 103), 7: Vector2(19, 78)},
+	"heights/tall/thraex_sheet.png": {3: Vector2(72, 6), 26: Vector2(106, 18), 5: Vector2(14, 102), 28: Vector2(104, 90), 31: Vector2(108, 48), 7: Vector2(18, 68)},
+	"sheets/hoplomachus_sheet.png": {3: Vector2(109, 41), 26: Vector2(116, 42), 5: Vector2(12, 108), 28: Vector2(107, 103), 31: Vector2(120, 60), 7: Vector2(20, 84)},
+	"sheets/murmillo_sheet.png": {3: Vector2(35, 21), 26: Vector2(111, 27), 5: Vector2(18, 102), 28: Vector2(28, 103), 31: Vector2(16, 103), 7: Vector2(19, 79)},
+	"sheets/provocator_sheet.png": {3: Vector2(104, 19), 26: Vector2(105, 26), 5: Vector2(17, 101), 28: Vector2(30, 103), 31: Vector2(13, 89), 7: Vector2(16, 82)},
+	"sheets/retiarius_sheet.png": {3: Vector2(111, 40), 26: Vector2(116, 41), 5: Vector2(13, 109), 28: Vector2(16, 109), 31: Vector2(125, 55), 7: Vector2(21, 20)},
+	"sheets/secutor_sheet.png": {3: Vector2(69, 22), 26: Vector2(67, 19), 5: Vector2(15, 100), 28: Vector2(31, 103), 31: Vector2(19, 103), 7: Vector2(20, 81)},
+	"sheets/thraex_sheet.png": {3: Vector2(99, 41), 26: Vector2(109, 26), 5: Vector2(15, 103), 28: Vector2(109, 92), 31: Vector2(104, 45), 7: Vector2(19, 72)},
+}
+
+
+## Weapon tip of the currently drawn wind-up frame, in fighter-local pixels
+## (before the swing offset / lean transform). Returns Vector2.INF if unknown.
+func _windup_weapon_tip_local() -> Vector2:
+	if use_modular_murmillo and gladiator_class == GladiatorClass.MURMILLO and not family_friendly_sprites:
+		var cfg := _effective_modular_murmillo_config()
+		var midx := MurmilloModular.frame_index_for(self)
+		var tip := MurmilloModular.weapon_tip_px(cfg, midx)
+		if tip.x < 0.0:
+			return Vector2.INF
+		var msc := OPT3_SCALE / MurmilloModular.resolution_scale()
+		var manc := MurmilloModular.anchor()
+		return Vector2((tip.x - manc.x) * msc, (tip.y - manc.y) * msc)
+	var path := option3_sheet_path()
+	var key := path.trim_prefix("res://assets/art/fighters/")
+	if not WINDUP_WEAPON_TIPS.has(key):
+		# Build / height sheets fall back to the base sheet of the same class.
+		var slug := option3_class_slug()
+		key = ("family_friendly/sheets/%s_sheet.png" if family_friendly_sprites else "sheets/%s_sheet.png") % slug
+	if not WINDUP_WEAPON_TIPS.has(key):
+		return Vector2.INF
+	var idx := option3_frame_index()
+	var per_frame: Dictionary = WINDUP_WEAPON_TIPS[key]
+	if not per_frame.has(idx):
+		return Vector2.INF
+	var t: Vector2 = per_frame[idx]
+	var ps := physique_scale()
+	var sx := OPT3_SCALE
+	var sy := OPT3_SCALE
+	if path.find("/builds/") >= 0:
+		sy = OPT3_SCALE * ps.y
+	else:
+		sx = OPT3_SCALE * ps.x
+		sy = OPT3_SCALE * ps.y
+	return Vector2((t.x - OPT3_ANCHOR.x) * sx, (t.y - OPT3_ANCHOR.y) * sy)
+
+
+func _px_rect(cx: float, cy: float, w: float, h: float, col: Color, px: float) -> void:
+	var x := floorf((cx - w * 0.5) / px) * px
+	var y := floorf((cy - h * 0.5) / px) * px
+	draw_rect(Rect2(x, y, maxf(px, roundf(w / px) * px), maxf(px, roundf(h / px) * px)), col)
+
+
+## Job 96 review: larger pixel-art glint anchored on the weapon tip, lit for the
+## whole wind-up. HIGH = tall white-steel cross, LOW = wide amber horizontal
+## glint, SIGNATURE = golden diamond / X flare. Each shape is distinct.
 func _draw_windup_glint(motion: Dictionary) -> void:
 	var a: float = float(motion.get("glint_alpha", 0.0))
 	if a <= 0.02:
 		return
 	var kind: String = str(motion.get("glint_kind", "none"))
-	var ox: float = float(motion.get("offset_x", 0.0))
-	var pos: Vector2 = motion.get("glint_pos", Vector2.ZERO) + Vector2(ox * 0.6, 0.0)
-	var halo_col := Color(1.0, 0.92, 0.62, 0.34 * a)
-	var core_col := Color(1.0, 0.99, 0.90, 0.92 * a)
-	var ray_long := 20.0 * (0.75 + 0.25 * a)
-	var ray_short := 10.0 * (0.75 + 0.25 * a)
+	var tip := _windup_weapon_tip_local()
+	if not tip.is_finite():
+		tip = Vector2(30.0, -150.0)
+	var sx: float = float(motion.get("scale_x", 1.0))
+	var sy: float = float(motion.get("scale_y", 1.0))
+	var lean: float = float(motion.get("lean_rad", 0.0))
+	var pos := Vector2(tip.x * sx, tip.y * sy).rotated(lean) + Vector2(float(motion.get("offset_x", 0.0)), float(motion.get("offset_y", 0.0)))
+	var px := OPT3_SCALE  # one native pixel
+	var k := 0.85 + 0.15 * a
 	if kind == "low":
-		# LOW tell: crisp horizontal low flash near knee/hip height (pale amber/ivory).
-		halo_col = Color(1.0, 0.72, 0.32, 0.38 * a)
-		core_col = Color(1.0, 0.94, 0.74, 0.94 * a)
-		draw_circle(pos, 11.0 * a, halo_col)
-		draw_line(pos + Vector2(-ray_long * 1.25, 0.0), pos + Vector2(ray_long * 1.25, 0.0), core_col, 3.2)
-		draw_line(pos + Vector2(0.0, -ray_short * 0.75), pos + Vector2(0.0, ray_short * 0.75), core_col, 2.2)
-		draw_circle(pos, 4.2 * a, Color(1.0, 1.0, 0.96, 0.95 * a))
+		# LOW: wide, flat amber glint along the low weapon.
+		var amber := Color(1.0, 0.70, 0.26, 0.95 * a)
+		var pale := Color(1.0, 0.93, 0.70, 0.98 * a)
+		var white := Color(1.0, 1.0, 0.95, a)
+		_px_rect(pos.x, pos.y, 17.0 * px * k, 3.0 * px, amber, px)
+		_px_rect(pos.x, pos.y, 11.0 * px * k, 1.0 * px, pale, px)
+		_px_rect(pos.x, pos.y, 3.0 * px, 5.0 * px * k, amber, px)
+		_px_rect(pos.x, pos.y, 2.0 * px, 2.0 * px, white, px)
 	elif kind == "signature":
-		# SIGNATURE tell: bold warm golden-amber twin-ray star.
-		halo_col = Color(1.0, 0.76, 0.22, 0.44 * a)
-		core_col = Color(1.0, 0.97, 0.78, 0.96 * a)
-		draw_circle(pos, 15.0 * a, halo_col)
-		draw_line(pos + Vector2(-ray_long * 1.2, -ray_long * 0.5), pos + Vector2(ray_long * 1.2, ray_long * 0.5), core_col, 3.4)
-		draw_line(pos + Vector2(-ray_long * 0.5, ray_long * 1.15), pos + Vector2(ray_long * 0.5, -ray_long * 1.15), core_col, 3.0)
-		draw_circle(pos, 5.5 * a, Color(1.0, 1.0, 0.98, 0.98 * a))
+		# SIGNATURE: golden diamond with diagonal rays (X), clearly not a cross.
+		var gold := Color(1.0, 0.78, 0.22, 0.95 * a)
+		var pale := Color(1.0, 0.95, 0.66, 0.98 * a)
+		var white := Color(1.0, 1.0, 0.92, a)
+		var r := 8.0 * px * k
+		for i in 13:
+			var d := (float(i) - 6.0) * px * 1.0
+			var wdt := (7.0 - absf(float(i) - 6.0)) * px * 0.9 * k
+			_px_rect(pos.x, pos.y + d, wdt, px, gold, px)
+		for i in range(7, 12):
+			var d := float(i) * px
+			for sgn_x in [-1.0, 1.0]:
+				for sgn_y in [-1.0, 1.0]:
+					_px_rect(pos.x + sgn_x * d, pos.y + sgn_y * d, px * 1.2, px * 1.2, pale, px)
+		_px_rect(pos.x, pos.y, 3.0 * px, 3.0 * px, white, px)
 	else:
-		# HIGH tell: tall sunlit 4-point steel glint near shoulder/helmet height.
-		draw_circle(pos, 12.0 * a, halo_col)
-		draw_line(pos + Vector2(0.0, -ray_long * 1.2), pos + Vector2(0.0, ray_long * 1.2), core_col, 3.0)
-		draw_line(pos + Vector2(-ray_short * 1.15, 0.0), pos + Vector2(ray_short * 1.15, 0.0), core_col, 2.4)
-		draw_line(pos + Vector2(-ray_short * 0.7, -ray_short * 0.7), pos + Vector2(ray_short * 0.7, ray_short * 0.7), halo_col, 2.0)
-		draw_circle(pos, 4.5 * a, Color(1.0, 1.0, 0.98, 0.96 * a))
+		# HIGH: tall white-steel cross.
+		var steel := Color(0.80, 0.90, 1.0, 0.95 * a)
+		var white := Color(1.0, 1.0, 1.0, a)
+		_px_rect(pos.x, pos.y, 3.0 * px, 17.0 * px * k, steel, px)
+		_px_rect(pos.x, pos.y, 1.0 * px, 11.0 * px * k, white, px)
+		_px_rect(pos.x, pos.y, 9.0 * px * k, 3.0 * px, steel, px)
+		_px_rect(pos.x, pos.y, 3.0 * px, 3.0 * px, white, px)
 
 
 func _draw_modular_murmillo() -> bool:
