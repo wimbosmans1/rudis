@@ -12,43 +12,53 @@ const HABIT_STYLES := {
 	"rusher": {
 		"english": "Aggressive Rusher",
 		"latin": "Impetuosus",
-		"aggression_delta": 0.14,
-		"block_delta": -0.07,
-		"kite_delta": -0.10,
-		"sig_delta": 0.06,
-		"pref_dist_delta": -18.0,
-		"punish_bias": 0.10,
+		"aggression_delta": 0.10,
+		"block_delta": -0.06,
+		"kite_delta": -0.06,
+		"sig_delta": 0.03,
+		"pref_dist_delta": -12.0,
+		"punish_bias": 0.08,
 	},
 	"counter": {
 		"english": "Patient Counter-Fighter",
 		"latin": "Cautus",
-		"aggression_delta": -0.10,
-		"block_delta": 0.12,
-		"kite_delta": 0.04,
-		"sig_delta": -0.03,
+		"aggression_delta": -0.07,
+		"block_delta": 0.09,
+		"kite_delta": 0.03,
+		"sig_delta": -0.02,
 		"pref_dist_delta": 0.0,
-		"punish_bias": 0.18,
+		"punish_bias": 0.14,
 	},
 	"keeper": {
 		"english": "Distance Keeper",
 		"latin": "Spatiosus",
-		"aggression_delta": -0.04,
+		"aggression_delta": -0.03,
 		"block_delta": 0.02,
-		"kite_delta": 0.18,
+		"kite_delta": 0.10,
 		"sig_delta": 0.02,
-		"pref_dist_delta": 28.0,
-		"punish_bias": 0.08,
+		"pref_dist_delta": 14.0,
+		"punish_bias": 0.06,
 	},
 	"brawler": {
 		"english": "Heavy Brawler",
 		"latin": "Ferox",
-		"aggression_delta": 0.08,
-		"block_delta": 0.0,
-		"kite_delta": -0.08,
-		"sig_delta": 0.10,
-		"pref_dist_delta": -10.0,
-		"punish_bias": 0.05,
+		"aggression_delta": 0.06,
+		"block_delta": -0.02,
+		"kite_delta": -0.05,
+		"sig_delta": 0.04,
+		"pref_dist_delta": -8.0,
+		"punish_bias": 0.04,
 	},
+}
+const NEUTRAL_HABIT := {
+	"english": "Balanced Fighter",
+	"latin": "Aequus",
+	"aggression_delta": 0.0,
+	"block_delta": 0.0,
+	"kite_delta": 0.0,
+	"sig_delta": 0.0,
+	"pref_dist_delta": 0.0,
+	"punish_bias": 0.0,
 }
 const HABIT_STYLE_ORDER := ["rusher", "counter", "keeper", "brawler"]
 const HABIT_MEMORY_SIZE := 6          ## ASSUMED: sliding window of recent target attacks/blocks remembered.
@@ -92,7 +102,7 @@ static func derive_style_id(f: Fighter, fighter_name: String = "") -> String:
 	var scores := {
 		"rusher": (f.bravery - 1.0) * 1.15 + (f.speed_stat - 1.0) * 0.90 + _stable_name_jitter(fighter_name, "rusher"),
 		"counter": (f.skill - 1.0) * 1.25 + (f.toughness - 1.0) * 0.70 + _stable_name_jitter(fighter_name, "counter"),
-		"keeper": (f.speed_stat - 1.0) * 1.10 + (f.endurance - 1.0) * 0.80 + (0.06 if f.can_roll() else 0.0) + _stable_name_jitter(fighter_name, "keeper"),
+		"keeper": (f.speed_stat - 1.0) * 1.10 + (f.endurance - 1.0) * 0.80 + _stable_name_jitter(fighter_name, "keeper"),
 		"brawler": (f.strength - 1.0) * 1.15 + (f.toughness - 1.0) * 0.85 + _stable_name_jitter(fighter_name, "brawler"),
 	}
 	var best := "counter"
@@ -112,10 +122,7 @@ func configure_style(fighter_name: String = "") -> String:
 
 func style_info() -> Dictionary:
 	if not HABIT_STYLES.has(style_id):
-		if fighter != null:
-			style_id = derive_style_id(fighter, fighter.display_name)
-		else:
-			return HABIT_STYLES["counter"]
+		return NEUTRAL_HABIT
 	return HABIT_STYLES[style_id]
 
 
@@ -242,8 +249,9 @@ func _decide() -> void:
 
 	# 1. Defend when the enemy swings and could reach us.
 	# Unshielded styles (Retiarius) strongly prefer rolling/dodging over blocking.
+	var threat_reach := _target_threat_reach()
 	if target.is_attacking() and not target.is_in_punish_recovery() \
-			and distance <= target.attack_reach(target.current_attack()) + 30.0:
+			and distance <= threat_reach:
 		var roll := _rng.randf()
 		if dodge_chance > block_chance:
 			# Job 95 P4: BACK STEP always moves away from the opponent, so never
@@ -353,6 +361,20 @@ func _decide() -> void:
 
 	# 4. Too far away: walk closer.
 	fighter.move_input = toward
+
+
+func _target_threat_reach() -> float:
+	if target.is_using_signature():
+		match target.signature_kind():
+			Fighter.Signature.CHARGE:
+				return 300.0  # ASSUMED: detect incoming charge/pursuit rush
+			Fighter.Signature.SPEAR_THRUST:
+				return target.reach + Fighter.THRUST_EXTRA_REACH + 24.0
+			Fighter.Signature.SHIELD_BASH:
+				return 245.0
+			_:
+				return target.reach + 30.0
+	return target.attack_reach(target.current_attack()) + 30.0
 
 
 func _signature_range() -> float:

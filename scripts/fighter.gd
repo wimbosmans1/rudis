@@ -201,14 +201,15 @@ const THRUST_STRIKE_LEAN_RAD := 0.070 ## ASSUMED: Job 86 ~+4.0 deg forward strik
 const SWING_FOLLOW_HOLD_FRAC := 0.24 ## ASSUMED: Job 86 fraction of recovery holding strike pose for follow-through.
 const SWING_FOLLOW_SMEAR_FRAC := 0.36 ## ASSUMED: Job 86 fraction of recovery where weapon smear fades out.
 # Job 96 Part 1: shared body-balance recovery & post-block counter-strike (all ASSUMED).
-const WHIFF_BALANCE_BASE_S := 0.34    ## ASSUMED: extra recovery (s) to regain stance after a missed lunge.
-const WHIFF_WEAPON_MASS_SLOPE := 0.14 ## ASSUMED: extra recovery scaling per kg of weapon mass above 1.2 kg.
-const BLOCK_REBOUND_BASE_S := 0.32    ## ASSUMED: extra recovery (s) when a blow rebounds off a solid shield/guard.
-const SIG_BALANCE_SCALE := 0.55       ## ASSUMED: fraction of body-balance penalty added to missed/blocked signatures.
-const COUNTER_WINDOW_S := 0.48        ## ASSUMED: window (s) after a block/parry for a fast counter-strike.
-const COUNTER_PULLBACK_MULT := 0.25   ## ASSUMED: counter-strike keeps 25% of pull-back (skips 75%) so punish lands.
+const WHIFF_BALANCE_BASE_S := 0.32    ## ASSUMED: extra recovery (s) to regain stance after a missed lunge.
+const WHIFF_WEAPON_MASS_SLOPE := 0.10 ## ASSUMED: extra recovery scaling per kg of weapon mass above 1.2 kg.
+const BLOCK_REBOUND_BASE_S := 0.29    ## ASSUMED: extra recovery (s) when a blow rebounds off a solid shield/guard.
+const THRUST_REBOUND_SCALE := 0.78    ## ASSUMED: straight-line thrusts glance off shields with less angular rebound than slashes.
+const SIG_BALANCE_SCALE := 0.50       ## ASSUMED: fraction of body-balance penalty added to missed/blocked signatures.
+const COUNTER_WINDOW_S := 0.42        ## ASSUMED: window (s) after a block/parry for a fast counter-strike.
+const COUNTER_PULLBACK_MULT := 0.30   ## ASSUMED: counter-strike keeps 30% of pull-back (skips 70%) so punish lands.
 # Job 96 Part 2: clearer attack tells (heavier pull-back & readable wind-up lean/glint; all ASSUMED).
-const HEAVY_PULLBACK_MULT := 1.28     ## ASSUMED: longer pull-back on heavier (LOW) attacks (~0.25-0.30 s) while keeping SWING_PACE 0.85.
+const HEAVY_PULLBACK_MULT := 1.55     ## ASSUMED: longer pull-back on heavier (LOW) attacks (~0.25-0.30 s) while keeping SWING_PACE 0.85.
 const HITSTOP_CLEAN_HIT := 0.055  ## ASSUMED (Job 95 P3): ~55 ms impact pause on clean weapon hit at closer zoom.
 const HITSTOP_BLOCK_HIT := 0.042  ## ASSUMED (Job 95 P3): ~42 ms impact pause on shield block / parry at closer zoom.
 const STEP_BOB_PX := 4.0          ## ASSUMED: Job 86 legacy constant (Job 87 replaces upward bob with grounded compression).
@@ -1316,7 +1317,7 @@ func attack_timing(kind: AttackKind) -> Dictionary:
 			data["strike"] = _swing_time(LOW_STRIKE, mass, length)
 			data["recovery"] = _swing_time(LOW_RETURN, mass, length)
 	var snap_scale := 1.0 / sqrt(clampf(speed_stat, 0.65, 1.55))  ## ASSUMED Speed/Explosiveness swing snap
-	var heavy_mult := 1.0 if high_line else HEAVY_PULLBACK_MULT
+	var heavy_mult := HEAVY_PULLBACK_MULT if (not high_line and mass >= 1.1) else 1.0
 	data["pullback"] = float(data["pullback"]) * snap_scale * heavy_mult
 	data["strike"] = float(data["strike"]) * snap_scale
 	data["style"] = AttackStyle.THRUST if thrusting else AttackStyle.SWING
@@ -1359,8 +1360,9 @@ func _apply_block_rebound_recovery(defender: Fighter, eff_block: float, w_mass: 
 	_attack_outcome = "blocked"
 	var stop_frac := clampf(eff_block, 0.0, 1.0)
 	var shield_kg := defender.shield_mass_kg() if defender != null else 0.0
-	var shield_firm := clampf(0.45 + shield_kg / 9.0, 0.45, 1.15)
-	_attack_extra_recovery = _balance_recovery_extra(w_mass, BLOCK_REBOUND_BASE_S) * stop_frac * shield_firm * scale
+	var shield_firm := clampf(0.48 + shield_kg / 12.0, 0.48, 1.00)
+	var thrust_mod := THRUST_REBOUND_SCALE if (state == State.ATTACK and attack_style(_current_attack) == AttackStyle.THRUST) else 1.0
+	_attack_extra_recovery = _balance_recovery_extra(w_mass, BLOCK_REBOUND_BASE_S) * stop_frac * shield_firm * thrust_mod * scale
 
 
 func _grant_counter_window() -> void:
