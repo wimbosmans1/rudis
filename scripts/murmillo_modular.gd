@@ -856,9 +856,9 @@ static func frame_index_for(fighter: Fighter) -> int:
 
 # [hand, blade tip] measured on the default sword pixels of each source frame.
 const WINDUP_SWORD_PIXELS := {
-	32: [Vector2(82, 131), Vector2(144, 114)],
-	34: [Vector2(50, 92), Vector2(58, 124)],    ## Follow-up: drawn-back blade hangs down behind the arm; tip at the bottom.
-	35: [Vector2(104, 112), Vector2(222, 88)],
+	32: [Vector2(90, 128), Vector2(144, 114)],  ## approved high_stab 0
+	34: [Vector2(104, 96), Vector2(165, 93)],  ## approved high_stab 2
+	35: [Vector2(103, 95), Vector2(165, 95)],  ## approved high_stab 3
 	47: [Vector2(82, 131), Vector2(144, 114)],
 	48: [Vector2(106, 122), Vector2(55, 92)],   ## Follow-up: blade points up and back; tip is the upper-left end.
 	49: [Vector2(102, 112), Vector2(68, 88)],   ## Follow-up: tip is the upper-left end, not the hilt.
@@ -869,12 +869,58 @@ const WINDUP_SWORD_PIXELS := {
 	# default sword drawn in each frame.
 	14: [Vector2(92, 118), Vector2(32, 122)],
 	15: [Vector2(98, 112), Vector2(36, 128)],
-	41: [Vector2(80, 124), Vector2(142, 100)],
-	42: [Vector2(80, 128), Vector2(140, 108)],
-	63: [Vector2(80, 125), Vector2(126, 108)],
-	64: [Vector2(150, 92), Vector2(108, 45)],
-	65: [Vector2(152, 90), Vector2(112, 42)],
-	66: [Vector2(150, 95), Vector2(118, 48)],
+	41: [Vector2(165, 90), Vector2(218, 90)],  ## approved high_stab 9
+	42: [Vector2(162, 91), Vector2(216, 89)],  ## approved high_stab 10
+	63: [Vector2(86, 129), Vector2(143, 116)],  ## approved block_high 3
+	64: [Vector2(86, 129), Vector2(142, 116)],  ## approved block_high 4
+	65: [Vector2(86, 129), Vector2(142, 116)],  ## approved block_high 5
+	66: [Vector2(89, 128), Vector2(144, 114)],  ## approved block_high 6
+
+	# Approved redo frames: hand and tip of the sword drawn in the new frames,
+	# so swapped gladii stay on the drawn blade.
+	33: [Vector2(102, 110), Vector2(161, 96)],  ## high_stab 1
+	36: [Vector2(104, 95), Vector2(165, 95)],
+	37: [Vector2(111, 97), Vector2(174, 95)],
+	38: [Vector2(135, 93), Vector2(203, 91)],
+	39: [Vector2(157, 91), Vector2(215, 89)],
+	40: [Vector2(165, 90), Vector2(218, 90)],
+	43: [Vector2(136, 103), Vector2(194, 89)],
+	44: [Vector2(102, 121), Vector2(158, 100)],
+	45: [Vector2(91, 127), Vector2(145, 113)],
+	60: [Vector2(89, 128), Vector2(144, 115)],
+	61: [Vector2(90, 128), Vector2(144, 114)],
+	62: [Vector2(89, 128), Vector2(143, 114)],
+	67: [Vector2(90, 128), Vector2(144, 115)],
+	108: [Vector2(89, 128), Vector2(144, 115)],
+	109: [Vector2(89, 129), Vector2(144, 116)],
+	110: [Vector2(89, 132), Vector2(144, 116)],
+	111: [Vector2(89, 140), Vector2(142, 122)],
+	112: [Vector2(85, 151), Vector2(138, 132)],
+	113: [Vector2(80, 160), Vector2(135, 141)],
+	114: [Vector2(77, 169), Vector2(131, 149)],
+	115: [Vector2(78, 178), Vector2(131, 157)],
+	116: [Vector2(80, 188), Vector2(132, 168)],
+	117: [Vector2(93, 190), Vector2(144, 199)],  ## fall 9, blade points left
+	118: [Vector2(110, 194), Vector2(159, 199)],
+	119: [Vector2(120, 195), Vector2(169, 195)],
+	120: [Vector2(127, 195), Vector2(176, 199)],
+	121: [Vector2(130, 193), Vector2(177, 196)],
+	122: [Vector2(130, 195), Vector2(177, 198)],
+	123: [Vector2(130, 195), Vector2(177, 198)],
+	124: [Vector2(130, 195), Vector2(177, 198)],
+	125: [Vector2(128, 194), Vector2(177, 197)],
+	126: [Vector2(121, 191), Vector2(171, 176)],
+	127: [Vector2(102, 192), Vector2(151, 179)],
+	128: [Vector2(90, 191), Vector2(143, 185)],
+	129: [Vector2(86, 192), Vector2(138, 189)],
+	130: [Vector2(108, 175), Vector2(159, 184)],
+	131: [Vector2(113, 169), Vector2(166, 175)],
+	132: [Vector2(107, 163), Vector2(157, 168)],
+	133: [Vector2(120, 154), Vector2(173, 153)],
+	134: [Vector2(121, 140), Vector2(175, 136)],
+	135: [Vector2(106, 123), Vector2(160, 116)],
+	136: [Vector2(89, 125), Vector2(144, 112)],
+	137: [Vector2(89, 128), Vector2(144, 115)],
 }
 
 static func _replacement_weapon_tip(weap_idx: int) -> Vector2:
