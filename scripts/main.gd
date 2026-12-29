@@ -399,12 +399,12 @@ func _on_ludus_amphitheatres_requested() -> void:
 
 func _on_arena_chosen(arena_id: String) -> void:
 	if not in_career_mode:
-		_apply_arena(arena_id)
+		_apply_arena(arena_id, false)
 
 
-func _apply_arena(arena_id: String) -> void:
+func _apply_arena(arena_id: String, load_live_3d_now: bool = true) -> void:
 	var previous_width := arena.world_width()
-	arena.set_arena(arena_id)
+	arena.set_arena(arena_id, load_live_3d_now)
 	blood_fx.world_right = arena.world_width()
 	for fighter in [player, opponent]:
 		fighter.arena_left = arena.fighter_bounds().x
@@ -524,7 +524,7 @@ func _on_career_back_to_title() -> void:
 	round_active = false
 	sfx.set_fight_active(false)
 	legacy.load_from_disk(career.legacy_path)
-	_apply_arena(menu.get_selected_arena_id())
+	_apply_arena(menu.get_selected_arena_id(), false)
 	_apply_chosen_types()
 	_reset_fighters()
 	menu.set_legacy(legacy)
@@ -680,7 +680,7 @@ func _on_ludus_action(action_id: String) -> void:
 
 
 func _preview_career_fighters() -> void:
-	_apply_arena(career.current_arena_id)
+	_apply_arena(career.current_arena_id, false)
 	player.apply_class(career.player_kind)
 	opponent.apply_class(career.opponent_kind)
 	_reset_fighters()

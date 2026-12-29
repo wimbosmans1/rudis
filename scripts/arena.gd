@@ -1,5 +1,6 @@
 class_name Arena
 extends Node2D
+const Arena3DCatalogRef := preload("res://scripts/arena_3d_catalog.gd")
 ## Draws the background: a layered 2.5D parallax pixel-art Roman amphitheatre
 ## (job 25, Option A). Decoration only; no collisions.
 ##
@@ -184,6 +185,7 @@ var combat_world: Node2D = null
 var _sand_details: Array[Dictionary] = []
 var _oval: Dictionary = {}
 var _oval_textures: Array = []
+var _live3d_cfg: Dictionary = {}
 var use_live_3d: bool = true
 var _backdrop_3d: Arena3DBackdrop = null
 var arena_camera_x: float:
@@ -221,24 +223,30 @@ static func _snap(v: float) -> float:
 
 
 ## Switches the visual atmosphere & distant landmarks to a historical venue.
-func set_arena(id: String) -> void:
+## When load_live_3d_now is false (e.g. browsing menus), metadata & bounds update
+## immediately without downloading external GLBs, freeing any previous 3D arena.
+func set_arena(id: String, load_live_3d_now: bool = true) -> void:
 	var data := HistoricalData.get_amphitheatre(id)
 	var previous := arena_id
 	var was_oval := is_single_oval()
+	var was_live_cfg := is_live_3d_arena()
 	arena_id = str(data["id"])
 	_theme = data.get("arena_theme", {})
+	_live3d_cfg = Arena3DCatalogRef.get_arena(arena_id)
 	if previous != arena_id or (SINGLE_OVAL_ARENAS.has(arena_id) and not was_oval):
-		_load_single_oval()
-	if previous != arena_id or was_oval != is_single_oval():
+		_load_single_oval(load_live_3d_now)
+	else:
+		_load_live_3d(load_live_3d_now)
+	if previous != arena_id or was_oval != is_single_oval() or was_live_cfg != is_live_3d_arena():
 		reset_camera()
 	queue_redraw()
 
 
-func _load_single_oval() -> void:
+func _load_single_oval(load_live_3d_now: bool = true) -> void:
 	_oval = {}
 	_oval_textures = []
 	if not SINGLE_OVAL_ARENAS.has(arena_id):
-		_load_live_3d()
+		_load_live_3d(load_live_3d_now)
 		return
 	var cfg: Dictionary = SINGLE_OVAL_ARENAS[arena_id]
 	var loaded: Array = []
@@ -254,31 +262,63 @@ func _load_single_oval() -> void:
 		loaded.append(tiles)
 	_oval = cfg
 	_oval_textures = loaded
-	_load_live_3d()
+	_load_live_3d(load_live_3d_now)
 
 
-func _load_live_3d() -> void:
-	if not use_live_3d or not LIVE_3D_ARENAS.has(arena_id):
+func _ensure_backdrop_3d() -> void:
+	if _backdrop_3d != null:
+		return
+	_backdrop_3d = Arena3DBackdrop.new()
+	_backdrop_3d.name = "Arena3DBackdrop"
+	add_child(_backdrop_3d)
+	_backdrop_3d.arena_load_finished.connect(_on_backdrop_3d_load_finished)
+
+
+func _load_live_3d(load_now: bool = true) -> void:
+	if not use_live_3d or _live3d_cfg.is_empty() or not load_now:
 		if _backdrop_3d != null:
+			_backdrop_3d.cancel_load()
 			_backdrop_3d.clear_arena()
 		return
-	if _backdrop_3d == null:
-		_backdrop_3d = Arena3DBackdrop.new()
-		_backdrop_3d.name = "Arena3DBackdrop"
-		add_child(_backdrop_3d)
-	var path: String = str(LIVE_3D_ARENAS[arena_id])
-	_backdrop_3d.load_arena_glb(path)
+	_ensure_backdrop_3d()
+	_backdrop_3d.request_arena(arena_id, _live3d_cfg)
 	if _backdrop_3d.is_loaded:
 		_backdrop_3d.sync_camera(_cam_x, _cam_zoom, world_center_x(), visible_view_rect())
+
+
+func _on_backdrop_3d_load_finished(loaded_id: String, ok: bool) -> void:
+	if ok and loaded_id == arena_id and _backdrop_3d != null and _backdrop_3d.is_loaded:
+		_backdrop_3d.sync_camera(_cam_x, _cam_zoom, world_center_x(), visible_view_rect())
+	queue_redraw()
+
+
+func unload_live_3d() -> void:
+	if _backdrop_3d != null:
+		_backdrop_3d.cancel_load()
+		_backdrop_3d.clear_arena()
+	queue_redraw()
+
+
+func is_live_3d_arena() -> bool:
+	return use_live_3d and not _live3d_cfg.is_empty()
 
 
 func is_live_3d() -> bool:
 	return use_live_3d and _backdrop_3d != null and _backdrop_3d.is_loaded
 
 
+func is_loading_live_3d() -> bool:
+	return use_live_3d and _backdrop_3d != null and _backdrop_3d.is_loading
+
+
+func live_3d_config() -> Dictionary:
+	return _live3d_cfg
+
+
 func set_use_live_3d(enabled: bool) -> void:
 	use_live_3d = enabled
-	_load_live_3d()
+	_load_live_3d(true)
+	reset_camera()
 	queue_redraw()
 
 
@@ -287,26 +327,46 @@ func is_single_oval() -> bool:
 
 
 func world_width() -> float:
-	return float(_oval["native_width"]) * ART_SCALE if is_single_oval() else WORLD_WIDTH
+	if is_single_oval():
+		return float(_oval["native_width"]) * ART_SCALE
+	if is_live_3d_arena():
+		var play_half := float(_live3d_cfg.get("playable_half_width_m", 20.0)) * Arena3DBackdrop.SCREEN_PX_PER_M
+		var cam_max := float(_live3d_cfg.get("camera_max_x_m", 15.0)) * Arena3DBackdrop.SCREEN_PX_PER_M
+		return maxf(play_half, cam_max + WIDTH * 0.5 / OVAL_ZOOM_WIDE) * 2.0 + 600.0
+	return WORLD_WIDTH
 
 
 func world_center_x() -> float:
-	return world_width() * 0.5 if is_single_oval() else WORLD_CENTER_X
+	if is_single_oval() or is_live_3d_arena():
+		return world_width() * 0.5
+	return WORLD_CENTER_X
 
 
 func fighter_bounds() -> Vector2:
 	if is_single_oval():
 		return Vector2(float(_oval["fighter_left"]), float(_oval["fighter_right"]))
+	if is_live_3d_arena():
+		var play_half := float(_live3d_cfg.get("playable_half_width_m", 20.0)) * Arena3DBackdrop.SCREEN_PX_PER_M
+		var cam_max := float(_live3d_cfg.get("camera_max_x_m", 15.0)) * Arena3DBackdrop.SCREEN_PX_PER_M
+		# Keep fighters inside the physical arena walls/gates AND inside the ellipse-bounded 3D camera frame.
+		var max_reach := (WIDTH * 0.5 - FRAME_MARGIN) / OVAL_ZOOM_CLOSE
+		var half := minf(play_half, cam_max + max_reach)
+		var c := world_center_x()
+		return Vector2(c - half, c + half)
 	return Vector2(WORLD_LEFT, WORLD_RIGHT)
 
 
 func active_camera_bounds(z: float) -> Vector2:
+	if not is_single_oval() and is_live_3d_arena():
+		var cam_max := float(_live3d_cfg.get("camera_max_x_m", 15.0)) * Arena3DBackdrop.SCREEN_PX_PER_M
+		var c := world_center_x()
+		return Vector2(c - cam_max, c + cam_max)
 	var half := WIDTH * 0.5 / z
 	return Vector2(half, world_width() - half)
 
 
 func active_target_zoom(dist: float) -> float:
-	if is_single_oval():
+	if is_single_oval() or is_live_3d_arena():
 		var u := clampf((dist - 520.0) / 460.0, 0.0, 1.0)
 		return lerpf(OVAL_ZOOM_CLOSE, OVAL_ZOOM_WIDE, u * u * (3.0 - 2.0 * u))
 	return target_zoom_for_distance(dist)
@@ -370,8 +430,9 @@ func update_camera(delta: float) -> void:
 	if _has_fighters():
 		var mid := (fighters[0].position.x + fighters[1].position.x) * 0.5
 		var dist := absf(fighters[0].position.x - fighters[1].position.x)
-		var min_zoom := OVAL_ZOOM_WIDE if is_single_oval() else ZOOM_WIDE
-		var max_zoom := OVAL_ZOOM_CLOSE if is_single_oval() else ZOOM_CLOSE
+		var use_oval_zoom := is_single_oval() or is_live_3d_arena()
+		var min_zoom := OVAL_ZOOM_WIDE if use_oval_zoom else ZOOM_WIDE
+		var max_zoom := OVAL_ZOOM_CLOSE if use_oval_zoom else ZOOM_CLOSE
 		_cam_zoom = clampf(lerpf(_cam_zoom, active_target_zoom(dist), clampf(delta * CAMERA_ZOOM_RATE, 0.0, 1.0)), min_zoom, max_zoom)
 		var bounds := active_camera_bounds(_cam_zoom)
 		var target := clampf(mid, bounds.x, bounds.y)
@@ -397,13 +458,13 @@ func reset_camera() -> void:
 		_cam_x = clampf(mid, bounds.x, bounds.y)
 	else:
 		_cam_x = world_center_x()
-		_cam_zoom = OVAL_ZOOM_CLOSE if is_single_oval() else ZOOM_MID
+		_cam_zoom = OVAL_ZOOM_CLOSE if (is_single_oval() or is_live_3d_arena()) else ZOOM_MID
 	_apply_camera()
 	queue_redraw()
 
 
 func _apply_camera() -> void:
-	parallax = clampf((_cam_x - world_center_x()) / (world_center_x() - WIDTH * 0.5), -1.0, 1.0)
+	parallax = clampf((_cam_x - world_center_x()) / maxf(world_center_x() - WIDTH * 0.5, 1.0), -1.0, 1.0)
 	if combat_world != null and is_instance_valid(combat_world):
 		combat_world.transform = world_to_screen_transform()
 	if is_live_3d():
@@ -618,16 +679,44 @@ func single_oval_tile(layer: int, k: int) -> Dictionary:
 	return {"index": k, "local_x": x, "mirrored": false, "rect": Rect2(origin, size)}
 
 
+func _draw_live_3d() -> void:
+	draw_set_transform_matrix(Transform2D.IDENTITY)
+	var view3d := visible_view_rect()
+	if _backdrop_3d.current_view_rect() != view3d:
+		_backdrop_3d.sync_camera(_cam_x, _cam_zoom, world_center_x(), view3d)
+	var vp_tex := _backdrop_3d.get_texture()
+	if vp_tex != null:
+		draw_texture_rect(vp_tex, view3d, false)
+
+
+func _draw_live3d_loading_badge() -> void:
+	draw_set_transform_matrix(Transform2D.IDENTITY)
+	var font := ThemeDB.fallback_font
+	if font == null:
+		return
+	var venue_name := str(HistoricalData.get_amphitheatre(arena_id).get("name", arena_id.capitalize()))
+	var pct := int(roundf(_backdrop_3d.get_load_progress() * 100.0))
+	var label := "Loading %s... %d%%" % [venue_name, pct] if pct > 0 else "Loading %s..." % venue_name
+	var font_size := 15
+	var text_size := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
+	var pad_x := 16.0
+	var box_w := maxf(text_size.x + pad_x * 2.0, 170.0)
+	var box_h := 32.0
+	var box := Rect2((WIDTH - box_w) * 0.5, OVAL_HUD_BOTTOM + 10.0, box_w, box_h)
+	draw_rect(box, Color(0.10, 0.08, 0.06, 0.78), true)
+	draw_rect(box, Color(0.84, 0.69, 0.42, 0.72), false, 1.5)
+	var prog := clampf(_backdrop_3d.get_load_progress(), 0.0, 1.0)
+	if prog > 0.0:
+		draw_rect(Rect2(box.position.x + 2.0, box.end.y - 3.5, (box.size.x - 4.0) * prog, 2.5), Color(0.90, 0.74, 0.40, 0.90), true)
+	var baseline_y := box.position.y + (box_h + font.get_ascent(font_size) - font.get_descent(font_size)) * 0.5 - 1.0
+	draw_string(font, Vector2(box.position.x + (box_w - text_size.x) * 0.5, baseline_y), label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(0.96, 0.91, 0.80, 0.95))
+
+
 func _draw_single_oval() -> void:
 	draw_set_transform_matrix(Transform2D.IDENTITY)
 	if is_live_3d():
-		var view3d := visible_view_rect()
-		if _backdrop_3d.current_view_rect() != view3d:
-			_backdrop_3d.sync_camera(_cam_x, _cam_zoom, world_center_x(), view3d)
-		var vp_tex := _backdrop_3d.get_texture()
-		if vp_tex != null:
-			draw_texture_rect(vp_tex, view3d, false)
-			return
+		_draw_live_3d()
+		return
 	var view := visible_view_rect().grow(8.0)
 	draw_rect(view, OVAL_EDGE_COLOR)
 	var left := WIDTH * 0.5 - _cam_x * _cam_zoom
@@ -752,6 +841,9 @@ func _draw_landmark(landmark: String) -> void:
 
 
 func _draw() -> void:
+	if is_live_3d():
+		_draw_live_3d()
+		return
 	if is_single_oval():
 		_draw_single_oval()
 		return
@@ -778,6 +870,8 @@ func _draw() -> void:
 	_draw_layer_seamless(PODIUM, PARALLAX_SAND, podium_tint, SAND_NATIVE_Y)
 	_draw_sand_details()
 	_draw_sunlight_and_dust()
+	if is_loading_live_3d():
+		_draw_live3d_loading_badge()
 	draw_set_transform_matrix(Transform2D.IDENTITY)
 
 

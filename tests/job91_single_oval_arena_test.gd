@@ -190,14 +190,16 @@ func _test_facing() -> void:
 	m.player.set_family_friendly_sprites(false)
 
 func _test_fallback() -> void:
+	a.set_use_live_3d(false)
 	m.menu.set_selected_arena_id("pompeii")
 	m.start_round()
-	_check(not a.is_single_oval(), "Other venues retain the original backdrop")
+	_check(not a.is_single_oval(), "Other venues retain the original 2D fallback backdrop when Live-3D is disabled")
 	_check(_near(a.world_width(), Arena.WORLD_WIDTH), "Fallback venue retains its original world width")
 	_check(_near(m.player.position.x, Arena.WORLD_CENTER_X - Arena.SPAWN_OFFSET), "Fallback venue retains original spawn positions")
 	_check(_near(m.player.arena_left, Arena.WORLD_LEFT) and _near(m.player.arena_right, Arena.WORLD_RIGHT), "Fallback venue retains original fighter bounds")
 	_check(a.layer_tiles(Arena.SKY, Arena.PARALLAX_SKY).size() > 1, "Fallback backdrop retains its original tiling")
 
+	a.set_use_live_3d(true)
 	m.menu.set_selected_arena_id("colosseum")
 	m.start_round()
 	_check(a.is_single_oval() and a._oval_textures.size() == 5, "Switching back restores the Colosseum panorama")

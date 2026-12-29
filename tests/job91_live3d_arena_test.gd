@@ -129,8 +129,10 @@ func _test_fallback_and_arena_switch() -> void:
 	_check(a.is_live_3d(), "Re-enabling live 3D restores Colosseum 3D backdrop")
 
 	a.set_arena("pompeii")
-	_check(not a.is_live_3d(), "Non-Colosseum arena (Pompeii) does not use Colosseum 3D GLB")
-	_check(not a.is_single_oval(), "Pompeii uses standard layered 2D backdrop until Job 85")
+	_check(a.is_live_3d(), "Job 85: Pompeii loads its own Live-3D GLB")
+	_check(a._backdrop_3d.loaded_arena_id == "pompeii" and not ("colosseum" in a._backdrop_3d.glb_path),
+		"Non-Colosseum arena (Pompeii) does not use Colosseum 3D GLB")
+	_check(not a.is_single_oval(), "Pompeii does not use Colosseum 2D single-oval panorama")
 
 	a.set_arena("colosseum")
 	_check(a.is_live_3d(), "Switching back to Colosseum restores Live-3D backdrop")

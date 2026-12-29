@@ -1,6 +1,7 @@
 class_name Arena3DBackdrop
 extends Node
-## Job 91 Live-3D (HD-2D) arena backdrop controller.
+const Arena3DCatalogRef := preload("res://scripts/arena_3d_catalog.gd")
+## Job 91 / Job 85 Live-3D (HD-2D) arena backdrop controller.
 ##
 ## Renders a baked 1:1 Roman amphitheatre GLB inside a crisp HD-2D pixel-art
 ## SubViewport (gl_compatibility / WebGL2 safe) using Wim's chosen cinematic
@@ -8,6 +9,16 @@ extends Node
 ## exact asymmetric frustum shift so the 3D arena fills the entire visible
 ## device screen (including iPhone 17 Pro 19.5:9 landscape behind touch strips)
 ## while Z = 0 on the 3D sand floor stays locked to Arena.FLOOR_Y (661.0).
+##
+## Job 85 extends this for all 45 historical amphitheatres:
+## - Colosseum loads from its bundled res:// PackedScene (unchanged).
+## - The other 44 venues load on demand from local files (native/editor/headless)
+##   or relative HTTP URLs "arenas/<id>.glb?v=<sha12>" (Web) via GLTFDocument,
+##   freeing the previous arena immediately and keeping a small 2-arena LRU
+##   byte cache for instant switching without growing index.pck.
+
+signal arena_load_started(arena_id: String)
+signal arena_load_finished(arena_id: String, ok: bool)
 
 ## 960x540 base 16:9 SubViewport (expands dynamically to ~1174x540 on iPhone 17 Pro
 ## landscape) with TEXTURE_FILTER_NEAREST: 2.25x sharper masonry, reliefs, crowd &
@@ -27,8 +38,10 @@ const DOLLY_EXTRA_M := 0.85
 ## Camera near/far planes sized for 50x48 m Colosseum + Rome skyline (~260 m).
 const CAMERA_NEAR_M := 0.45
 const CAMERA_FAR_M := 360.0
-## Keep camera strictly inside the 50x48 m near ellipse wall (y_wall=14.66 m > z_cam).
+## Default near-ellipse camera limit for Colosseum (overridden per arena by configure_camera).
 const CAMERA_MAX_X_M := 19.8
+## Cap in-memory raw GLB cache to 2 arenas (~3-5 MB) so mobile WASM RAM stays bounded.
+const GLB_CACHE_MAX_ENTRIES := 2
 
 const SAND_DETAIL_SHADER_CODE := """
 shader_type spatial;
@@ -76,11 +89,37 @@ var arena_instance: Node3D = null
 var glb_path: String = ""
 var is_loaded: bool = false
 
+## Per-arena camera bounds & shallow-arena play-axis shift (Job 85).
+var camera_max_x_m: float = CAMERA_MAX_X_M
+var camera_far_m: float = CAMERA_FAR_M
+var play_axis_z_m: float = 0.0
+
+## On-demand async loading state.
+var is_loading: bool = false
+var loading_arena_id: String = ""
+var loaded_arena_id: String = ""
+var last_error: String = ""
+## Optional remote base URL override (empty = resolve relative to window.location.href on Web).
+var remote_base_url: String = ""
+## When true, bypasses local filesystem lookup (used by tests to exercise HTTP/fallback paths).
+var force_remote_load: bool = false
+
+var _http_request: HTTPRequest = null
+var _request_seq: int = 0
+var _active_req_seq: int = 0
+var _active_cache_key: String = ""
+var _loading_expected_bytes: int = 0
+
 var _last_cam_x_m: float = 0.0
+var _last_cam_x_world: float = 0.0
+var _last_world_center_x: float = 0.0
 var _last_cam_zoom: float = 0.72
 var _last_floor_screen_y: float = Arena.FLOOR_Y
 var _last_view_rect: Rect2 = Rect2(0.0, 0.0, Arena.WIDTH, Arena.HEIGHT)
+
 static var _sand_detail_tex: ImageTexture = null
+static var _glb_cache: Dictionary = {}
+static var _glb_cache_order: Array[String] = []
 
 
 func _ready() -> void:
@@ -135,6 +174,16 @@ func _ensure_rig() -> void:
 	world_root.add_child(camera)
 
 
+func _ensure_http() -> void:
+	if _http_request != null:
+		return
+	_http_request = HTTPRequest.new()
+	_http_request.name = "Arena3DHTTPRequest"
+	_http_request.timeout = 25.0
+	add_child(_http_request)
+	_http_request.request_completed.connect(_on_http_request_completed)
+
+
 static func _get_sand_detail_texture() -> ImageTexture:
 	if _sand_detail_tex != null:
 		return _sand_detail_tex
@@ -180,6 +229,34 @@ static func _get_sand_detail_texture() -> ImageTexture:
 	return _sand_detail_tex
 
 
+static func _cache_put(key: String, bytes: PackedByteArray) -> void:
+	if key.is_empty() or bytes.is_empty():
+		return
+	var idx := _glb_cache_order.find(key)
+	if idx >= 0:
+		_glb_cache_order.remove_at(idx)
+	_glb_cache[key] = bytes
+	_glb_cache_order.append(key)
+	while _glb_cache_order.size() > GLB_CACHE_MAX_ENTRIES:
+		var oldest: String = _glb_cache_order.pop_front()
+		_glb_cache.erase(oldest)
+
+
+static func _cache_get(key: String) -> PackedByteArray:
+	if not _glb_cache.has(key):
+		return PackedByteArray()
+	var idx := _glb_cache_order.find(key)
+	if idx >= 0:
+		_glb_cache_order.remove_at(idx)
+		_glb_cache_order.append(key)
+	return _glb_cache[key] as PackedByteArray
+
+
+static func clear_cache() -> void:
+	_glb_cache.clear()
+	_glb_cache_order.clear()
+
+
 func _apply_sand_detail_shader(root_node: Node) -> void:
 	if root_node is MeshInstance3D:
 		var mi := root_node as MeshInstance3D
@@ -201,6 +278,31 @@ func _apply_sand_detail_shader(root_node: Node) -> void:
 		_apply_sand_detail_shader(child)
 
 
+func configure_camera(max_x_m: float, far_m: float = CAMERA_FAR_M, play_z_m: float = 0.0) -> void:
+	camera_max_x_m = maxf(max_x_m, 0.0)
+	camera_far_m = maxf(far_m, 60.0)
+	play_axis_z_m = play_z_m
+	if arena_instance != null and is_instance_valid(arena_instance):
+		# For shallow arenas (e.g. Sutri, play_axis_z_m = -4.601), shift the arena
+		# along +Z by -play_axis_z_m so fighters stay on world Z = 0 (preserving
+		# FLOOR_Y = 661.0 and 145 px/m) while the camera stays inside the near wall.
+		arena_instance.position.z = -play_axis_z_m
+
+
+func _attach_arena_instance(inst: Node3D, source_label: String, id_label: String = "") -> bool:
+	arena_instance = inst
+	arena_instance.name = "ArenaMeshRoot"
+	arena_instance.position.z = -play_axis_z_m
+	world_root.add_child(arena_instance)
+	_apply_sand_detail_shader(arena_instance)
+	glb_path = source_label
+	loaded_arena_id = id_label
+	is_loaded = true
+	sync_camera(_last_cam_x_world, _last_cam_zoom, _last_world_center_x, _last_view_rect)
+	return true
+
+
+## Loads a bundled res:// PackedScene GLB (used by Colosseum).
 func load_arena_glb(path: String) -> bool:
 	_ensure_rig()
 	clear_arena()
@@ -208,30 +310,190 @@ func load_arena_glb(path: String) -> bool:
 	if path.is_empty() or not ResourceLoader.exists(path):
 		return false
 	var res := load(path)
-	if res == null:
-		return false
-	if not (res is PackedScene):
+	if res == null or not (res is PackedScene):
 		return false
 	var inst: Node = (res as PackedScene).instantiate()
 	if inst == null or not (inst is Node3D):
 		if inst != null:
 			inst.queue_free()
 		return false
-	arena_instance = inst as Node3D
-	arena_instance.name = "ArenaMeshRoot"
-	world_root.add_child(arena_instance)
-	_apply_sand_detail_shader(arena_instance)
-	is_loaded = true
-	sync_camera(0.0, 0.72, 0.0, Rect2(0.0, 0.0, Arena.WIDTH, Arena.HEIGHT))
-	return true
+	return _attach_arena_instance(inst as Node3D, path, loaded_arena_id)
+
+
+## Loads a raw GLB byte buffer at runtime via GLTFDocument (works on Web & native).
+func load_arena_glb_bytes(bytes: PackedByteArray, source_label: String = "", id_label: String = "") -> bool:
+	_ensure_rig()
+	clear_arena()
+	if bytes.size() < 12:
+		last_error = "Empty or truncated GLB buffer"
+		return false
+	var doc := GLTFDocument.new()
+	var state := GLTFState.new()
+	var err := doc.append_from_buffer(bytes, "", state)
+	if err != OK:
+		last_error = "GLTF parse failed (%d)" % err
+		return false
+	var inst: Node = doc.generate_scene(state)
+	if inst == null or not (inst is Node3D):
+		if inst != null:
+			inst.queue_free()
+		last_error = "GLTF generate_scene failed"
+		return false
+	return _attach_arena_instance(inst as Node3D, source_label, id_label)
+
+
+## Loads an external GLB file from local disk (native/editor/headless runs).
+func load_arena_glb_file(file_path: String, id_label: String = "") -> bool:
+	if file_path.is_empty() or not FileAccess.file_exists(file_path):
+		last_error = "Missing local GLB file: %s" % file_path
+		return false
+	var bytes := FileAccess.get_file_as_bytes(file_path)
+	return load_arena_glb_bytes(bytes, file_path, id_label)
+
+
+func cancel_load() -> void:
+	_request_seq += 1
+	_active_req_seq = 0
+	_active_cache_key = ""
+	_loading_expected_bytes = 0
+	is_loading = false
+	loading_arena_id = ""
+	if _http_request != null:
+		_http_request.cancel_request()
 
 
 func clear_arena() -> void:
 	is_loaded = false
 	glb_path = ""
+	loaded_arena_id = ""
 	if arena_instance != null and is_instance_valid(arena_instance):
+		if arena_instance.get_parent() != null:
+			arena_instance.get_parent().remove_child(arena_instance)
 		arena_instance.queue_free()
 	arena_instance = null
+
+
+## Requests a catalogued arena (bundled, cached, local disk, or async HTTP on Web).
+func request_arena(arena_id: String, cfg: Dictionary) -> void:
+	_ensure_rig()
+	var max_x := float(cfg.get("camera_max_x_m", CAMERA_MAX_X_M))
+	var far_m := float(cfg.get("camera_far_m", CAMERA_FAR_M))
+	var play_z := float(cfg.get("play_axis_z_m", 0.0))
+
+	if is_loaded and loaded_arena_id == arena_id:
+		configure_camera(max_x, far_m, play_z)
+		return
+	if is_loading and loading_arena_id == arena_id:
+		return
+
+	cancel_load()
+	clear_arena()
+	last_error = ""
+	configure_camera(max_x, far_m, play_z)
+
+	# 1. Bundled resource (Colosseum).
+	if bool(cfg.get("bundled", false)):
+		var res_path := str(cfg.get("res_path", ""))
+		var ok := load_arena_glb(res_path)
+		if ok:
+			loaded_arena_id = arena_id
+		else:
+			last_error = "Failed to load bundled arena: %s" % res_path
+		arena_load_finished.emit(arena_id, ok)
+		return
+
+	# 2. In-memory LRU cache (versioned by web_url = "arenas/<id>.glb?v=<sha12>").
+	var rel_url := str(cfg.get("web_url", ""))
+	var cache_key := rel_url if not rel_url.is_empty() else arena_id
+	var cached := _cache_get(cache_key)
+	if not cached.is_empty():
+		var ok := load_arena_glb_bytes(cached, cache_key, arena_id)
+		arena_load_finished.emit(arena_id, ok)
+		return
+
+	# 3. Local file on native/editor/headless runs.
+	if not force_remote_load:
+		var local_path := Arena3DCatalogRef.resolve_local_glb_path(arena_id)
+		if not local_path.is_empty():
+			var bytes := FileAccess.get_file_as_bytes(local_path)
+			var ok := load_arena_glb_bytes(bytes, local_path, arena_id)
+			if ok:
+				_cache_put(cache_key, bytes)
+			arena_load_finished.emit(arena_id, ok)
+			return
+
+	# 4. On-demand HTTP fetch (Web export or explicit remote_base_url).
+	var full_url := _resolve_remote_url(rel_url)
+	if full_url.is_empty():
+		last_error = "Arena GLB unavailable locally or remotely: %s" % arena_id
+		arena_load_finished.emit(arena_id, false)
+		return
+
+	_ensure_http()
+	_request_seq += 1
+	_active_req_seq = _request_seq
+	_active_cache_key = cache_key
+	_loading_expected_bytes = int(cfg.get("size_bytes", 0))
+	is_loading = true
+	loading_arena_id = arena_id
+	arena_load_started.emit(arena_id)
+
+	var err := _http_request.request(full_url)
+	if err != OK:
+		is_loading = false
+		loading_arena_id = ""
+		_active_req_seq = 0
+		last_error = "HTTPRequest start failed (%d)" % err
+		arena_load_finished.emit(arena_id, false)
+
+
+func _resolve_remote_url(rel_url: String) -> String:
+	if rel_url.is_empty():
+		return ""
+	if not remote_base_url.is_empty():
+		var base := remote_base_url.trim_suffix("/")
+		return base + "/" + rel_url.trim_prefix("/")
+	if OS.has_feature("web"):
+		var safe := rel_url.replace("'", "")
+		var resolved: Variant = JavaScriptBridge.eval("new URL('%s', window.location.href).href" % safe)
+		if typeof(resolved) == TYPE_STRING and not str(resolved).is_empty():
+			return str(resolved)
+		return rel_url
+	return ""
+
+
+func _on_http_request_completed(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	if not is_loading or _active_req_seq != _request_seq:
+		return
+	var target_id := loading_arena_id
+	var cache_key := _active_cache_key
+	is_loading = false
+	loading_arena_id = ""
+	_active_req_seq = 0
+	_active_cache_key = ""
+	_loading_expected_bytes = 0
+
+	if result != HTTPRequest.RESULT_SUCCESS or response_code != 200 or body.size() < 12:
+		last_error = "Download failed (result=%d, http=%d)" % [result, response_code]
+		arena_load_finished.emit(target_id, false)
+		return
+
+	var ok := load_arena_glb_bytes(body, cache_key, target_id)
+	if ok:
+		_cache_put(cache_key, body)
+	arena_load_finished.emit(target_id, ok)
+
+
+func get_load_progress() -> float:
+	if not is_loading or _http_request == null:
+		return 1.0 if is_loaded else 0.0
+	var got := _http_request.get_downloaded_bytes()
+	var total := _http_request.get_body_size()
+	if total <= 0:
+		total = _loading_expected_bytes
+	if total <= 0:
+		return 0.0
+	return clampf(float(got) / float(total), 0.0, 0.99)
 
 
 func get_texture() -> ViewportTexture:
@@ -262,6 +524,8 @@ func sync_camera(cam_x_world: float, cam_zoom: float, world_center_x: float, vie
 	if vr.size.x < 10.0 or vr.size.y < 10.0:
 		vr = Rect2(0.0, 0.0, Arena.WIDTH, Arena.HEIGHT)
 	_last_view_rect = vr
+	_last_cam_x_world = cam_x_world
+	_last_world_center_x = world_center_x
 
 	# Dynamically size SubViewport to match visible screen aspect at crisp 540p density
 	var target_h := clampi(int(roundf(float(VIEWPORT_SIZE.y) * (vr.size.y / Arena.HEIGHT))), 360, 810)
@@ -269,7 +533,7 @@ func sync_camera(cam_x_world: float, cam_zoom: float, world_center_x: float, vie
 	if viewport.size.x != target_w or viewport.size.y != target_h:
 		viewport.size = Vector2i(target_w, target_h)
 
-	var cam_x_m := clampf((cam_x_world - world_center_x) / SCREEN_PX_PER_M, -CAMERA_MAX_X_M, CAMERA_MAX_X_M)
+	var cam_x_m := clampf((cam_x_world - world_center_x) / SCREEN_PX_PER_M, -camera_max_x_m, camera_max_x_m)
 	var cam_z_m := compute_camera_distance_m(safe_zoom)
 	var tilt_rad := deg_to_rad(CAMERA_TILT_DEG)
 
@@ -296,7 +560,7 @@ func sync_camera(cam_x_world: float, cam_zoom: float, world_center_x: float, vie
 	var y_ndc_target := 1.0 - 2.0 * ((Arena.FLOOR_Y - vr.position.y) / vr.size.y)
 	var frustum_offset_y := (y_c / maxf(d, 0.1)) * CAMERA_NEAR_M - y_ndc_target * (frustum_size * 0.5)
 
-	camera.set_frustum(frustum_size, Vector2(frustum_offset_x, frustum_offset_y), CAMERA_NEAR_M, CAMERA_FAR_M)
+	camera.set_frustum(frustum_size, Vector2(frustum_offset_x, frustum_offset_y), CAMERA_NEAR_M, camera_far_m)
 
 	_last_cam_x_m = cam_x_m
 	_last_cam_zoom = safe_zoom
