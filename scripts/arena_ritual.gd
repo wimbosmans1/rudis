@@ -111,14 +111,16 @@ func _draw() -> void:
 		return
 	var font := ThemeDB.fallback_font
 	var step: Dictionary = steps[step_index]
+	var lines := str(step["text"]).split("\n")
+	var extra_h := maxi(0, lines.size() - 2) * 24
 	# Banner across the upper sand, below the health bars, above the fighters' heads.
-	var rect := Rect2(250, 118, 780, 118)
+	var rect := Rect2(250, 114, 780, 118 + extra_h)
 	draw_rect(rect, Color(0.10, 0.05, 0.03, 0.82))
 	draw_rect(rect, Color(0.86, 0.66, 0.30), false, 3.0)
-	draw_string(font, Vector2(250, 156), str(step["title"]), HORIZONTAL_ALIGNMENT_CENTER, 780, 30, Color(0.98, 0.84, 0.42))
-	var lines := str(step["text"]).split("\n")
-	var y := 186.0
+	draw_string(font, Vector2(250, 150), str(step["title"]), HORIZONTAL_ALIGNMENT_CENTER, 780, 30, Color(0.98, 0.84, 0.42))
+	var y := 180.0
 	for line in lines:
-		draw_string(font, Vector2(262, y), line, HORIZONTAL_ALIGNMENT_CENTER, 756, 19, Color(0.98, 0.94, 0.84))
+		var col := Color(0.98, 0.86, 0.56) if line.begins_with("Opponent style:") else Color(0.98, 0.94, 0.84)
+		draw_string(font, Vector2(262, y), line, HORIZONTAL_ALIGNMENT_CENTER, 756, 19, col)
 		y += 24.0
-	draw_string(font, Vector2(250, 228), "Tap to skip", HORIZONTAL_ALIGNMENT_CENTER, 780, 15, Color(1, 1, 1, 0.6))
+	draw_string(font, Vector2(250, rect.end.y - 10.0), "Tap to skip", HORIZONTAL_ALIGNMENT_CENTER, 780, 15, Color(1, 1, 1, 0.6))

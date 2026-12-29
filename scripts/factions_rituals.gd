@@ -299,14 +299,18 @@ static func edictum_text(venue: String, date_label: String, player_name: String,
 
 ## Ritual beats before "FIGHT!".
 static func ritual_steps(editor: String, venue: String, player_name: String, player_kind: int,
-		opponent_rank: String, opponent_kind: int, opponent_name: String = "") -> Array[Dictionary]:
+		opponent_rank: String, opponent_kind: int, opponent_name: String = "",
+		opponent_style: String = "") -> Array[Dictionary]:
 	var opposing := "%s %s" % [opponent_rank, Fighter.class_name_of(opponent_kind)]
 	if not opponent_name.is_empty():
 		opposing = "%s (%s)" % [opponent_name, opposing.strip_edges()]
+	var pompa_text := "Lictors, trumpeters and %s lead the procession into the arena.\n%s vs. %s at %s" % [
+		editor, player_name, opposing, venue]
+	if not opponent_style.is_empty():
+		pompa_text += "\nOpponent style: %s" % opponent_style
 	return [
 		{"id": "pompa", "title": "POMPA", "duration": RITUAL_POMPA,
-			"text": "Lictors, trumpeters and %s lead the procession into the arena.\n%s vs. %s at %s" % [
-				editor, player_name, opposing, venue]},
+			"text": pompa_text},
 		{"id": "prolusio", "title": "PROLUSIO", "duration": RITUAL_PROLUSIO,
 			"text": "Wooden-weapon warm-up: the pairs spar to loosen up and stir the crowd."},
 		{"id": "probatio", "title": "PROBATIO ARMORUM", "duration": RITUAL_PROBATIO,

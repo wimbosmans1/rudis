@@ -298,10 +298,13 @@ func _begin_bout_presentation(pk: int, ok: int, arena_id: String, _date: String,
 		faction_hud.set_favour(init_favour, true)
 	if arena_ritual != null:
 		var opp_n := career.opponent_name if in_career_mode else str(menu.free_play_names()[1])
+		ai_controller.configure_style(opp_n)
+		ai_controller.reset_memory()
+		var opp_style := str(ai_controller.style_announcement_label())
 		var editor_n := career.editor_poster_name()
 		if not in_career_mode:
 			editor_n = str(RN.lanista("freeplay:editor:%d:%d" % [pk, ok]))
-		arena_ritual.start(FactionsRituals.ritual_steps(editor_n, venue, player_name, pk, opp_rank, ok, opp_n))
+		arena_ritual.start(FactionsRituals.ritual_steps(editor_n, venue, player_name, pk, opp_rank, ok, opp_n, opp_style))
 
 
 func _end_bout_presentation() -> void:
