@@ -156,10 +156,12 @@ const SINGLE_OVAL_ARENAS := {
   ]
  }
 }
-## ASSUMED: wider than the initial 80% framing so the full pulvinar also clears
-## the faction banner below the health bars (HUD ends at screen y = 98).
-const OVAL_ZOOM_CLOSE := 0.72
-const OVAL_ZOOM_WIDE := 0.70
+## ASSUMED (Job 95 P1): dynamic combat zoom for Live-3D / oval arenas so
+## 1.72 m fighters fill ~44% of screen height up close and both stay fully on
+## screen at maximum separation (980 px).
+const OVAL_ZOOM_CLOSE := 1.12
+const OVAL_ZOOM_WIDE := 0.92
+const PHONE_ZOOM_BOOST_MAX := 1.18  ## ASSUMED (Job 95 P2): cap extra phone zoom so fighters stay clear of side buttons.
 const OVAL_HUD_BOTTOM := 98.0
 ## Job 91 Live-3D (HD-2D) prototype: baked low-poly GLB backdrops (reusable for Job 85).
 const LIVE_3D_ARENAS := {
@@ -181,6 +183,7 @@ var _theme: Dictionary = {}
 var _time := 0.0
 var _cam_x := WORLD_CENTER_X
 var _cam_zoom := ZOOM_MID
+var _phone_zoom_boost := 1.0
 var combat_world: Node2D = null
 var _sand_details: Array[Dictionary] = []
 var _oval: Dictionary = {}
@@ -342,6 +345,17 @@ func world_center_x() -> float:
 	return WORLD_CENTER_X
 
 
+func set_phone_zoom_boost(boost: float) -> void:
+	var next := clampf(boost, 1.0, PHONE_ZOOM_BOOST_MAX)
+	if not is_equal_approx(_phone_zoom_boost, next):
+		_phone_zoom_boost = next
+		reset_camera()
+
+
+func phone_zoom_boost() -> float:
+	return _phone_zoom_boost
+
+
 func fighter_bounds() -> Vector2:
 	if is_single_oval():
 		return Vector2(float(_oval["fighter_left"]), float(_oval["fighter_right"]))
@@ -349,7 +363,7 @@ func fighter_bounds() -> Vector2:
 		var play_half := float(_live3d_cfg.get("playable_half_width_m", 20.0)) * Arena3DBackdrop.SCREEN_PX_PER_M
 		var cam_max := float(_live3d_cfg.get("camera_max_x_m", 15.0)) * Arena3DBackdrop.SCREEN_PX_PER_M
 		# Keep fighters inside the physical arena walls/gates AND inside the ellipse-bounded 3D camera frame.
-		var max_reach := (WIDTH * 0.5 - FRAME_MARGIN) / OVAL_ZOOM_CLOSE
+		var max_reach := (WIDTH * 0.5 - FRAME_MARGIN) / (OVAL_ZOOM_CLOSE * _phone_zoom_boost)
 		var half := minf(play_half, cam_max + max_reach)
 		var c := world_center_x()
 		return Vector2(c - half, c + half)
@@ -367,9 +381,9 @@ func active_camera_bounds(z: float) -> Vector2:
 
 func active_target_zoom(dist: float) -> float:
 	if is_single_oval() or is_live_3d_arena():
-		var u := clampf((dist - 520.0) / 460.0, 0.0, 1.0)
-		return lerpf(OVAL_ZOOM_CLOSE, OVAL_ZOOM_WIDE, u * u * (3.0 - 2.0 * u))
-	return target_zoom_for_distance(dist)
+		var u := clampf((dist - 320.0) / 640.0, 0.0, 1.0)
+		return lerpf(OVAL_ZOOM_CLOSE, OVAL_ZOOM_WIDE, u * u * (3.0 - 2.0 * u)) * _phone_zoom_boost
+	return target_zoom_for_distance(dist) * _phone_zoom_boost
 
 
 func get_arena_theme() -> Dictionary:
@@ -431,8 +445,8 @@ func update_camera(delta: float) -> void:
 		var mid := (fighters[0].position.x + fighters[1].position.x) * 0.5
 		var dist := absf(fighters[0].position.x - fighters[1].position.x)
 		var use_oval_zoom := is_single_oval() or is_live_3d_arena()
-		var min_zoom := OVAL_ZOOM_WIDE if use_oval_zoom else ZOOM_WIDE
-		var max_zoom := OVAL_ZOOM_CLOSE if use_oval_zoom else ZOOM_CLOSE
+		var min_zoom := (OVAL_ZOOM_WIDE if use_oval_zoom else ZOOM_WIDE) * _phone_zoom_boost
+		var max_zoom := (OVAL_ZOOM_CLOSE if use_oval_zoom else ZOOM_CLOSE) * _phone_zoom_boost
 		_cam_zoom = clampf(lerpf(_cam_zoom, active_target_zoom(dist), clampf(delta * CAMERA_ZOOM_RATE, 0.0, 1.0)), min_zoom, max_zoom)
 		var bounds := active_camera_bounds(_cam_zoom)
 		var target := clampf(mid, bounds.x, bounds.y)
@@ -458,7 +472,7 @@ func reset_camera() -> void:
 		_cam_x = clampf(mid, bounds.x, bounds.y)
 	else:
 		_cam_x = world_center_x()
-		_cam_zoom = OVAL_ZOOM_CLOSE if (is_single_oval() or is_live_3d_arena()) else ZOOM_MID
+		_cam_zoom = (OVAL_ZOOM_CLOSE if (is_single_oval() or is_live_3d_arena()) else ZOOM_MID) * _phone_zoom_boost
 	_apply_camera()
 	queue_redraw()
 

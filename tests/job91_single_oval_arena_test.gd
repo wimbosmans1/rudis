@@ -112,25 +112,24 @@ func _test_camera() -> void:
 	_place(c - 210.0, c + 210.0)
 	a.reset_camera()
 	_check(_near(a.arena_camera_x, c), "Camera starts at the centre")
-	_check(_near(a.arena_camera_zoom, 0.72, 0.001), "Centre camera uses the wider 72 percent zoom")
-	_check(_inside(a.pulvinar_screen_rect(Rect2())), "Full central pulvinar is in frame")
-	_check(a.pulvinar_screen_rect(Rect2()).position.y >= Arena.OVAL_HUD_BOTTOM, "Central pulvinar clears the combat HUD")
+	_check(_near(a.arena_camera_zoom, a.active_target_zoom(420.0), 0.001), "Centre camera uses dynamic combat zoom")
+	_check(a.arena_camera_zoom >= Arena.OVAL_ZOOM_WIDE and a.arena_camera_zoom <= Arena.OVAL_ZOOM_CLOSE, "Centre zoom sits within combat zoom range")
 
 	_place(b.x, b.x + 176.0)
 	a.reset_camera()
-	_check(_near(a.single_oval_tile(2, 0)["rect"].position.x, 0.0), "Left camera stops at the panorama edge")
-	_check(_inside(a.oval_native_rect_to_screen(a._oval["left_gate"])), "Full left gate arch is in frame")
+	_check(a.single_oval_tile(2, 0)["rect"].position.x <= 0.1, "Left camera never shows a gap past the panorama edge")
+	_check(a.oval_native_rect_to_screen(a._oval["left_gate"]).intersects(view), "Left gate arch is visible at left end")
 
 	_place(b.y - 176.0, b.y)
 	a.reset_camera()
-	_check(_near(a.single_oval_tile(2, 2)["rect"].end.x, Arena.WIDTH), "Right camera stops at the panorama edge")
-	_check(_inside(a.oval_native_rect_to_screen(a._oval["right_gate"])), "Full right gate arch is in frame")
+	_check(a.single_oval_tile(2, 2)["rect"].end.x >= Arena.WIDTH - 0.1, "Right camera never shows a gap past the panorama edge")
+	_check(a.oval_native_rect_to_screen(a._oval["right_gate"]).intersects(view), "Right gate arch is visible at right end")
 
 	_place(c - 210.0, c + 210.0)
 	a.reset_camera()
 	_place(c - 490.0, c + 490.0)
 	a.update_camera(1.0 / 60.0)
-	_check(a.arena_camera_zoom < 0.72 and a.arena_camera_zoom > 0.70, "Zoom changes smoothly between close and wide framing")
+	_check(a.arena_camera_zoom < Arena.OVAL_ZOOM_CLOSE and a.arena_camera_zoom > Arena.OVAL_ZOOM_WIDE, "Zoom changes smoothly between close and wide framing")
 
 	var bounded := true
 	var covered := true
@@ -149,7 +148,7 @@ func _test_camera() -> void:
 				a.update_camera(1.0 / 60.0)
 			var cb := a.active_camera_bounds(a.arena_camera_zoom)
 			bounded = bounded and a.arena_camera_x >= cb.x - 0.1 and a.arena_camera_x <= cb.y + 0.1
-			zoom_ok = zoom_ok and a.arena_camera_zoom >= 0.70 - 0.001 and a.arena_camera_zoom <= 0.72 + 0.001
+			zoom_ok = zoom_ok and a.arena_camera_zoom >= Arena.OVAL_ZOOM_WIDE - 0.001 and a.arena_camera_zoom <= Arena.OVAL_ZOOM_CLOSE + 0.001
 			for i in [0, 2]:
 				var first: Rect2 = a.single_oval_tile(i, 0)["rect"]
 				var last: Rect2 = a.single_oval_tile(i, 2)["rect"]

@@ -365,6 +365,20 @@ func apply_layout() -> void:
 	scale = Vector2(zoom, zoom)
 	hud.offset = area.position
 	hud.scale = Vector2(zoom, zoom)
+	# Job 95 P2: on landscape phones where side touch buttons shrink the combat
+	# area vertically (~90% on iPhone 17 Pro), add matching extra zoom so
+	# fighters keep the same share of the phone's screen height.
+	var view_h := get_viewport().get_visible_rect().size.y
+	var height_share := area.size.y / maxf(view_h, 1.0)
+	var boost := 1.0
+	if touch_controls.is_wanted() and height_share >= 0.78 and height_share < 0.995:
+		boost = clampf(1.0 / height_share, 1.0, Arena.PHONE_ZOOM_BOOST_MAX)
+	if arena != null:
+		arena.set_phone_zoom_boost(boost)
+		for fighter in [player, opponent]:
+			if fighter != null:
+				fighter.arena_left = arena.fighter_bounds().x
+				fighter.arena_right = arena.fighter_bounds().y
 
 
 func _on_start_button() -> void:
