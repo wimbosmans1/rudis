@@ -207,6 +207,8 @@ const BLOCK_REBOUND_BASE_S := 0.32    ## ASSUMED: extra recovery (s) when a blow
 const SIG_BALANCE_SCALE := 0.55       ## ASSUMED: fraction of body-balance penalty added to missed/blocked signatures.
 const COUNTER_WINDOW_S := 0.48        ## ASSUMED: window (s) after a block/parry for a fast counter-strike.
 const COUNTER_PULLBACK_MULT := 0.25   ## ASSUMED: counter-strike keeps 25% of pull-back (skips 75%) so punish lands.
+# Job 96 Part 2: clearer attack tells (heavier pull-back & readable wind-up lean/glint; all ASSUMED).
+const HEAVY_PULLBACK_MULT := 1.28     ## ASSUMED: longer pull-back on heavier (LOW) attacks (~0.25-0.30 s) while keeping SWING_PACE 0.85.
 const HITSTOP_CLEAN_HIT := 0.055  ## ASSUMED (Job 95 P3): ~55 ms impact pause on clean weapon hit at closer zoom.
 const HITSTOP_BLOCK_HIT := 0.042  ## ASSUMED (Job 95 P3): ~42 ms impact pause on shield block / parry at closer zoom.
 const STEP_BOB_PX := 4.0          ## ASSUMED: Job 86 legacy constant (Job 87 replaces upward bob with grounded compression).
@@ -287,14 +289,14 @@ const TOUGHNESS_STAGGER_RESIST := 0.20   ## ASSUMED stagger duration reduction p
 const SCAEVA_HIT_EDGE := 0.07            ## ASSUMED +7% clean-hit tactical edge vs right-handed opponent.
 const SCAEVA_GUARD_EDGE := 0.10          ## ASSUMED +10% guard stamina pressure vs right-handed opponent.
 const SCAEVA_PARRY_DISRUPT := 0.78       ## ASSUMED narrows right-hander's parry window vs scaeva.
-const CHARGE_WINDUP := 0.20
+const CHARGE_WINDUP := 0.26  ## ASSUMED (Job 96 Part 2): clearer signature pull-back (0.25-0.35 s).
 const CHARGE_RUSH := 0.26
 const CHARGE_RECOVERY := 0.32
 const CHARGE_SPEED := 620.0
 const CHARGE_DAMAGE := 10.0
 const CHARGE_KNOCKBACK := 560.0
 const CHARGE_REACH := 32.0            ## ASSUMED: Job 86 scaled past MIN_GAP=176.
-const NET_WINDUP := 0.30
+const NET_WINDUP := 0.32     ## ASSUMED (Job 96 Part 2): clearer signature pull-back.
 const NET_RECOVERY := 0.35
 const NET_SPEED := 620.0
 const NET_RANGE := 440.0              ## ASSUMED: Job 86 scaled +100 px for Option 3 combat spacing.
@@ -309,17 +311,17 @@ const NET_CUT_STAMINA := 4.0          ## ASSUMED: stamina per net cut (half the 
 const TANGLE_STEP_SLOW := 1.6         ## ASSUMED: tangled steps take 1.6x as long.
 const TANGLE_BLOCK_MULT := 0.40       ## ASSUMED: tangled fighter cannot raise a clean full block.
 
-const CUT_WINDUP := 0.26
+const CUT_WINDUP := 0.28     ## ASSUMED (Job 96 Part 2): clearer signature pull-back.
 const CUT_ACTIVE := 0.12
 const CUT_RECOVERY := 0.34
 const CUT_DAMAGE := 12.0
 const CUT_BLOCKED_PART := 0.5
-const THRUST_WINDUP := 0.30
+const THRUST_WINDUP := 0.32  ## ASSUMED (Job 96 Part 2): clearer signature pull-back.
 const THRUST_ACTIVE := 0.10
 const THRUST_RECOVERY := 0.36
 const THRUST_DAMAGE := 13.0
 const THRUST_EXTRA_REACH := 40.0      ## ASSUMED: Job 86 extra spear-thrust reach at Option 3 scale.
-const BASH_WINDUP := 0.18
+const BASH_WINDUP := 0.25    ## ASSUMED (Job 96 Part 2): clearer signature pull-back (0.25-0.35 s).
 const BASH_STEP := 0.12
 const BASH_RECOVERY := 0.30
 const BASH_SPEED := 380.0
@@ -1314,7 +1316,8 @@ func attack_timing(kind: AttackKind) -> Dictionary:
 			data["strike"] = _swing_time(LOW_STRIKE, mass, length)
 			data["recovery"] = _swing_time(LOW_RETURN, mass, length)
 	var snap_scale := 1.0 / sqrt(clampf(speed_stat, 0.65, 1.55))  ## ASSUMED Speed/Explosiveness swing snap
-	data["pullback"] = float(data["pullback"]) * snap_scale
+	var heavy_mult := 1.0 if high_line else HEAVY_PULLBACK_MULT
+	data["pullback"] = float(data["pullback"]) * snap_scale * heavy_mult
 	data["strike"] = float(data["strike"]) * snap_scale
 	data["style"] = AttackStyle.THRUST if thrusting else AttackStyle.SWING
 	data["windup"] = float(data["pullback"]) + float(data["strike"])
@@ -3470,6 +3473,9 @@ func swing_motion_state() -> Dictionary:
 	var attack_profile := "none"
 	var smear_band_y := -136.0
 	var sand_scuff_alpha := 0.0
+	var glint_alpha := 0.0
+	var glint_pos := Vector2.ZERO
+	var glint_kind := "none"
 
 	if state == State.ATTACK:
 		var data: Dictionary = current_attack_timing()
@@ -3492,9 +3498,9 @@ func swing_motion_state() -> Dictionary:
 		if is_low:
 			attack_profile = "low_thrust" if is_thrust else "low_sweep"
 			smear_band_y = -72.0 if is_thrust else -66.0  # ASSUMED: bottom ~25-28% of fighter height (shin/knee level)
-			coil_x = -10.0                                # ASSUMED
+			coil_x = -12.0                                # ASSUMED (Job 96 Part 2): clear crouch draw-back
 			peak_lunge = 30.0 if is_thrust else 26.0      # ASSUMED
-			coil_lean = 0.015                             # ASSUMED: subtle coil; frame 5 is already crouched
+			coil_lean = 0.058                             # ASSUMED (Job 96 Part 2): forward crouch-coil, opposite to HIGH lean-back
 			strike_lean = LOW_ATTACK_LEAN_RAD
 			# Job 88: frames 5 and 6 contain the actual low attack poses; no squash or stretch.
 			windup_sx = 1.0
@@ -3504,23 +3510,33 @@ func swing_motion_state() -> Dictionary:
 		elif is_thrust:
 			attack_profile = "high_thrust"
 			smear_band_y = -146.0                         # ASSUMED: ~56% mid-torso horizontal piercing line
-			coil_x = -14.0                                # ASSUMED
+			coil_x = -18.0                                # ASSUMED (Job 96 Part 2): readable pull-back on iPhone
 			peak_lunge = THRUST_LONG_LUNGE_PX
-			coil_lean = -0.065                            # ASSUMED
+			coil_lean = -0.105                            # ASSUMED (Job 96 Part 2): clear upper-body draw-back
 			strike_lean = THRUST_LONG_LEAN_RAD
 			# Job 90: drawn in-between frames carry the motion at natural scale.
 		else:
 			attack_profile = "high_cleave"
 			smear_band_y = -204.0                         # ASSUMED: ~78-92% overhead/helmet-to-shoulder cleave
-			coil_x = -14.0                                # ASSUMED
+			coil_x = -18.0                                # ASSUMED (Job 96 Part 2): readable pull-back on iPhone
 			peak_lunge = 24.0                             # ASSUMED
-			coil_lean = HIGH_COIL_LEAN_RAD
+			coil_lean = -0.145                            # ASSUMED (Job 96 Part 2): stronger overhead coil lean-back
 			strike_lean = SWING_STRIKE_LEAN_RAD
 			# Job 90: drawn in-between frames carry the motion at natural scale.
 
 		if _state_time < windup:
 			phase = "windup"
 			var u := clampf(_state_time / windup, 0.0, 1.0)
+			if u >= 0.18 and u <= 0.88:
+				var gu := (u - 0.18) / 0.70
+				glint_alpha = sin(gu * PI)
+				glint_kind = "low" if is_low else "high"
+				if is_low:
+					glint_pos = Vector2(-10.0, -76.0)
+				elif is_thrust:
+					glint_pos = Vector2(-16.0, -158.0)
+				else:
+					glint_pos = Vector2(-22.0, -194.0)
 			if u < 0.75:
 				var c := u / 0.75
 				var ease_c := c * c * (3.0 - 2.0 * c)
@@ -3612,7 +3628,11 @@ func swing_motion_state() -> Dictionary:
 				var u := clampf(_state_time / maxf(w, 0.001), 0.0, 1.0)
 				var e := u * u * (3.0 - 2.0 * u)
 				offset_x = coil * e
-				lean_rad = (-0.08 if is_sp else -0.105) * e
+				lean_rad = (-0.11 if is_sp else -0.145) * e
+				if u >= 0.15 and u <= 0.90:
+					glint_alpha = sin(((u - 0.15) / 0.75) * PI)
+					glint_kind = "signature"
+					glint_pos = Vector2(-16.0, -162.0 if is_sp else -188.0)
 				scale_y = 1.0
 				scale_x = 1.0
 			elif _state_time < a_end:
@@ -3647,6 +3667,10 @@ func swing_motion_state() -> Dictionary:
 				var e := u * u * (3.0 - 2.0 * u)
 				offset_x = -16.0 * e  # ASSUMED: wide back-swing
 				lean_rad = -0.14 * e  # ASSUMED: ~-8 deg back-swing
+				if u >= 0.15 and u <= 0.90:
+					glint_alpha = sin(((u - 0.15) / 0.75) * PI)
+					glint_kind = "signature"
+					glint_pos = Vector2(-18.0, -166.0)
 				scale_y = 1.0
 				scale_x = 1.0
 			else:
@@ -3669,8 +3693,12 @@ func swing_motion_state() -> Dictionary:
 				phase = "windup"
 				var u := clampf(_state_time / maxf(BASH_WINDUP, 0.001), 0.0, 1.0)
 				var e := u * u * (3.0 - 2.0 * u)
-				offset_x = -8.0 * e
-				lean_rad = -0.05 * e
+				offset_x = -12.0 * e
+				lean_rad = -0.095 * e
+				if u >= 0.15 and u <= 0.90:
+					glint_alpha = sin(((u - 0.15) / 0.75) * PI)
+					glint_kind = "signature"
+					glint_pos = Vector2(18.0, -132.0)
 				scale_y = 1.0
 				scale_x = 1.0
 			elif _state_time < bash_end:
@@ -3705,6 +3733,10 @@ func swing_motion_state() -> Dictionary:
 				phase = "windup"
 				var u := clampf(_state_time / maxf(CHARGE_WINDUP, 0.001), 0.0, 1.0)
 				var e := u * u * (3.0 - 2.0 * u)
+				if u >= 0.15 and u <= 0.90:
+					glint_alpha = sin(((u - 0.15) / 0.75) * PI)
+					glint_kind = "signature"
+					glint_pos = Vector2(18.0, -132.0)
 				offset_x = -10.0 * e
 				lean_rad = 0.04 * e
 				scale_y = 1.0
@@ -3786,6 +3818,9 @@ func swing_motion_state() -> Dictionary:
 		"attack_profile": attack_profile,
 		"smear_band_y": smear_band_y,
 		"sand_scuff_alpha": clampf(sand_scuff_alpha, 0.0, 1.0),
+		"glint_alpha": clampf(glint_alpha, 0.0, 1.0),
+		"glint_pos": glint_pos,
+		"glint_kind": glint_kind,
 		"hitstop": _hitstop_timer,
 	}
 
@@ -4011,6 +4046,45 @@ func _effective_modular_murmillo_config() -> Dictionary:
 	return cfg
 
 
+## Job 96 Part 2: brief, diegetic steel/bronze glint during wind-up, clearly
+## distinguishable for HIGH (high gold-white star), LOW (low amber-ivory horizontal
+## flash), and SIGNATURE (bright twin-ray flare), readable on iPhone screens.
+func _draw_windup_glint(motion: Dictionary) -> void:
+	var a: float = float(motion.get("glint_alpha", 0.0))
+	if a <= 0.02:
+		return
+	var kind: String = str(motion.get("glint_kind", "none"))
+	var ox: float = float(motion.get("offset_x", 0.0))
+	var pos: Vector2 = motion.get("glint_pos", Vector2.ZERO) + Vector2(ox * 0.6, 0.0)
+	var halo_col := Color(1.0, 0.92, 0.62, 0.34 * a)
+	var core_col := Color(1.0, 0.99, 0.90, 0.92 * a)
+	var ray_long := 20.0 * (0.75 + 0.25 * a)
+	var ray_short := 10.0 * (0.75 + 0.25 * a)
+	if kind == "low":
+		# LOW tell: crisp horizontal low flash near knee/hip height (pale amber/ivory).
+		halo_col = Color(1.0, 0.72, 0.32, 0.38 * a)
+		core_col = Color(1.0, 0.94, 0.74, 0.94 * a)
+		draw_circle(pos, 11.0 * a, halo_col)
+		draw_line(pos + Vector2(-ray_long * 1.25, 0.0), pos + Vector2(ray_long * 1.25, 0.0), core_col, 3.2)
+		draw_line(pos + Vector2(0.0, -ray_short * 0.75), pos + Vector2(0.0, ray_short * 0.75), core_col, 2.2)
+		draw_circle(pos, 4.2 * a, Color(1.0, 1.0, 0.96, 0.95 * a))
+	elif kind == "signature":
+		# SIGNATURE tell: bold warm golden-amber twin-ray star.
+		halo_col = Color(1.0, 0.76, 0.22, 0.44 * a)
+		core_col = Color(1.0, 0.97, 0.78, 0.96 * a)
+		draw_circle(pos, 15.0 * a, halo_col)
+		draw_line(pos + Vector2(-ray_long * 1.2, -ray_long * 0.5), pos + Vector2(ray_long * 1.2, ray_long * 0.5), core_col, 3.4)
+		draw_line(pos + Vector2(-ray_long * 0.5, ray_long * 1.15), pos + Vector2(ray_long * 0.5, -ray_long * 1.15), core_col, 3.0)
+		draw_circle(pos, 5.5 * a, Color(1.0, 1.0, 0.98, 0.98 * a))
+	else:
+		# HIGH tell: tall sunlit 4-point steel glint near shoulder/helmet height.
+		draw_circle(pos, 12.0 * a, halo_col)
+		draw_line(pos + Vector2(0.0, -ray_long * 1.2), pos + Vector2(0.0, ray_long * 1.2), core_col, 3.0)
+		draw_line(pos + Vector2(-ray_short * 1.15, 0.0), pos + Vector2(ray_short * 1.15, 0.0), core_col, 2.4)
+		draw_line(pos + Vector2(-ray_short * 0.7, -ray_short * 0.7), pos + Vector2(ray_short * 0.7, ray_short * 0.7), halo_col, 2.0)
+		draw_circle(pos, 4.5 * a, Color(1.0, 1.0, 0.98, 0.96 * a))
+
+
 func _draw_modular_murmillo() -> bool:
 	var cfg := _effective_modular_murmillo_config()
 	var idx := MurmilloModular.frame_index_for(self)
@@ -4026,24 +4100,33 @@ func _draw_modular_murmillo() -> bool:
 	var mod := Color(1.0, 1.0, 1.0, 0.76) if state == State.DODGE else Color.WHITE
 	# P3 (Job 95): clearly readable tired posture using existing frames —
 	# pronounced knee-bend slump, forward hunch, deeper slow heave, and dimmed winded tone.
+	var motion := swing_motion_state()
+	var ox: float = float(motion["offset_x"])
+	var oy: float = float(motion["offset_y"])
+	var lean: float = float(motion["lean_rad"])
+	var pose_sx: float = float(motion["scale_x"])
+	var pose_sy: float = float(motion["scale_y"])
 	var fat := _physique_fatigue_level()
 	var apply_tired := fat > 0.35 and (state == State.IDLE or state == State.WALK) and not victory_pose and not appeal_pose
 	if apply_tired:
 		var tired_t := clampf((fat - 0.35) / 0.65, 0.0, 1.0)
 		var heave := sin(_breathe_time * 2.4) * 0.032 * tired_t
-		var slump_sy := 1.0 - 0.115 * tired_t + heave
-		var slump_sx := 1.0 + 0.058 * tired_t - heave * 0.5
-		var droop_rad := 0.145 * tired_t
+		pose_sy *= 1.0 - 0.115 * tired_t + heave
+		pose_sx *= 1.0 + 0.058 * tired_t - heave * 0.5
+		lean += 0.145 * tired_t
+		ox += 6.0 * tired_t
 		mod = mod.lerp(Color(0.84, 0.79, 0.77, mod.a), 0.52 * tired_t)
-		draw_set_transform(Vector2(6.0 * tired_t, 0.0), droop_rad, Vector2(slump_sx, slump_sy))
+	draw_set_transform(Vector2(ox, oy), lean, Vector2(pose_sx, pose_sy))
 	draw_texture_rect_region(tex, dest, src, mod)
 	if _flash > 0.0:
 		var ftex := MurmilloModular.get_frame_flash_texture(cfg, idx)
 		if ftex != null:
 			var flash_alpha := clampf(_flash / FLASH_TIME, 0.0, 1.0)
 			draw_texture_rect_region(ftex, dest, src, Color(1.0, 1.0, 1.0, flash_alpha))
-	if apply_tired:
-		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	_draw_boot_sand_scuff(motion)
+	_draw_weapon_smear(motion)
+	_draw_windup_glint(motion)
 	return true
 
 
@@ -4093,6 +4176,7 @@ func _draw_option3_fighter() -> bool:
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	_draw_boot_sand_scuff(motion)
 	_draw_weapon_smear(motion)
+	_draw_windup_glint(motion)
 	_draw_physique_cues(ps)
 	return true
 
@@ -4117,6 +4201,7 @@ func _draw() -> void:
 			_draw_pixel_murmillo()
 		else:
 			_draw_pixel_type()
+		_draw_windup_glint(swing_motion_state())
 		_draw_spark()
 		_draw_flying_net()
 		if is_tangled() and state != State.DEAD:
