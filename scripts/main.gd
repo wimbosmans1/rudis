@@ -299,6 +299,14 @@ func _begin_bout_presentation(pk: int, ok: int, arena_id: String, _date: String,
 	if arena_ritual != null:
 		var opp_n := career.opponent_name if in_career_mode else str(menu.free_play_names()[1])
 		ai_controller.configure_style(opp_n)
+		# Successive Free Play bouts of the same pairing cycle through all styles.
+		if not in_career_mode and _rotate_free_play_style:
+			var pair_key := "%d:%d" % [pk, ok]
+			var count: int = int(_free_play_bout_counts.get(pair_key, 0))
+			var order: Array = load("res://scripts/ai_controller.gd").HABIT_STYLE_ORDER
+			var base: int = maxi(0, order.find(ai_controller.style_id))
+			ai_controller.style_id = str(order[(base + count) % order.size()])
+			_free_play_bout_counts[pair_key] = count + 1
 		ai_controller.reset_memory()
 		var opp_style := str(ai_controller.style_announcement_label())
 		var editor_n := career.editor_poster_name()
@@ -405,9 +413,14 @@ func apply_layout() -> void:
 				fighter.arena_right = arena.fighter_bounds().y
 
 
+var _free_play_bout_counts: Dictionary = {}
+var _rotate_free_play_style := false
+
 func _on_start_button() -> void:
 	sfx.unlock()  # iPhone: sound may only start from inside a tap
+	_rotate_free_play_style = true
 	start_round()
+	_rotate_free_play_style = false
 
 
 func _on_career_button() -> void:

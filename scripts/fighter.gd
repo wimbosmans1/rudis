@@ -4075,79 +4075,77 @@ func _tell_glint_alpha(u: float) -> float:
 	return fade_in * fade_out * pulse
 
 
-## Job 96 review: weapon-tip anchors (frame pixels, 128x128 Option 3 cells) for the
-## wind-up frames 3/26 (HIGH), 5/28 (LOW) and 31/7 (signature). Measured from the
-## existing sheets so the wind-up glint sits on the weapon itself. Not new art.
+## Weapon-tip anchors measured on the actual pixels of each existing sprite frame.
+## Frames 3/26: HIGH; 5/28: LOW; 3/7/31: signature. No new art.
 const WINDUP_WEAPON_TIPS := {
-	"builds/athletic/hoplomachus_sheet.png": {3: Vector2(112, 41), 26: Vector2(113, 42), 5: Vector2(12, 108), 28: Vector2(104, 103), 31: Vector2(119, 60), 7: Vector2(20, 84)},
-	"builds/athletic/murmillo_sheet.png": {3: Vector2(37, 21), 26: Vector2(108, 27), 5: Vector2(18, 102), 28: Vector2(31, 103), 31: Vector2(21, 103), 7: Vector2(19, 79)},
-	"builds/athletic/provocator_sheet.png": {3: Vector2(106, 19), 26: Vector2(105, 26), 5: Vector2(17, 101), 28: Vector2(32, 103), 31: Vector2(18, 89), 7: Vector2(16, 82)},
-	"builds/athletic/retiarius_sheet.png": {3: Vector2(113, 40), 26: Vector2(112, 41), 5: Vector2(13, 109), 28: Vector2(21, 109), 31: Vector2(116, 55), 7: Vector2(21, 20)},
-	"builds/athletic/secutor_sheet.png": {3: Vector2(71, 22), 26: Vector2(71, 19), 5: Vector2(15, 100), 28: Vector2(31, 103), 31: Vector2(26, 103), 7: Vector2(20, 81)},
-	"builds/athletic/thraex_sheet.png": {3: Vector2(101, 41), 26: Vector2(105, 26), 5: Vector2(15, 103), 28: Vector2(103, 92), 31: Vector2(105, 45), 7: Vector2(19, 72)},
-	"builds/heavy/hoplomachus_sheet.png": {3: Vector2(118, 39), 26: Vector2(120, 40), 5: Vector2(4, 108), 28: Vector2(109, 103), 31: Vector2(126, 59), 7: Vector2(14, 83)},
-	"builds/heavy/murmillo_sheet.png": {3: Vector2(34, 19), 26: Vector2(114, 25), 5: Vector2(12, 102), 28: Vector2(26, 103), 31: Vector2(16, 103), 7: Vector2(12, 78)},
-	"builds/heavy/provocator_sheet.png": {3: Vector2(112, 17), 26: Vector2(111, 24), 5: Vector2(10, 101), 28: Vector2(27, 103), 31: Vector2(12, 88), 7: Vector2(10, 81)},
-	"builds/heavy/retiarius_sheet.png": {3: Vector2(120, 38), 26: Vector2(118, 39), 5: Vector2(7, 109), 28: Vector2(13, 105), 31: Vector2(124, 53), 7: Vector2(122, 67)},
-	"builds/heavy/secutor_sheet.png": {3: Vector2(72, 20), 26: Vector2(73, 17), 5: Vector2(8, 100), 28: Vector2(26, 103), 31: Vector2(21, 103), 7: Vector2(14, 80)},
-	"builds/heavy/thraex_sheet.png": {3: Vector2(106, 39), 26: Vector2(111, 24), 5: Vector2(8, 103), 28: Vector2(108, 91), 31: Vector2(111, 43), 7: Vector2(12, 71)},
-	"builds/lean/hoplomachus_sheet.png": {3: Vector2(108, 41), 26: Vector2(109, 42), 5: Vector2(16, 108), 28: Vector2(100, 103), 31: Vector2(114, 60), 7: Vector2(24, 84)},
-	"builds/lean/murmillo_sheet.png": {3: Vector2(39, 21), 26: Vector2(104, 27), 5: Vector2(22, 102), 28: Vector2(34, 103), 31: Vector2(25, 103), 7: Vector2(22, 79)},
-	"builds/lean/provocator_sheet.png": {3: Vector2(103, 19), 26: Vector2(102, 26), 5: Vector2(21, 101), 28: Vector2(34, 103), 31: Vector2(22, 89), 7: Vector2(20, 82)},
-	"builds/lean/retiarius_sheet.png": {3: Vector2(109, 40), 26: Vector2(108, 41), 5: Vector2(18, 111), 28: Vector2(25, 109), 31: Vector2(112, 55), 7: Vector2(24, 20)},
-	"builds/lean/secutor_sheet.png": {3: Vector2(70, 22), 26: Vector2(71, 19), 5: Vector2(19, 100), 28: Vector2(34, 103), 31: Vector2(30, 103), 7: Vector2(24, 81)},
-	"builds/lean/thraex_sheet.png": {3: Vector2(65, 22), 26: Vector2(102, 26), 5: Vector2(19, 103), 28: Vector2(100, 92), 31: Vector2(102, 45), 7: Vector2(22, 72)},
-	"family_friendly/sheets/hoplomachus_sheet.png": {3: Vector2(104, 16), 26: Vector2(118, 45), 5: Vector2(16, 109), 28: Vector2(107, 102), 31: Vector2(121, 68), 7: Vector2(100, 40)},
-	"family_friendly/sheets/murmillo_sheet.png": {3: Vector2(50, 8), 26: Vector2(80, 13), 5: Vector2(15, 101), 28: Vector2(80, 106), 31: Vector2(3, 69), 7: Vector2(13, 73)},
-	"family_friendly/sheets/provocator_sheet.png": {3: Vector2(50, 12), 26: Vector2(106, 20), 5: Vector2(9, 104), 28: Vector2(64, 90), 31: Vector2(26, 74), 7: Vector2(15, 89)},
-	"family_friendly/sheets/retiarius_sheet.png": {3: Vector2(34, 12), 26: Vector2(112, 39), 5: Vector2(13, 105), 28: Vector2(106, 112), 31: Vector2(16, 72), 7: Vector2(38, 24)},
-	"family_friendly/sheets/secutor_sheet.png": {3: Vector2(69, 16), 26: Vector2(68, 14), 5: Vector2(11, 103), 28: Vector2(21, 115), 31: Vector2(14, 115), 7: Vector2(17, 86)},
-	"family_friendly/sheets/thraex_sheet.png": {3: Vector2(56, 11), 26: Vector2(108, 18), 5: Vector2(7, 107), 28: Vector2(114, 113), 31: Vector2(100, 30), 7: Vector2(21, 59)},
-	"heights/average/hoplomachus_sheet.png": {3: Vector2(112, 41), 26: Vector2(113, 42), 5: Vector2(12, 108), 28: Vector2(104, 103), 31: Vector2(119, 60), 7: Vector2(20, 84)},
-	"heights/average/murmillo_sheet.png": {3: Vector2(37, 21), 26: Vector2(108, 27), 5: Vector2(18, 102), 28: Vector2(31, 103), 31: Vector2(21, 103), 7: Vector2(19, 79)},
-	"heights/average/provocator_sheet.png": {3: Vector2(106, 19), 26: Vector2(105, 26), 5: Vector2(17, 101), 28: Vector2(32, 103), 31: Vector2(18, 89), 7: Vector2(16, 82)},
-	"heights/average/retiarius_sheet.png": {3: Vector2(113, 40), 26: Vector2(112, 41), 5: Vector2(13, 109), 28: Vector2(21, 109), 31: Vector2(116, 55), 7: Vector2(21, 20)},
-	"heights/average/secutor_sheet.png": {3: Vector2(71, 22), 26: Vector2(71, 19), 5: Vector2(15, 100), 28: Vector2(31, 103), 31: Vector2(26, 103), 7: Vector2(20, 81)},
-	"heights/average/thraex_sheet.png": {3: Vector2(101, 41), 26: Vector2(105, 26), 5: Vector2(15, 103), 28: Vector2(103, 92), 31: Vector2(105, 45), 7: Vector2(19, 72)},
-	"heights/short/hoplomachus_sheet.png": {3: Vector2(108, 51), 26: Vector2(110, 51), 5: Vector2(17, 108), 28: Vector2(101, 105), 31: Vector2(116, 67), 7: Vector2(22, 88)},
-	"heights/short/murmillo_sheet.png": {3: Vector2(39, 33), 26: Vector2(106, 38), 5: Vector2(21, 104), 28: Vector2(34, 103), 31: Vector2(28, 103), 7: Vector2(22, 84)},
-	"heights/short/provocator_sheet.png": {3: Vector2(104, 31), 26: Vector2(102, 37), 5: Vector2(20, 103), 28: Vector2(34, 103), 31: Vector2(22, 92), 7: Vector2(20, 87)},
-	"heights/short/retiarius_sheet.png": {3: Vector2(110, 50), 26: Vector2(108, 50), 5: Vector2(17, 110), 28: Vector2(22, 107), 31: Vector2(114, 63), 7: Vector2(112, 74)},
-	"heights/short/secutor_sheet.png": {3: Vector2(71, 34), 26: Vector2(71, 31), 5: Vector2(18, 102), 28: Vector2(33, 103), 31: Vector2(31, 103), 7: Vector2(23, 86)},
-	"heights/short/thraex_sheet.png": {3: Vector2(83, 41), 26: Vector2(102, 37), 5: Vector2(18, 105), 28: Vector2(100, 95), 31: Vector2(104, 57), 7: Vector2(22, 78)},
-	"heights/tall/hoplomachus_sheet.png": {3: Vector2(113, 35), 26: Vector2(114, 35), 5: Vector2(10, 107), 28: Vector2(104, 102), 31: Vector2(120, 55), 7: Vector2(18, 81)},
-	"heights/tall/murmillo_sheet.png": {3: Vector2(36, 13), 26: Vector2(110, 20), 5: Vector2(17, 101), 28: Vector2(31, 103), 31: Vector2(18, 103), 7: Vector2(18, 76)},
-	"heights/tall/provocator_sheet.png": {3: Vector2(108, 11), 26: Vector2(106, 18), 5: Vector2(16, 100), 28: Vector2(30, 103), 31: Vector2(17, 86), 7: Vector2(15, 79)},
-	"heights/tall/retiarius_sheet.png": {3: Vector2(114, 34), 26: Vector2(113, 35), 5: Vector2(13, 110), 28: Vector2(20, 108), 31: Vector2(118, 50), 7: Vector2(20, 12)},
-	"heights/tall/secutor_sheet.png": {3: Vector2(71, 14), 26: Vector2(72, 11), 5: Vector2(14, 99), 28: Vector2(28, 103), 31: Vector2(24, 103), 7: Vector2(19, 78)},
-	"heights/tall/thraex_sheet.png": {3: Vector2(72, 6), 26: Vector2(106, 18), 5: Vector2(14, 102), 28: Vector2(104, 90), 31: Vector2(108, 48), 7: Vector2(18, 68)},
-	"sheets/hoplomachus_sheet.png": {3: Vector2(109, 41), 26: Vector2(116, 42), 5: Vector2(12, 108), 28: Vector2(107, 103), 31: Vector2(120, 60), 7: Vector2(20, 84)},
-	"sheets/murmillo_sheet.png": {3: Vector2(35, 21), 26: Vector2(111, 27), 5: Vector2(18, 102), 28: Vector2(28, 103), 31: Vector2(16, 103), 7: Vector2(19, 79)},
-	"sheets/provocator_sheet.png": {3: Vector2(104, 19), 26: Vector2(105, 26), 5: Vector2(17, 101), 28: Vector2(30, 103), 31: Vector2(13, 89), 7: Vector2(16, 82)},
-	"sheets/retiarius_sheet.png": {3: Vector2(111, 40), 26: Vector2(116, 41), 5: Vector2(13, 109), 28: Vector2(16, 109), 31: Vector2(125, 55), 7: Vector2(21, 20)},
-	"sheets/secutor_sheet.png": {3: Vector2(69, 22), 26: Vector2(67, 19), 5: Vector2(15, 100), 28: Vector2(31, 103), 31: Vector2(19, 103), 7: Vector2(20, 81)},
-	"sheets/thraex_sheet.png": {3: Vector2(99, 41), 26: Vector2(109, 26), 5: Vector2(15, 103), 28: Vector2(109, 92), 31: Vector2(104, 45), 7: Vector2(19, 72)},
+	"builds/athletic/hoplomachus_sheet.png": {3: Vector2(112, 41), 5: Vector2(12, 108), 7: Vector2(80, 67), 26: Vector2(113, 42), 28: Vector2(104, 103), 31: Vector2(117, 60)},
+	"builds/athletic/murmillo_sheet.png": {3: Vector2(37, 21), 5: Vector2(18, 102), 7: Vector2(19, 79), 26: Vector2(108, 27), 28: Vector2(93, 96), 31: Vector2(62, 87)},
+	"builds/athletic/provocator_sheet.png": {3: Vector2(106, 19), 5: Vector2(17, 101), 7: Vector2(16, 82), 26: Vector2(105, 26), 28: Vector2(100, 87), 31: Vector2(18, 89)},
+	"builds/athletic/retiarius_sheet.png": {3: Vector2(112, 41), 5: Vector2(113, 100), 7: Vector2(17, 25), 26: Vector2(110, 42), 28: Vector2(108, 108), 31: Vector2(64, 97)},
+	"builds/athletic/secutor_sheet.png": {3: Vector2(71, 22), 5: Vector2(15, 100), 7: Vector2(20, 81), 26: Vector2(71, 19), 28: Vector2(105, 97), 31: Vector2(73, 83)},
+	"builds/athletic/thraex_sheet.png": {3: Vector2(65, 22), 5: Vector2(15, 103), 7: Vector2(19, 72), 26: Vector2(105, 26), 28: Vector2(103, 92), 31: Vector2(101, 61)},
+	"builds/heavy/hoplomachus_sheet.png": {3: Vector2(118, 39), 5: Vector2(4, 108), 7: Vector2(82, 66), 26: Vector2(120, 40), 28: Vector2(109, 103), 31: Vector2(124, 59)},
+	"builds/heavy/murmillo_sheet.png": {3: Vector2(34, 19), 5: Vector2(12, 102), 7: Vector2(12, 78), 26: Vector2(114, 25), 28: Vector2(97, 95), 31: Vector2(62, 86)},
+	"builds/heavy/provocator_sheet.png": {3: Vector2(112, 17), 5: Vector2(10, 101), 7: Vector2(10, 81), 26: Vector2(111, 24), 28: Vector2(105, 86), 31: Vector2(12, 88)},
+	"builds/heavy/retiarius_sheet.png": {3: Vector2(119, 39), 5: Vector2(121, 100), 7: Vector2(12, 23), 26: Vector2(116, 40), 28: Vector2(115, 108), 31: Vector2(65, 96)},
+	"builds/heavy/secutor_sheet.png": {3: Vector2(72, 20), 5: Vector2(8, 100), 7: Vector2(14, 80), 26: Vector2(73, 17), 28: Vector2(111, 96), 31: Vector2(74, 82)},
+	"builds/heavy/thraex_sheet.png": {3: Vector2(65, 20), 5: Vector2(8, 103), 7: Vector2(12, 71), 26: Vector2(111, 24), 28: Vector2(108, 91), 31: Vector2(106, 60)},
+	"builds/lean/hoplomachus_sheet.png": {3: Vector2(108, 41), 5: Vector2(16, 108), 7: Vector2(79, 67), 26: Vector2(109, 42), 28: Vector2(100, 103), 31: Vector2(112, 60)},
+	"builds/lean/murmillo_sheet.png": {3: Vector2(39, 21), 5: Vector2(22, 102), 7: Vector2(22, 79), 26: Vector2(104, 27), 28: Vector2(91, 96), 31: Vector2(62, 87)},
+	"builds/lean/provocator_sheet.png": {3: Vector2(103, 19), 5: Vector2(21, 101), 7: Vector2(20, 82), 26: Vector2(102, 26), 28: Vector2(97, 87), 31: Vector2(22, 89)},
+	"builds/lean/retiarius_sheet.png": {3: Vector2(108, 41), 5: Vector2(109, 100), 7: Vector2(21, 25), 26: Vector2(106, 42), 28: Vector2(105, 108), 31: Vector2(64, 97)},
+	"builds/lean/secutor_sheet.png": {3: Vector2(70, 22), 5: Vector2(19, 100), 7: Vector2(24, 81), 26: Vector2(71, 19), 28: Vector2(102, 97), 31: Vector2(73, 83)},
+	"builds/lean/thraex_sheet.png": {3: Vector2(65, 22), 5: Vector2(19, 103), 7: Vector2(22, 72), 26: Vector2(102, 26), 28: Vector2(100, 92), 31: Vector2(99, 61)},
+	"family_friendly/sheets/hoplomachus_sheet.png": {3: Vector2(104, 16), 5: Vector2(16, 109), 7: Vector2(20, 87), 26: Vector2(118, 45), 28: Vector2(107, 102), 31: Vector2(121, 68)},
+	"family_friendly/sheets/murmillo_sheet.png": {3: Vector2(50, 17), 5: Vector2(36, 92), 7: Vector2(29, 57), 26: Vector2(97, 34), 28: Vector2(108, 82), 31: Vector2(23, 55)},
+	"family_friendly/sheets/provocator_sheet.png": {3: Vector2(50, 12), 5: Vector2(9, 104), 7: Vector2(15, 89), 26: Vector2(106, 20), 28: Vector2(100, 108), 31: Vector2(45, 90)},
+	"family_friendly/sheets/retiarius_sheet.png": {3: Vector2(32, 20), 5: Vector2(113, 78), 7: Vector2(29, 31), 26: Vector2(110, 45), 28: Vector2(106, 110), 31: Vector2(62, 99)},
+	"family_friendly/sheets/secutor_sheet.png": {3: Vector2(69, 16), 5: Vector2(11, 103), 7: Vector2(17, 86), 26: Vector2(68, 14), 28: Vector2(109, 104), 31: Vector2(58, 85)},
+	"family_friendly/sheets/thraex_sheet.png": {3: Vector2(56, 11), 5: Vector2(7, 107), 7: Vector2(21, 59), 26: Vector2(108, 18), 28: Vector2(114, 113), 31: Vector2(68, 26)},
+	"heights/average/hoplomachus_sheet.png": {3: Vector2(112, 41), 5: Vector2(12, 108), 7: Vector2(80, 67), 26: Vector2(113, 42), 28: Vector2(104, 103), 31: Vector2(117, 60)},
+	"heights/average/murmillo_sheet.png": {3: Vector2(37, 21), 5: Vector2(18, 102), 7: Vector2(19, 79), 26: Vector2(108, 27), 28: Vector2(93, 96), 31: Vector2(62, 87)},
+	"heights/average/provocator_sheet.png": {3: Vector2(106, 19), 5: Vector2(17, 101), 7: Vector2(16, 82), 26: Vector2(105, 26), 28: Vector2(100, 87), 31: Vector2(18, 89)},
+	"heights/average/retiarius_sheet.png": {3: Vector2(112, 41), 5: Vector2(113, 100), 7: Vector2(17, 25), 26: Vector2(110, 42), 28: Vector2(108, 108), 31: Vector2(64, 97)},
+	"heights/average/secutor_sheet.png": {3: Vector2(71, 22), 5: Vector2(15, 100), 7: Vector2(20, 81), 26: Vector2(71, 19), 28: Vector2(105, 97), 31: Vector2(73, 83)},
+	"heights/average/thraex_sheet.png": {3: Vector2(65, 22), 5: Vector2(15, 103), 7: Vector2(19, 72), 26: Vector2(105, 26), 28: Vector2(103, 92), 31: Vector2(101, 61)},
+	"heights/short/hoplomachus_sheet.png": {3: Vector2(108, 51), 5: Vector2(15, 109), 7: Vector2(79, 73), 26: Vector2(110, 51), 28: Vector2(101, 105), 31: Vector2(114, 67)},
+	"heights/short/murmillo_sheet.png": {3: Vector2(39, 33), 5: Vector2(21, 104), 7: Vector2(22, 84), 26: Vector2(106, 38), 28: Vector2(92, 99), 31: Vector2(62, 91)},
+	"heights/short/provocator_sheet.png": {3: Vector2(104, 31), 5: Vector2(20, 103), 7: Vector2(20, 87), 26: Vector2(102, 37), 28: Vector2(97, 91), 31: Vector2(22, 92)},
+	"heights/short/retiarius_sheet.png": {3: Vector2(109, 51), 5: Vector2(111, 102), 7: Vector2(21, 36), 26: Vector2(106, 51), 28: Vector2(106, 109), 31: Vector2(65, 100)},
+	"heights/short/secutor_sheet.png": {3: Vector2(71, 34), 5: Vector2(18, 102), 7: Vector2(23, 86), 26: Vector2(71, 31), 28: Vector2(102, 100), 31: Vector2(73, 88)},
+	"heights/short/thraex_sheet.png": {3: Vector2(64, 34), 5: Vector2(18, 105), 7: Vector2(22, 78), 26: Vector2(102, 37), 28: Vector2(100, 95), 31: Vector2(98, 68)},
+	"heights/tall/hoplomachus_sheet.png": {3: Vector2(113, 35), 5: Vector2(10, 107), 7: Vector2(80, 63), 26: Vector2(114, 35), 28: Vector2(104, 102), 31: Vector2(118, 55)},
+	"heights/tall/murmillo_sheet.png": {3: Vector2(36, 13), 5: Vector2(17, 101), 7: Vector2(18, 76), 26: Vector2(110, 20), 28: Vector2(95, 94), 31: Vector2(61, 84)},
+	"heights/tall/provocator_sheet.png": {3: Vector2(108, 11), 5: Vector2(16, 100), 7: Vector2(15, 79), 26: Vector2(106, 18), 28: Vector2(101, 84), 31: Vector2(17, 86)},
+	"heights/tall/retiarius_sheet.png": {3: Vector2(113, 35), 5: Vector2(115, 98), 7: Vector2(16, 17), 26: Vector2(111, 36), 28: Vector2(110, 107), 31: Vector2(65, 95)},
+	"heights/tall/secutor_sheet.png": {3: Vector2(71, 14), 5: Vector2(14, 99), 7: Vector2(19, 78), 26: Vector2(72, 11), 28: Vector2(106, 95), 31: Vector2(74, 80)},
+	"heights/tall/thraex_sheet.png": {3: Vector2(65, 14), 5: Vector2(14, 102), 7: Vector2(18, 68), 26: Vector2(106, 18), 28: Vector2(104, 90), 31: Vector2(102, 56)},
+	"sheets/hoplomachus_sheet.png": {3: Vector2(109, 41), 5: Vector2(12, 108), 7: Vector2(80, 67), 26: Vector2(116, 42), 28: Vector2(107, 103), 31: Vector2(118, 60)},
+	"sheets/murmillo_sheet.png": {3: Vector2(35, 21), 5: Vector2(18, 102), 7: Vector2(19, 79), 26: Vector2(111, 27), 28: Vector2(90, 96), 31: Vector2(57, 87)},
+	"sheets/provocator_sheet.png": {3: Vector2(104, 19), 5: Vector2(17, 101), 7: Vector2(16, 82), 26: Vector2(105, 26), 28: Vector2(98, 87), 31: Vector2(13, 89)},
+	"sheets/retiarius_sheet.png": {3: Vector2(110, 41), 5: Vector2(113, 100), 7: Vector2(17, 25), 26: Vector2(114, 42), 28: Vector2(103, 108), 31: Vector2(73, 97)},
+	"sheets/secutor_sheet.png": {3: Vector2(69, 22), 5: Vector2(15, 100), 7: Vector2(20, 81), 26: Vector2(67, 19), 28: Vector2(105, 97), 31: Vector2(66, 83)},
+	"sheets/thraex_sheet.png": {3: Vector2(63, 22), 5: Vector2(15, 103), 7: Vector2(19, 72), 26: Vector2(109, 26), 28: Vector2(109, 92), 31: Vector2(100, 61)},
 }
 
-
-## Weapon tip of the currently drawn wind-up frame, in fighter-local pixels
+## Weapon tip of the specified rendered frame, in fighter-local pixels
 ## (before the swing offset / lean transform). Returns Vector2.INF if unknown.
-func _windup_weapon_tip_local() -> Vector2:
-	if use_modular_murmillo and gladiator_class == GladiatorClass.MURMILLO and not family_friendly_sprites:
+func _windup_weapon_tip_local(rendered: String = "") -> Vector2:
+	var modular := rendered == "modular"
+	if rendered == "":
+		modular = use_modular_murmillo and gladiator_class == GladiatorClass.MURMILLO and not family_friendly_sprites
+	if rendered == "legacy":
+		return Vector2.INF
+	if modular:
 		var cfg := _effective_modular_murmillo_config()
 		var midx := MurmilloModular.frame_index_for(self)
 		var tip := MurmilloModular.weapon_tip_px(cfg, midx)
 		if tip.x < 0.0:
 			return Vector2.INF
 		var msc := OPT3_SCALE / MurmilloModular.resolution_scale()
-		var manc := MurmilloModular.anchor()
-		return Vector2((tip.x - manc.x) * msc, (tip.y - manc.y) * msc)
+		return (tip - MurmilloModular.anchor()) * msc
 	var path := option3_sheet_path()
 	var key := path.trim_prefix("res://assets/art/fighters/")
-	if not WINDUP_WEAPON_TIPS.has(key):
-		# Build / height sheets fall back to the base sheet of the same class.
-		var slug := option3_class_slug()
-		key = ("family_friendly/sheets/%s_sheet.png" if family_friendly_sprites else "sheets/%s_sheet.png") % slug
 	if not WINDUP_WEAPON_TIPS.has(key):
 		return Vector2.INF
 	var idx := option3_frame_index()
@@ -4160,10 +4158,20 @@ func _windup_weapon_tip_local() -> Vector2:
 	var sy := OPT3_SCALE
 	if path.find("/builds/") >= 0:
 		sy = OPT3_SCALE * ps.y
+	elif path.find("/heights/") >= 0:
+		sx = OPT3_SCALE * ps.x
 	else:
 		sx = OPT3_SCALE * ps.x
 		sy = OPT3_SCALE * ps.y
-	return Vector2((t.x - OPT3_ANCHOR.x) * sx, (t.y - OPT3_ANCHOR.y) * sy)
+	return Vector2((t.x + 0.5 - OPT3_ANCHOR.x) * sx, (t.y + 0.5 - OPT3_ANCHOR.y) * sy)
+
+
+func _tell_flash_color(motion: Dictionary) -> Color:
+	var a: float = float(motion.get("glint_alpha", 0.0))
+	match str(motion.get("glint_kind", "none")):
+		"low": return Color(1.0, 0.70, 0.26, 0.85 * a)
+		"signature": return Color(1.0, 0.85, 0.25, 0.85 * a)
+		_: return Color(0.90, 0.95, 1.0, 0.85 * a)
 
 
 func _px_rect(cx: float, cy: float, w: float, h: float, col: Color, px: float) -> void:
@@ -4175,14 +4183,14 @@ func _px_rect(cx: float, cy: float, w: float, h: float, col: Color, px: float) -
 ## Job 96 review: larger pixel-art glint anchored on the weapon tip, lit for the
 ## whole wind-up. HIGH = tall white-steel cross, LOW = wide amber horizontal
 ## glint, SIGNATURE = golden diamond / X flare. Each shape is distinct.
-func _draw_windup_glint(motion: Dictionary) -> void:
+func _draw_windup_glint(motion: Dictionary, rendered: String = "") -> void:
 	var a: float = float(motion.get("glint_alpha", 0.0))
 	if a <= 0.02:
 		return
 	var kind: String = str(motion.get("glint_kind", "none"))
-	var tip := _windup_weapon_tip_local()
+	var tip := _windup_weapon_tip_local(rendered)
 	if not tip.is_finite():
-		tip = Vector2(30.0, -150.0)
+		return
 	var sx: float = float(motion.get("scale_x", 1.0))
 	var sy: float = float(motion.get("scale_y", 1.0))
 	var lean: float = float(motion.get("lean_rad", 0.0))
@@ -4257,6 +4265,10 @@ func _draw_modular_murmillo() -> bool:
 		mod = mod.lerp(Color(0.84, 0.79, 0.77, mod.a), 0.52 * tired_t)
 	draw_set_transform(Vector2(ox, oy), lean, Vector2(pose_sx, pose_sy))
 	draw_texture_rect_region(tex, dest, src, mod)
+	if float(motion.get("glint_alpha", 0.0)) > 0.02 and not _windup_weapon_tip_local("modular").is_finite():
+		var weapon_flash := MurmilloModular.get_weapon_tell_texture(cfg, idx)
+		if weapon_flash != null:
+			draw_texture_rect_region(weapon_flash, dest, src, _tell_flash_color(motion))
 	if _flash > 0.0:
 		var ftex := MurmilloModular.get_frame_flash_texture(cfg, idx)
 		if ftex != null:
@@ -4265,7 +4277,7 @@ func _draw_modular_murmillo() -> bool:
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	_draw_boot_sand_scuff(motion)
 	_draw_weapon_smear(motion)
-	_draw_windup_glint(motion)
+	_draw_windup_glint(motion, "modular")
 	return true
 
 
@@ -4315,7 +4327,7 @@ func _draw_option3_fighter() -> bool:
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	_draw_boot_sand_scuff(motion)
 	_draw_weapon_smear(motion)
-	_draw_windup_glint(motion)
+	_draw_windup_glint(motion, "option3")
 	_draw_physique_cues(ps)
 	return true
 
@@ -4340,7 +4352,7 @@ func _draw() -> void:
 			_draw_pixel_murmillo()
 		else:
 			_draw_pixel_type()
-		_draw_windup_glint(swing_motion_state())
+		_draw_windup_glint(swing_motion_state(), "legacy")
 		_draw_spark()
 		_draw_flying_net()
 		if is_tangled() and state != State.DEAD:
