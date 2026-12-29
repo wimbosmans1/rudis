@@ -200,8 +200,8 @@ const SWING_STRIKE_LEAN_RAD := 0.096 ## ASSUMED: Job 86 ~+5.5 deg forward strike
 const THRUST_STRIKE_LEAN_RAD := 0.070 ## ASSUMED: Job 86 ~+4.0 deg forward strike lean on thrusts.
 const SWING_FOLLOW_HOLD_FRAC := 0.24 ## ASSUMED: Job 86 fraction of recovery holding strike pose for follow-through.
 const SWING_FOLLOW_SMEAR_FRAC := 0.36 ## ASSUMED: Job 86 fraction of recovery where weapon smear fades out.
-const HITSTOP_CLEAN_HIT := 0.045  ## ASSUMED: Job 86 ~45 ms impact pause on clean weapon hit.
-const HITSTOP_BLOCK_HIT := 0.035  ## ASSUMED: Job 86 ~35 ms impact pause on shield block / parry.
+const HITSTOP_CLEAN_HIT := 0.055  ## ASSUMED (Job 95 P3): ~55 ms impact pause on clean weapon hit at closer zoom.
+const HITSTOP_BLOCK_HIT := 0.042  ## ASSUMED (Job 95 P3): ~42 ms impact pause on shield block / parry at closer zoom.
 const STEP_BOB_PX := 4.0          ## ASSUMED: Job 86 legacy constant (Job 87 replaces upward bob with grounded compression).
 const WALK_CYCLE_HZ := 1.15       ## ASSUMED: Job 87 deliberate martial footwork cycle (~0.435 s per stride beat, ~2.3 Hz).
 const LOW_ATTACK_LEAN_RAD := 0.04 ## ASSUMED: Job 88 subtle ~2.3 deg follow-through; the redrawn frames contain the crouch.
@@ -3856,6 +3856,8 @@ func _draw_modular_murmillo() -> bool:
 func _draw_option3_fighter() -> bool:
 	if use_modular_murmillo and gladiator_class == GladiatorClass.MURMILLO and not family_friendly_sprites:
 		if _draw_modular_murmillo():
+			if _physique_fatigue_level() >= 0.45:
+				_draw_physique_cues(physique_scale())
 			return true
 	var path := option3_sheet_path()
 	var tex := _option3_texture_for(path, body_color)
@@ -4443,17 +4445,25 @@ func _draw_retiarius(cloth: Color, dark: Color) -> void:
 		draw_line(base, base + direction * 16.0, metal, 3.0)
 
 
-## A little star where a blow lands. Yellow for a hit, pale blue for a block.
+## Impact flash and rays where a blow lands. Gold-white for a hit, steel-blue for a block.
 func _draw_spark() -> void:
 	if _spark_time <= 0.0:
 		return
-	var color := Color(0.75, 0.9, 1.0) if _spark_was_blocked else Color(1.0, 0.95, 0.5)
-	var size := 10.0 + 60.0 * (0.15 - _spark_time)
-	for i in 6:
-		var angle := TAU * i / 6.0 + 0.3
+	var progress := clampf((0.15 - _spark_time) / 0.15, 0.0, 1.0)
+	var fade := clampf(1.0 - progress * 0.65, 0.25, 1.0)
+	var color := Color(0.80, 0.93, 1.0, fade) if _spark_was_blocked else Color(1.0, 0.93, 0.48, fade)
+	var core_col := Color(1.0, 1.0, 1.0, clampf(1.0 - progress * 1.4, 0.0, 0.95))
+	if core_col.a > 0.05:
+		var core_r := lerpf(9.0, 3.0, progress)
+		draw_circle(_spark_position, core_r, core_col)
+	var size := 12.0 + 72.0 * (0.15 - _spark_time)
+	var rays := 8
+	for i in rays:
+		var angle := TAU * float(i) / float(rays) + 0.25
 		var direction := Vector2(cos(angle), sin(angle))
-		draw_line(_spark_position + direction * size * 0.4,
-			_spark_position + direction * size, color, 3.0)
+		var ray_len := size * (1.0 if i % 2 == 0 else 0.72)
+		draw_line(_spark_position + direction * ray_len * 0.32,
+			_spark_position + direction * ray_len, color, 3.5)
 
 
 ## Simple net shape: an outline with a few crossing lines.
