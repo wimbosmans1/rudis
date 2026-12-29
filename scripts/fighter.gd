@@ -200,6 +200,13 @@ const SWING_STRIKE_LEAN_RAD := 0.096 ## ASSUMED: Job 86 ~+5.5 deg forward strike
 const THRUST_STRIKE_LEAN_RAD := 0.070 ## ASSUMED: Job 86 ~+4.0 deg forward strike lean on thrusts.
 const SWING_FOLLOW_HOLD_FRAC := 0.24 ## ASSUMED: Job 86 fraction of recovery holding strike pose for follow-through.
 const SWING_FOLLOW_SMEAR_FRAC := 0.36 ## ASSUMED: Job 86 fraction of recovery where weapon smear fades out.
+# Job 96 Part 1: shared body-balance recovery & post-block counter-strike (all ASSUMED).
+const WHIFF_BALANCE_BASE_S := 0.34    ## ASSUMED: extra recovery (s) to regain stance after a missed lunge.
+const WHIFF_WEAPON_MASS_SLOPE := 0.14 ## ASSUMED: extra recovery scaling per kg of weapon mass above 1.2 kg.
+const BLOCK_REBOUND_BASE_S := 0.32    ## ASSUMED: extra recovery (s) when a blow rebounds off a solid shield/guard.
+const SIG_BALANCE_SCALE := 0.55       ## ASSUMED: fraction of body-balance penalty added to missed/blocked signatures.
+const COUNTER_WINDOW_S := 0.48        ## ASSUMED: window (s) after a block/parry for a fast counter-strike.
+const COUNTER_PULLBACK_MULT := 0.25   ## ASSUMED: counter-strike keeps 25% of pull-back (skips 75%) so punish lands.
 const HITSTOP_CLEAN_HIT := 0.055  ## ASSUMED (Job 95 P3): ~55 ms impact pause on clean weapon hit at closer zoom.
 const HITSTOP_BLOCK_HIT := 0.042  ## ASSUMED (Job 95 P3): ~42 ms impact pause on shield block / parry at closer zoom.
 const STEP_BOB_PX := 4.0          ## ASSUMED: Job 86 legacy constant (Job 87 replaces upward bob with grounded compression).
@@ -704,6 +711,10 @@ var _current_attack: AttackKind = AttackKind.HIGH
 var _attack_has_hit := false
 ## Job 25: true once this swing's miss has been announced (or it connected).
 var _miss_reported := false
+var _attack_extra_recovery := 0.0
+var _attack_outcome := ""
+var _counter_window_timer := 0.0
+var _attack_is_counter := false
 var _special_miss_reported := false
 var _dodge_direction := 1.0
 var _dodge_scale_now := 1.0         # dodge_scale captured when a roll starts
@@ -1199,6 +1210,10 @@ func reset(start_x: float, start_facing: int) -> void:
 	_walk_anim_dir = float(facing)
 	_hitstop_timer = 0.0
 	_hitstop_shake_amp = 0.0
+	_attack_extra_recovery = 0.0
+	_attack_outcome = ""
+	_counter_window_timer = 0.0
+	_attack_is_counter = false
 	_enter_state(State.IDLE)
 
 
@@ -1305,7 +1320,100 @@ func attack_timing(kind: AttackKind) -> Dictionary:
 	data["windup"] = float(data["pullback"]) + float(data["strike"])
 	data["recovery"] = (float(data["recovery"]) * snap_scale) / skill
 	data["stamina"] = action_cost(data["stamina"])
+	data["weapon_mass_kg"] = mass
 	return data
+
+
+## Job 96 Part 1: live timing for the active attack, including counter pull-back
+## skip and outcome-driven body-balance recovery (whiff / blocked rebound).
+func current_attack_timing() -> Dictionary:
+	var data: Dictionary = attack_timing(_current_attack)
+	if state == State.ATTACK:
+		if _attack_is_counter:
+			data["pullback"] = float(data["pullback"]) * COUNTER_PULLBACK_MULT
+			data["windup"] = float(data["pullback"]) + float(data["strike"])
+		data["recovery"] = float(data["recovery"]) + _attack_extra_recovery
+	return data
+
+
+func _balance_recovery_extra(w_mass: float, base_s: float) -> float:
+	var mass_factor := clampf(total_mass_kg() / REFERENCE_TOTAL_MASS_KG, 0.72, 1.35)
+	var weapon_factor := clampf(1.0 + (w_mass - 1.2) * WHIFF_WEAPON_MASS_SLOPE, 0.85, 1.35)
+	return (base_s * mass_factor * weapon_factor) / clampf(skill, 0.70, 1.55)
+
+
+func _apply_whiff_recovery(w_mass: float, scale: float = 1.0) -> void:
+	if _attack_outcome != "":
+		return
+	_attack_outcome = "whiff"
+	_attack_extra_recovery = _balance_recovery_extra(w_mass, WHIFF_BALANCE_BASE_S) * scale
+
+
+## Scales rebound by how much of the blow the defender's guard actually stopped
+## and the shield's physical mass, so heavy scutum blocks arrest blows solidly
+## while light parmula / no-shield deflections produce a smaller rebound.
+func _apply_block_rebound_recovery(defender: Fighter, eff_block: float, w_mass: float, scale: float = 1.0) -> void:
+	_attack_outcome = "blocked"
+	var stop_frac := clampf(eff_block, 0.0, 1.0)
+	var shield_kg := defender.shield_mass_kg() if defender != null else 0.0
+	var shield_firm := clampf(0.45 + shield_kg / 9.0, 0.45, 1.15)
+	_attack_extra_recovery = _balance_recovery_extra(w_mass, BLOCK_REBOUND_BASE_S) * stop_frac * shield_firm * scale
+
+
+func _grant_counter_window() -> void:
+	_counter_window_timer = COUNTER_WINDOW_S
+
+
+func has_counter_window() -> bool:
+	return _counter_window_timer > 0.0
+
+
+func attack_outcome() -> String:
+	return _attack_outcome
+
+
+func is_in_punish_recovery() -> bool:
+	if _attack_extra_recovery <= 0.01:
+		return false
+	if state == State.ATTACK:
+		var data := current_attack_timing()
+		return _state_time >= float(data["windup"]) + float(data["active"])
+	if state == State.SPECIAL:
+		return recovery_time_left() > 0.0
+	return false
+
+
+func recovery_time_left() -> float:
+	if state == State.ATTACK:
+		var data := current_attack_timing()
+		var active_end := float(data["windup"]) + float(data["active"])
+		if _state_time < active_end:
+			return 0.0
+		return maxf(active_end + float(data["recovery"]) - _state_time, 0.0)
+	if state == State.SPECIAL:
+		var sig := signature_kind()
+		var active_end := 0.0
+		var total := 0.0
+		match sig:
+			Signature.CHARGE:
+				active_end = CHARGE_WINDUP + _charge_rush_time()
+				total = active_end + CHARGE_RECOVERY / skill + _attack_extra_recovery
+			Signature.NET:
+				active_end = NET_WINDUP
+				total = active_end + NET_RECOVERY / skill + _attack_extra_recovery
+			Signature.CURVED_CUT:
+				active_end = CUT_WINDUP + CUT_ACTIVE
+				total = active_end + CUT_RECOVERY / skill + _attack_extra_recovery
+			Signature.SPEAR_THRUST:
+				active_end = THRUST_WINDUP + THRUST_ACTIVE
+				total = active_end + THRUST_RECOVERY / skill + _attack_extra_recovery
+			Signature.SHIELD_BASH:
+				active_end = BASH_WINDUP + BASH_STEP
+				total = active_end + BASH_RECOVERY / skill + _attack_extra_recovery
+		if _state_time < active_end:
+			return 0.0
+		return maxf(total - _state_time, 0.0)
+	return 0.0
 
 
 func try_attack(kind: AttackKind) -> bool:
@@ -1323,6 +1431,10 @@ func try_attack(kind: AttackKind) -> bool:
 	_current_attack = kind
 	_attack_has_hit = false
 	_miss_reported = false
+	_attack_extra_recovery = 0.0
+	_attack_outcome = ""
+	_attack_is_counter = _counter_window_timer > 0.0
+	_counter_window_timer = 0.0
 	_enter_state(State.ATTACK)
 	stat_attacks += 1
 	attack_started.emit(kind)
@@ -1342,6 +1454,10 @@ func try_signature() -> bool:
 	_signature_cooldown = SIGNATURE_COOLDOWN / clampf(speed_stat, 0.75, 1.45)
 	_special_connected = false
 	_special_miss_reported = false
+	_attack_extra_recovery = 0.0
+	_attack_outcome = ""
+	_attack_is_counter = false
+	_counter_window_timer = 0.0
 	_enter_state(State.SPECIAL)
 	attack_started.emit(_current_attack)
 	return true
@@ -1360,6 +1476,9 @@ func change_attack_to_signature() -> bool:
 	_signature_cooldown = SIGNATURE_COOLDOWN
 	_special_connected = false
 	_special_miss_reported = false
+	_attack_extra_recovery = 0.0
+	_attack_outcome = ""
+	_attack_is_counter = false
 	_enter_state(State.SPECIAL)
 	return true
 
@@ -1544,6 +1663,7 @@ func _physics_process(delta: float) -> void:
 
 	_signature_cooldown = maxf(_signature_cooldown - delta, 0.0)
 	_disarm_timer = maxf(_disarm_timer - delta, 0.0)
+	_counter_window_timer = maxf(_counter_window_timer - delta, 0.0)
 	# Sprint 1: the net no longer falls off by itself; it holds until cut 3 times
 	# (or the bout is reset / a fighter falls).
 	_net_cut_timer = maxf(_net_cut_timer - delta, 0.0)
@@ -1672,13 +1792,13 @@ func _update_signature(delta: float) -> void:
 					_try_charge_hit()
 			elif _state_time >= rush_end:
 				_report_special_miss_if_needed()
-			if _state_time >= rush_end + CHARGE_RECOVERY / skill:
+			if _state_time >= rush_end + CHARGE_RECOVERY / skill + _attack_extra_recovery:
 				_enter_state(State.IDLE)
 		Signature.NET:
 			if _state_time >= NET_WINDUP and not _special_connected:
 				_special_connected = true
 				_throw_net()
-			if _state_time >= NET_WINDUP + NET_RECOVERY / skill:
+			if _state_time >= NET_WINDUP + NET_RECOVERY / skill + _attack_extra_recovery:
 				_enter_state(State.IDLE)
 		Signature.CURVED_CUT:
 			# Job 93 R2: the curved cut goes round a tall scutum only.
@@ -1696,7 +1816,7 @@ func _update_signature(delta: float) -> void:
 					_try_bash_hit()
 			elif _state_time >= step_end:
 				_report_special_miss_if_needed()
-			if _state_time >= step_end + BASH_RECOVERY / skill:
+			if _state_time >= step_end + BASH_RECOVERY / skill + _attack_extra_recovery:
 				_enter_state(State.IDLE)
 
 
@@ -1718,13 +1838,14 @@ func _update_strike_signature(windup: float, active: float, recovery: float,
 
 	elif _state_time >= windup + active:
 		_report_special_miss_if_needed()
-	if _state_time >= windup + active + recovery / skill:
+	if _state_time >= windup + active + recovery / skill + _attack_extra_recovery:
 		_enter_state(State.IDLE)
 
 
 func _report_special_dodge() -> void:
 	if not _special_miss_reported:
 		_special_miss_reported = true
+		_apply_whiff_recovery(weapon_mass_kg, SIG_BALANCE_SCALE)
 		attack_missed.emit()
 
 
@@ -1732,6 +1853,7 @@ func _report_special_dodge() -> void:
 func _report_special_miss_if_needed() -> void:
 	if not _special_connected and not _special_miss_reported:
 		_special_miss_reported = true
+		_apply_whiff_recovery(weapon_mass_kg, SIG_BALANCE_SCALE)
 		attack_missed.emit()
 
 
@@ -1764,6 +1886,10 @@ func receive_signature_strike(attacker: Fighter, damage: float, is_around_shield
 		if is_exhausted() and not is_dead():
 			_hurt_duration = GUARD_BREAK_TIME
 			_enter_state(State.HURT)
+		elif not is_dead():
+			_grant_counter_window()
+		if attacker != null:
+			attacker._apply_block_rebound_recovery(self, eff_block, attacker.weapon_mass_kg, SIG_BALANCE_SCALE)
 		got_hit.emit("blocked")
 		stat_blocks += 1
 		return "blocked"
@@ -1830,6 +1956,10 @@ func receive_shield_strike(attacker: Fighter, damage: float) -> String:
 		if is_exhausted() and not is_dead():
 			_hurt_duration = GUARD_BREAK_TIME
 			_enter_state(State.HURT)
+		elif not is_dead():
+			_grant_counter_window()
+		if attacker != null:
+			attacker._apply_block_rebound_recovery(self, eff_block, attacker.shield_mass_kg() * 0.35 + attacker.weapon_mass_kg, SIG_BALANCE_SCALE)
 		got_hit.emit("blocked")
 		stat_blocks += 1
 		return "blocked"
@@ -1879,6 +2009,10 @@ func receive_charge(attacker: Fighter, damage: float) -> String:
 		if is_exhausted() and not is_dead():
 			_hurt_duration = GUARD_BREAK_TIME
 			_enter_state(State.HURT)
+		elif not is_dead():
+			_grant_counter_window()
+		if attacker != null:
+			attacker._apply_block_rebound_recovery(self, eff_block, attacker.shield_mass_kg() * 0.35 + attacker.weapon_mass_kg, SIG_BALANCE_SCALE)
 		got_hit.emit("blocked")
 		stat_blocks += 1
 		return "blocked"
@@ -2019,10 +2153,9 @@ func receive_net(attacker: Fighter, damage: float) -> String:
 
 
 func _update_attack(delta: float) -> void:
-	var data: Dictionary = attack_timing(_current_attack)
+	var data: Dictionary = current_attack_timing()
 	var active_start: float = data["windup"]
 	var active_end: float = active_start + data["active"]
-	var total: float = active_end + data["recovery"]
 
 	if _state_time >= active_start and _state_time < active_end:
 		position.x += facing * 90.0 * delta
@@ -2031,8 +2164,10 @@ func _update_attack(delta: float) -> void:
 			_try_hit_opponent(data["damage"] * damage_multiplier * slot_scale)
 	elif _state_time >= active_end and not _attack_has_hit and not _miss_reported:
 		_miss_reported = true
+		_apply_whiff_recovery(float(data.get("weapon_mass_kg", weapon_mass_kg)))
 		attack_missed.emit()
 
+	var total: float = active_end + float(attack_timing(_current_attack)["recovery"]) + _attack_extra_recovery
 	if _state_time >= total:
 		_enter_state(State.IDLE)
 
@@ -2049,8 +2184,13 @@ func _try_hit_opponent(damage: float) -> void:
 			damage *= close_scale
 		damage *= _strength_damage_mult()
 		var res := opponent.receive_hit(self, damage, _current_attack)
-		if res == "dodged" and not _miss_reported:
+		if res == "hit":
+			_attack_outcome = "hit"
+			_attack_extra_recovery = 0.0
+		elif res == "dodged" and not _miss_reported:
 			_miss_reported = true
+			var w_mass := float(attack_timing(_current_attack).get("weapon_mass_kg", weapon_mass_kg))
+			_apply_whiff_recovery(w_mass)
 			attack_missed.emit()
 
 
@@ -2074,6 +2214,7 @@ func receive_hit(attacker: Fighter, damage: float, kind: AttackKind) -> String:
 			got_hit.emit("blocked")
 			stat_blocks += 1
 			stat_parries += 1
+			_grant_counter_window()
 			attacker._apply_parry_stagger()
 			_try_parry_disarm(attacker, push_direction)
 			trigger_hitstop(HITSTOP_BLOCK_HIT, 2.0)
@@ -2094,6 +2235,11 @@ func receive_hit(attacker: Fighter, damage: float, kind: AttackKind) -> String:
 		if is_exhausted() and not is_dead():
 			_hurt_duration = GUARD_BREAK_TIME * _composure_stagger_mult()
 			_enter_state(State.HURT)
+		elif not is_dead():
+			_grant_counter_window()
+		if attacker != null:
+			var atk_mass := float(attacker.attack_timing(kind).get("weapon_mass_kg", attacker.weapon_mass_kg))
+			attacker._apply_block_rebound_recovery(self, eff_block, atk_mass)
 		got_hit.emit("blocked")
 		stat_blocks += 1
 		trigger_hitstop(HITSTOP_BLOCK_HIT, 2.0)
@@ -3264,12 +3410,15 @@ func option3_frame_index() -> int:
 				return 30
 			return 8 if block_height == AttackKind.LOW else 7
 		State.ATTACK:
-			var data: Dictionary = attack_timing(_current_attack)
+			var data: Dictionary = current_attack_timing()
 			var windup: float = data["windup"]
 			var active_end: float = windup + data["active"]
 			var rec: float = maxf(float(data["recovery"]), 0.001)
-			var follow_end: float = active_end + rec * OPT3_FOLLOW_THROUGH_END
-			var return_guard: float = active_end + rec * 0.82
+			var punished := _attack_outcome == "whiff" or _attack_outcome == "blocked"
+			var follow_frac := 0.42 if punished else OPT3_FOLLOW_THROUGH_END
+			var guard_frac := 0.93 if punished else 0.82
+			var follow_end: float = active_end + rec * follow_frac
+			var return_guard: float = active_end + rec * guard_frac
 			var low := _current_attack == AttackKind.LOW
 			if _state_time < windup * OPT3_MID_SWING_START:
 				return 5 if low else 3
@@ -3323,7 +3472,7 @@ func swing_motion_state() -> Dictionary:
 	var sand_scuff_alpha := 0.0
 
 	if state == State.ATTACK:
-		var data: Dictionary = attack_timing(_current_attack)
+		var data: Dictionary = current_attack_timing()
 		var windup: float = maxf(float(data["windup"]), 0.001)
 		var active: float = maxf(float(data["active"]), 0.001)
 		var rec: float = maxf(float(data["recovery"]), 0.001)
@@ -3409,8 +3558,17 @@ func swing_motion_state() -> Dictionary:
 				phase = "follow_through"
 				var ft := rec_u / maxf(SWING_FOLLOW_SMEAR_FRAC, 0.001)
 				var ease_f := ft * ft * (3.0 - 2.0 * ft)
-				offset_x = lerpf(peak_lunge, peak_lunge * 0.58, ease_f)
-				lean_rad = lerpf(strike_lean, strike_lean * 0.55, ease_f)
+				if _attack_outcome == "whiff":
+					# Missed lunge carries weight forward before the fighter catches balance.
+					offset_x = lerpf(peak_lunge, peak_lunge * 1.12, ease_f)
+					lean_rad = lerpf(strike_lean, strike_lean * 1.18, ease_f)
+				elif _attack_outcome == "blocked":
+					# Blow stopped by guard rebounds the attacker back.
+					offset_x = lerpf(peak_lunge, -8.0, ease_f)
+					lean_rad = lerpf(strike_lean, -0.055, ease_f)
+				else:
+					offset_x = lerpf(peak_lunge, peak_lunge * 0.58, ease_f)
+					lean_rad = lerpf(strike_lean, strike_lean * 0.55, ease_f)
 				scale_x = lerpf(strike_sx, lerpf(strike_sx, 1.0, 0.40), ease_f)
 				scale_y = lerpf(strike_sy, lerpf(strike_sy, 1.0, 0.40), ease_f)
 				smear_alpha = 1.0 - ease_f
@@ -3423,8 +3581,17 @@ func swing_motion_state() -> Dictionary:
 				phase = "recovery"
 				var r := (rec_u - SWING_FOLLOW_SMEAR_FRAC) / maxf(1.0 - SWING_FOLLOW_SMEAR_FRAC, 0.001)
 				var ease_r := r * r * (3.0 - 2.0 * r)
-				offset_x = lerpf(peak_lunge * 0.58, 0.0, ease_r)
-				lean_rad = lerpf(strike_lean * 0.55, 0.0, ease_r)
+				if _attack_outcome == "whiff":
+					var settle := sin(r * PI) * 0.025
+					offset_x = lerpf(peak_lunge * 1.12, 0.0, ease_r)
+					lean_rad = lerpf(strike_lean * 1.18, 0.0, ease_r) + settle
+				elif _attack_outcome == "blocked":
+					var settle := -sin(r * PI) * 0.020
+					offset_x = lerpf(-8.0, 0.0, ease_r)
+					lean_rad = lerpf(-0.055, 0.0, ease_r) + settle
+				else:
+					offset_x = lerpf(peak_lunge * 0.58, 0.0, ease_r)
+					lean_rad = lerpf(strike_lean * 0.55, 0.0, ease_r)
 				scale_x = lerpf(lerpf(strike_sx, 1.0, 0.40), 1.0, ease_r)
 				scale_y = lerpf(lerpf(strike_sy, 1.0, 0.40), 1.0, ease_r)
 	elif state == State.SPECIAL:

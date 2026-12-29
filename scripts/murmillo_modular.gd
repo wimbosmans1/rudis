@@ -725,7 +725,7 @@ static func frame_index_for(fighter: Fighter) -> int:
 			var t_hurt := clampf(fighter._state_time / maxf(fighter._hurt_duration, 0.05), 0.0, 1.0)
 			return move_frame("hurt", t_hurt)
 		Fighter.State.SPECIAL:
-			var total_sp: float = Fighter.CHARGE_WINDUP + float(fighter._charge_rush_time()) + Fighter.CHARGE_RECOVERY / maxf(float(fighter.skill), 0.5)
+			var total_sp: float = Fighter.CHARGE_WINDUP + float(fighter._charge_rush_time()) + Fighter.CHARGE_RECOVERY / maxf(float(fighter.skill), 0.5) + float(fighter._attack_extra_recovery)
 			var t_sp := clampf(fighter._state_time / maxf(total_sp, 0.1), 0.0, 1.0)
 			return move_frame("shield_press", t_sp)
 		Fighter.State.BLOCK:
@@ -733,7 +733,7 @@ static func frame_index_for(fighter: Fighter) -> int:
 			var t_blk := clampf(fighter._block_age / 0.14, 0.0, 0.65)
 			return move_frame(mv, t_blk)
 		Fighter.State.ATTACK:
-			var data: Dictionary = fighter.attack_timing(fighter._current_attack)
+			var data: Dictionary = fighter.current_attack_timing()
 			var total_atk: float = maxf(float(data["windup"]) + float(data["active"]) + float(data["recovery"]), 0.1)
 			var t_atk := clampf(fighter._state_time / total_atk, 0.0, 1.0)
 			var mv := "low_thrust" if fighter._current_attack == Fighter.AttackKind.LOW else "high_stab"
