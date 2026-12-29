@@ -287,6 +287,15 @@ func _begin_bout_presentation(pk: int, ok: int, arena_id: String, _date: String,
 		var share_pct := int(round(bout_scutarii_share * 100.0))
 		faction_hud.show_matchup(FactionsRituals.matchup_banner(pk, ok),
 			"Scutarii %d%% / Parmularii %d%%" % [share_pct, 100 - share_pct])
+		faction_hud.set_favour_colors(player.body_color, opponent.body_color)
+		var p_fac := FactionsRituals.faction_of(pk)
+		var o_fac := FactionsRituals.faction_of(ok)
+		var init_favour := 0.5
+		if p_fac == FactionsRituals.SCUTARII and o_fac == FactionsRituals.PARMULARII:
+			init_favour = bout_scutarii_share
+		elif p_fac == FactionsRituals.PARMULARII and o_fac == FactionsRituals.SCUTARII:
+			init_favour = 1.0 - bout_scutarii_share
+		faction_hud.set_favour(init_favour, true)
 	if arena_ritual != null:
 		var opp_n := career.opponent_name if in_career_mode else str(menu.free_play_names()[1])
 		var editor_n := career.editor_poster_name()
@@ -307,10 +316,22 @@ func _faction_shout(event: String, actor_is_player: bool) -> void:
 		return
 	var r := FactionsRituals.crowd_reaction(event, actor_is_player, bout_player_kind, bout_opponent_kind, bout_scutarii_share)
 	faction_hud.shout_crowd(str(r["text"]), str(r["tone"]))
-	# Existing crowd recordings carry the reaction: a cheer on hits, the roar on a knock-out.
-	if sfx != null and str(r["tone"]) == "cheer" and event == "signature":
+	# Job 95 P4: live crowd favour swings on hits, blocks, signatures, and KOs (ASSUMED).
+	var swing := 0.0
+	match event:
+		"hit": swing = 0.055
+		"signature": swing = 0.11
+		"blocked": swing = 0.04
+		"ko": swing = 0.28
+	var actor_fighter: Fighter = player if actor_is_player else opponent
+	if actor_fighter != null:
+		swing *= clampf(0.85 + 0.15 * actor_fighter.bravery, 0.80, 1.25)
+	faction_hud.shift_favour(swing if actor_is_player else -swing)
+	# Existing crowd recordings and arena excitement respond to big swings.
+	var big_swing := event == "signature" or (event == "hit" and absf(faction_hud.crowd_favour_target - 0.5) >= 0.18)
+	if sfx != null and str(r["tone"]) == "cheer" and big_swing:
 		sfx.play_crowd("heavy")
-	if arena != null and event == "signature":
+	if arena != null and big_swing:
 		arena.excite("heavy")
 
 

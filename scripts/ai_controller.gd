@@ -77,9 +77,10 @@ func _decide() -> void:
 	if target.is_attacking() and distance <= target.attack_reach(target.current_attack()) + 30.0:
 		var roll := _rng.randf()
 		if dodge_chance > block_chance:
-			if roll < dodge_chance:
-				var dodge_dir := toward if _backed_to_wall(toward) else -toward
-				if fighter.try_dodge(dodge_dir):
+			# Job 95 P4: BACK STEP always moves away from the opponent, so never
+			# trigger it when backed against the arena wall (would step into the wall).
+			if roll < dodge_chance and not _backed_to_wall(toward):
+				if fighter.try_dodge(-toward):
 					return
 			if roll < dodge_chance + block_chance:
 				_block_timer = _rng.randf_range(0.35, 0.55)
@@ -94,7 +95,7 @@ func _decide() -> void:
 				fighter.block_height = _pick_block_height()
 				fighter.move_input = 0.0
 				return
-			if roll < block_chance + dodge_chance and fighter.try_dodge(0.0):
+			if roll < block_chance + dodge_chance and not _backed_to_wall(toward) and fighter.try_dodge(0.0):
 				return
 
 	# 2. Tired: stand in stance and let stamina refill.
@@ -130,18 +131,21 @@ func _decide() -> void:
 		if fighter.try_signature():
 			return
 
-	# 2d. Backed against the arena wall: roll past the opponent to make room.
+	# 2d. Job 95 P4: backed against the arena wall. BACK STEP cannot cross past
+	# the opponent, so fight forward or hold guard instead of trapping into the wall.
 	if _backed_to_wall(toward) and distance <= fighter.reach + 40.0:
-		if fighter.can_roll():
-			if fighter.try_dodge(toward):
-				return
-		else:
-			# Heavy scutum types cannot roll past: they raise the guard instead.
-			_block_timer = _rng.randf_range(0.35, 0.6)
+		if target.is_attacking() and _rng.randf() < maxf(block_chance, 0.35):
+			_block_timer = _rng.randf_range(0.30, 0.50)
 			fighter.wants_block = true
 			fighter.block_height = _pick_block_height()
 			fighter.move_input = 0.0
 			return
+		if distance <= fighter.reach * 0.96 and _rng.randf() < maxf(aggression, 0.70):
+			fighter.move_input = 0.0
+			fighter.try_attack(_pick_attack(distance, doc))
+			return
+		fighter.move_input = toward
+		return
 
 	# 3. Close enough: attack, kite to preferred range, or press in.
 	if distance <= fighter.reach * 0.96:
@@ -156,8 +160,8 @@ func _decide() -> void:
 			if should_kite and not _backed_to_wall(toward) and _rng.randf() < kite_chance:
 				fighter.move_input = -toward
 				return
-		# Secutor pursuit: press forward aggressively while fresh.
-		if pursue_fresh and fighter.stamina >= 35.0 and distance > fighter.reach * 0.85:
+		# Secutor pursuit: press forward aggressively while fresh until inside strike reach.
+		if pursue_fresh and fighter.stamina >= 35.0 and distance > fighter.reach * 0.94:
 			fighter.move_input = toward
 			return
 		if distance < fighter.reach * 0.78 and not pursue_fresh and _rng.randf() < kite_chance * 0.6:

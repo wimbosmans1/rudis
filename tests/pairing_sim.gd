@@ -54,10 +54,40 @@ func _run() -> void:
 		if f.died.is_connected(_main._on_fighter_died):
 			f.died.disconnect(_main._on_fighter_died)
 	_main.set_physics_process(false)
+	# Disable rendering, Live-3D backdrop, audio, FX, and modular compositing in the
+	# headless simulation harness only so bouts run at full CPU speed.
+	_main.visible = false
+	_main.arena.unload_live_3d()
+	_main.arena.set_process(false)
+	_main.hud.visible = false
+	_main.hud.set_process(false)
+	_main.touch_controls.visible = false
+	_main.touch_controls.set_process(false)
+	_main.menu.visible = false
+	_main.menu.set_process(false)
+	_main.sfx.set_process(false)
+	var music_node := _main.get_node_or_null("Music")
+	if music_node != null:
+		music_node.set_process(false)
+	_main.blood_fx.set_physics_process(false)
+	_main.sand_fx.set_physics_process(false)
+	if _main.faction_hud != null:
+		_main.faction_hud.visible = false
+		_main.faction_hud.set_process(false)
+	if _main.arena_ritual != null:
+		_main.arena_ritual.set_process(false)
+	if _main.verdict_scene != null:
+		_main.verdict_scene.set_process(false)
+	_main.player.use_modular_murmillo = false
+	_main.opponent.use_modular_murmillo = false
+	_main.player.set_physics_process(false)
+	_main.opponent.set_physics_process(false)
+	_main.ai_controller.set_physics_process(false)
 	_left_ai = load("res://scripts/ai_controller.gd").new()
 	_main.add_child(_left_ai)
 	_left_ai.fighter = _main.player
 	_left_ai.target = _main.opponent
+	_left_ai.set_physics_process(false)
 	_right_ai = _main.ai_controller
 	for k in Fighter.CLASS_ORDER:
 		_names.append(Fighter.class_name_of(k))
@@ -113,8 +143,12 @@ func _bout(left: int, right: int, seed_value: int) -> Dictionary:
 	var steps := {"left": 0, "right": 0}
 	var prev := {"left": p.state, "right": o.state}
 	var min_stam := {"left": p.stamina, "right": o.stamina}
+	const DT := 1.0 / 60.0
 	while frames < max_frames:
-		await physics_frame
+		p._physics_process(DT)
+		o._physics_process(DT)
+		_right_ai._physics_process(DT)
+		_left_ai._physics_process(DT)
 		frames += 1
 		for side in ["left", "right"]:
 			var f: Fighter = p if side == "left" else o

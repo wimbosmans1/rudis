@@ -21,13 +21,24 @@ func setup(player: Fighter, opponent: Fighter) -> void:
 	_opponent_bars = _make_panel(opponent.display_name, Vector2(1280 - 30 - BAR_WIDTH, 20), true)
 	_arena_label = Label.new()
 	_arena_label.text = HistoricalData.arena_title_banner(HistoricalData.DEFAULT_ARENA_ID)
-	_arena_label.position = Vector2(490, 22)
-	_arena_label.custom_minimum_size = Vector2(300, 32)
+	_arena_label.position = Vector2(492, 20)
+	_arena_label.custom_minimum_size = Vector2(296, 28)
 	_arena_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_arena_label.add_theme_font_size_override("font_size", 16)
-	_arena_label.add_theme_color_override("font_color", Color(0.96, 0.85, 0.48))
+	_arena_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_arena_label.add_theme_font_size_override("font_size", 15)
+	_arena_label.add_theme_color_override("font_color", Color(0.98, 0.88, 0.52))
 	_arena_label.add_theme_color_override("font_outline_color", Color.BLACK)
 	_arena_label.add_theme_constant_override("outline_size", 5)
+	var title_bg := StyleBoxFlat.new()
+	title_bg.bg_color = Color(0.06, 0.03, 0.02, 0.72)
+	title_bg.border_color = Color(0.80, 0.60, 0.28, 0.70)
+	title_bg.set_border_width_all(1)
+	title_bg.set_corner_radius_all(3)
+	title_bg.content_margin_left = 8
+	title_bg.content_margin_right = 8
+	title_bg.content_margin_top = 2
+	title_bg.content_margin_bottom = 2
+	_arena_label.add_theme_stylebox_override("normal", title_bg)
 	add_child(_arena_label)
 
 
@@ -61,8 +72,17 @@ func _make_panel(title: String, at: Vector2, right_side: bool) -> Dictionary:
 	var label := Label.new()
 	label.text = title
 	label.add_theme_font_size_override("font_size", 24)
+	label.add_theme_color_override("font_color", Color(0.99, 0.97, 0.92))
 	label.add_theme_color_override("font_outline_color", Color.BLACK)
 	label.add_theme_constant_override("outline_size", 6)
+	var name_bg := StyleBoxFlat.new()
+	name_bg.bg_color = Color(0.06, 0.03, 0.02, 0.62)
+	name_bg.set_corner_radius_all(4)
+	name_bg.content_margin_left = 8
+	name_bg.content_margin_right = 8
+	name_bg.content_margin_top = 1
+	name_bg.content_margin_bottom = 1
+	label.add_theme_stylebox_override("normal", name_bg)
 	if right_side:
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	box.add_child(label)
@@ -81,7 +101,9 @@ func _make_bar(fill_color: Color, height: float, right_side: bool) -> ProgressBa
 	if right_side:
 		bar.fill_mode = ProgressBar.FILL_END_TO_BEGIN
 	var background := StyleBoxFlat.new()
-	background.bg_color = Color(0, 0, 0, 0.55)
+	background.bg_color = Color(0.05, 0.03, 0.02, 0.78)
+	background.border_color = Color(0.05, 0.03, 0.02, 0.94)
+	background.set_border_width_all(2)
 	background.set_corner_radius_all(4)
 	var fill := StyleBoxFlat.new()
 	fill.bg_color = fill_color

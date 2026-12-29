@@ -386,8 +386,8 @@ const FIGHTER_PROFILES := {
 	},
 	GladiatorClass.SECUTOR: {
 		"body_mass_kg": 80.0, "max_health": 100.0, "max_stamina": 100.0,
-		"strength": 1.12, "speed": 210.0, "acceleration": 0.95,
-		"endurance": 1.00, "skill": 0.98,
+		"strength": 1.12, "speed": 218.0, "acceleration": 1.02,  # ASSUMED (Job 95 P4): pursuer closing pace
+		"endurance": 1.00, "skill": 1.00,  # ASSUMED (Job 95 P4)
 	},
 	GladiatorClass.THRAEX: {
 		"body_mass_kg": 80.0, "max_health": 100.0, "max_stamina": 100.0,
@@ -433,8 +433,8 @@ const WEAPONS := {
 	},
 	# Pugio (backup dagger): close-range finisher, especially on a tangled foe. ASSUMED.
 	"pugio": {
-		"mass_kg": 0.40, "length_m": 0.28, "reach": 204.0,  # ASSUMED: Job 86 Option 3 scale
-		"style": AttackStyle.THRUST, "damage_scale": 1.40,
+		"mass_kg": 0.40, "length_m": 0.28, "reach": 188.0,  # ASSUMED (Job 95 P4): true dagger reach shorter than gladius/sica
+		"style": AttackStyle.THRUST, "damage_scale": 1.20,  # ASSUMED (Job 95 P4): close finisher on tangled foe
 		"shield_pierce": 0.0, "close_gap": 0.0, "close_scale": 1.0,
 	},
 	# Sica: curved short blade that reaches around a tall shield. Mass/length/pierce ASSUMED.
@@ -490,7 +490,7 @@ const HELMETS := {
 	# to the head/face (high_thrust_mult 0.70, high_taken_mult 0.85, ASSUMED)
 	# and imposes realistic breathing/heat stamina-regen drag (0.82, ASSUMED).
 	"secutor_helmet": {
-		"mass_kg": 3.9, "high_taken_mult": 0.90, "high_thrust_mult": 0.80, "stamina_regen_mult": 0.80,
+		"mass_kg": 3.9, "high_taken_mult": 0.88, "high_thrust_mult": 0.75, "stamina_regen_mult": 0.82,  # ASSUMED (Job 95 P4): smooth visor glances thrusts
 	},
 	"thraex_helmet": {
 		"mass_kg": 3.6, "high_taken_mult": 1.0, "high_thrust_mult": 1.0, "stamina_regen_mult": 1.0,
@@ -605,7 +605,7 @@ const STYLE_DOCTRINES := {
 	# opponent is tangled in the net.
 	GladiatorClass.RETIARIUS: {
 		"forward_step": 1.0, "back_step": 1.30, "dodge_scale": 1.35,
-		"block_chance": 0.10, "dodge_chance": 0.56, "aggression": 0.68,
+		"block_chance": 0.10, "dodge_chance": 0.50, "aggression": 0.68,  # ASSUMED (Job 95 P4)
 		"signature_chance": 0.48, "high_attack_bias": 0.55,
 		"preferred_min_dist": 222.0, "preferred_max_dist": 256.0,
 		"kite_chance": 0.58, "tangle_rush": true, "pursue_when_fresh": false,
@@ -1366,8 +1366,17 @@ func change_attack_to_signature() -> bool:
 
 ## Job 93 R6: a quick BACK STEP on the feet, always away from the opponent.
 ## direction is kept for the callers but no longer chooses the direction.
+const WALL_BACK_STEP_MARGIN := 12.0  ## ASSUMED (Job 95 P4): pinned to wall behind fighter
+
+func is_backed_to_wall() -> bool:
+	var back_dir := -float(facing)
+	return (back_dir < 0.0 and position.x <= arena_left + WALL_BACK_STEP_MARGIN) \
+		or (back_dir > 0.0 and position.x >= arena_right - WALL_BACK_STEP_MARGIN)
+
 func try_dodge(_direction: float) -> bool:
 	if not can_roll():
+		return false
+	if is_backed_to_wall():
 		return false
 	if not _can_act() or stamina < action_cost(BACK_STEP_COST):
 		return false
@@ -1561,7 +1570,9 @@ func _physics_process(delta: float) -> void:
 				_update_signature(delta)
 			State.DODGE:
 				position.x += _dodge_direction * BACK_STEP_SPEED * _dodge_scale_now * delta
-				if _state_time >= BACK_STEP_TIME:
+				var hit_wall := (_dodge_direction < 0.0 and position.x <= arena_left) \
+					or (_dodge_direction > 0.0 and position.x >= arena_right)
+				if _state_time >= BACK_STEP_TIME or (hit_wall and _state_time >= BACK_STEP_INVULN):
 					_enter_state(State.IDLE)
 			State.HURT:
 				if _state_time >= _hurt_duration:
@@ -2237,15 +2248,30 @@ func _draw_physique_cues(ps: Vector2) -> void:
 	var fat := _physique_fatigue_level()
 	if fat < 0.22:
 		return
-	# Crisp pixel-art sweat droplets near brow/shoulders (nearest-neighbour rects).
-	var head_y := -165.0 * ps.y
-	var drops := 3 if fat >= 0.65 else 2
+	# Crisp outlined pixel-art sweat droplets near brow/shoulders (readable over bright stands).
+	var head_y := -158.0 * ps.y
+	var drops := 4 if fat >= 0.60 else 2
 	for i in drops:
-		var phase := fmod(_breathe_time * (2.2 + float(i) * 0.55) + float(i) * 0.37, 1.0)
-		var dx := (10.0 + float(i) * 9.0) * ps.x * (1.0 if i % 2 == 0 else -1.0)
-		var dy := head_y + phase * 34.0 * ps.y
-		var alpha := clampf((1.0 - phase) * fat * 0.9, 0.0, 0.85)
-		draw_rect(Rect2(roundf(dx), roundf(dy), 4.0, 4.0), Color(0.76, 0.90, 1.0, alpha))
+		var phase := fmod(_breathe_time * (1.9 + float(i) * 0.45) + float(i) * 0.31, 1.0)
+		var dx := (14.0 + float(i) * 11.0) * ps.x * (1.0 if i % 2 == 0 else -1.0)
+		var dy := head_y + phase * 42.0 * ps.y
+		var alpha := clampf((1.0 - phase * 0.85) * fat, 0.0, 0.92)
+		var rx := roundf(dx)
+		var ry := roundf(dy)
+		draw_rect(Rect2(rx - 1.0, ry - 1.0, 7.0, 9.0), Color(0.08, 0.14, 0.22, alpha * 0.85))
+		draw_rect(Rect2(rx, ry, 5.0, 7.0), Color(0.76, 0.93, 1.0, alpha))
+		draw_rect(Rect2(rx + 1.0, ry + 1.0, 2.0, 2.0), Color(1.0, 1.0, 1.0, alpha))
+	# Heavy exhale breath puffs in front of the visor when clearly winded (Job 95).
+	if fat >= 0.55 and (state == State.IDLE or state == State.WALK):
+		var puff_phase := fmod(_breathe_time * 1.15, 1.0)
+		if puff_phase < 0.65:
+			var pt := puff_phase / 0.65
+			var pa := (1.0 - pt) * clampf((fat - 0.50) * 1.6, 0.0, 0.72)
+			var px := roundf((24.0 + pt * 26.0) * ps.x)
+			var py := roundf((-140.0 - pt * 12.0) * ps.y)
+			var sz := roundf(7.0 + pt * 7.0)
+			draw_rect(Rect2(px - 1.0, py - 1.0, sz + 2.0, sz * 0.75 + 2.0), Color(0.18, 0.16, 0.15, pa * 0.45))
+			draw_rect(Rect2(px, py, sz, sz * 0.75), Color(0.95, 0.96, 0.98, pa))
 
 
 ## Total mass moved when stepping or pushed: body + gear + primary weapon.
@@ -3831,17 +3857,18 @@ func _draw_modular_murmillo() -> bool:
 	var sc := OPT3_SCALE / MurmilloModular.resolution_scale()
 	var dest := Rect2(-anc.x * sc, -anc.y * sc, fsz.x * sc, fsz.y * sc)
 	var mod := Color(1.0, 1.0, 1.0, 0.76) if state == State.DODGE else Color.WHITE
-	# P3 (Job 95): visible tired posture using existing frames — subtle slump,
-	# slight forward droop, and deeper chest heave pivoting on soles at FLOOR_Y.
+	# P3 (Job 95): clearly readable tired posture using existing frames —
+	# pronounced knee-bend slump, forward hunch, deeper slow heave, and dimmed winded tone.
 	var fat := _physique_fatigue_level()
 	var apply_tired := fat > 0.35 and (state == State.IDLE or state == State.WALK) and not victory_pose and not appeal_pose
 	if apply_tired:
 		var tired_t := clampf((fat - 0.35) / 0.65, 0.0, 1.0)
-		var heave := sin(_breathe_time * 3.1) * 0.018 * tired_t
-		var slump_sy := 1.0 - 0.048 * tired_t + heave
-		var slump_sx := 1.0 + 0.022 * tired_t - heave * 0.5
-		var droop_rad := 0.055 * tired_t
-		draw_set_transform(Vector2.ZERO, droop_rad, Vector2(slump_sx, slump_sy))
+		var heave := sin(_breathe_time * 2.4) * 0.032 * tired_t
+		var slump_sy := 1.0 - 0.115 * tired_t + heave
+		var slump_sx := 1.0 + 0.058 * tired_t - heave * 0.5
+		var droop_rad := 0.145 * tired_t
+		mod = mod.lerp(Color(0.84, 0.79, 0.77, mod.a), 0.52 * tired_t)
+		draw_set_transform(Vector2(6.0 * tired_t, 0.0), droop_rad, Vector2(slump_sx, slump_sy))
 	draw_texture_rect_region(tex, dest, src, mod)
 	if _flash > 0.0:
 		var ftex := MurmilloModular.get_frame_flash_texture(cfg, idx)

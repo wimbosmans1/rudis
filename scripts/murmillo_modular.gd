@@ -497,13 +497,24 @@ static func get_frame_texture(cfg: Dictionary, frame_idx: int) -> Texture2D:
 	if bool(weap_d["visible"]):
 		var raw_hx: float = float(weap_d["hx"])
 		var raw_hy: float = float(weap_d["hy"])
-		var w_hx := bcx + (raw_hx - bcx) * wx
-		var w_hy := ay + (raw_hy - ay) * hy
+		# Job 95: on full-extension thrust frames where a stray mask pixel pulls raw_hx
+		# back (making length > 1.15 * ref_len), anchor the hilt ref_len behind the blade tip.
+		var raw_len: float = float(weap_d["length"])
+		var eff_hx := raw_hx
+		var eff_hy := raw_hy
+		var eff_len := raw_len
+		if raw_len > ref_len * 1.15:
+			var a_rad := deg_to_rad(float(weap_d["angle_deg"]))
+			eff_hx = raw_hx + cos(a_rad) * (raw_len - ref_len)
+			eff_hy = raw_hy + sin(a_rad) * (raw_len - ref_len)
+			eff_len = ref_len
+		var w_hx := bcx + (eff_hx - bcx) * wx
+		var w_hy := ay + (eff_hy - ay) * hy
 		if weap_style == "pompeii":
 			var wbox: Array = fm.get("wbox", [0, 0, -1, -1])
 			if int(wbox[2]) >= int(wbox[0]):
-				var dx := int(round(w_hx - raw_hx))
-				var dy := int(round(w_hy - raw_hy))
+				var dx := int(round(w_hx - eff_hx))
+				var dy := int(round(w_hy - eff_hy))
 				var wy0_b := maxi(poy, int(wbox[1]))
 				var wy1_b := mini(p_y1 - 1, int(wbox[3]))
 				var wx0_b := maxi(pox, int(wbox[0]))
@@ -533,7 +544,7 @@ static func get_frame_texture(cfg: Dictionary, frame_idx: int) -> Texture2D:
 			var ang := deg_to_rad(float(weap_d["angle_deg"]))
 			var ca := cos(ang)
 			var sa := sin(ang)
-			var len_ratio := clampf(float(weap_d["length"]) / ref_len, 0.50, 1.10)
+			var len_ratio := clampf(eff_len / ref_len, 0.50, 1.10)
 			var inv_len := 1.0 / len_ratio
 			var wy0 := weap_idx * wh
 			var rad := int(ceil(float(ww) * len_ratio + float(wh) * 0.6))
