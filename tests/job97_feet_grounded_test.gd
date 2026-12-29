@@ -48,6 +48,126 @@ func _measure_opt3_max_y(f: Fighter, xform: Transform2D) -> float:
 					max_y = tp.y
 	return max_y
 
+## Combined source-pixel -> fighter transform of one recorded sprite draw.
+func _drawn_sprite_transform(g: Fighter, d: Dictionary) -> Transform2D:
+	var dest: Rect2 = d["dest"]
+	var size: Vector2 = d["source_size"]
+	var rect_xf := Transform2D(Vector2(dest.size.x / size.x, 0.0), Vector2(0.0, dest.size.y / size.y), dest.position)
+	return g.transform * (d["transform"] as Transform2D) * rect_xf
+
+
+func _is_undistorted(xf: Transform2D) -> bool:
+	var lx := xf.x.length()
+	var ly := xf.y.length()
+	return lx > 0.0 and ly > 0.0 and absf(xf.x.dot(xf.y)) <= 0.0005 * lx * ly and absf(lx - ly) <= 0.001 * maxf(lx, ly)
+
+
+# Redraw and collect the sprite draws actually issued by _draw().
+func _capture(g: Fighter) -> Array[Dictionary]:
+	g.captured_sprite_draws.clear()
+	g.captured_glint_positions.clear()
+	g.capture_sprite_draws = true
+	g.queue_redraw()
+	await process_frame
+	await process_frame
+	g.capture_sprite_draws = false
+	return g.captured_sprite_draws.duplicate()
+
+
+func _test_undistorted_sprites() -> void:
+	_check(_is_undistorted(Transform2D(Vector2(-2, 0), Vector2(0, 2), Vector2.ZERO)), "Mirroring with uniform scale is allowed")
+	_check(not _is_undistorted(Transform2D(Vector2.RIGHT, Vector2(0.1, 1), Vector2.ZERO)), "Distortion check detects shear")
+	_check(not _is_undistorted(Transform2D(Vector2(1.1, 0), Vector2(0, 1), Vector2.ZERO)), "Distortion check detects unequal x/y scale")
+	var fighter_script := load("res://scripts/fighter.gd") as GDScript
+	var modes: Array = [["modular", Fighter.GladiatorClass.MURMILLO], ["legacy", Fighter.GladiatorClass.MURMILLO], ["legacy", Fighter.GladiatorClass.THRAEX]]
+	for cls in Fighter.GladiatorClass.values():
+		modes.append(["option3", cls])
+		modes.append(["family", cls])
+	var states := [
+		[Fighter.State.IDLE, Fighter.AttackKind.HIGH, 0.0],
+		[Fighter.State.WALK, Fighter.AttackKind.HIGH, 0.0],
+		[Fighter.State.ATTACK, Fighter.AttackKind.HIGH, 0.5],
+		[Fighter.State.ATTACK, Fighter.AttackKind.HIGH, 1.0],
+		[Fighter.State.ATTACK, Fighter.AttackKind.HIGH, 1.5],
+		[Fighter.State.ATTACK, Fighter.AttackKind.LOW, 0.5],
+		[Fighter.State.ATTACK, Fighter.AttackKind.LOW, 1.0],
+		[Fighter.State.SPECIAL, Fighter.AttackKind.HIGH, 0.1],
+		[Fighter.State.SPECIAL, Fighter.AttackKind.HIGH, 0.45],
+		[Fighter.State.BLOCK, Fighter.AttackKind.HIGH, 0.12],
+		[Fighter.State.BLOCK, Fighter.AttackKind.LOW, 0.12],
+		[Fighter.State.HURT, Fighter.AttackKind.HIGH, 0.1],
+		[Fighter.State.DODGE, Fighter.AttackKind.HIGH, 0.1],
+		[Fighter.State.DEAD, Fighter.AttackKind.HIGH, 0.5],
+	]
+	var g: Fighter = fighter_script.new()
+	root.add_child(g)
+	g.set_physics_process(false)
+	g.set_process(false)
+	for mode in modes:
+		var kind: String = mode[0]
+		var cls: int = mode[1]
+		g.reset(420.0, 1)
+		g.apply_class(cls)
+		g.use_option3_sprites = kind != "legacy"
+		g.set_modular_murmillo(kind == "modular", MurmilloModular.default_config() if kind == "modular" else {})
+		g.set_family_friendly_sprites(kind == "family")
+		var ok := true
+		var glints_ok := true
+		var draws := 0
+		var detail := ""
+		for i in states.size():
+			var pose: Array = states[i]
+			g.state = pose[0]
+			g._current_attack = pose[1]
+			g.block_height = pose[1]
+			g._attack_outcome = ""
+			g.victory_pose = false
+			g.appeal_pose = false
+			g.facing = 1 if i % 2 == 0 else -1
+			g.scale.x = g.facing
+			g.stamina = 0.0 if i == 1 or i == 0 else g.max_stamina
+			g._breathe_time = 0.6 + float(i) * 0.37
+			g._walk_anim_phase = 0.25
+			g._block_age = 0.12
+			g._hurt_duration = 0.35
+			g._flash = 0.05 if i % 3 == 0 else 0.0
+			if g.state == Fighter.State.ATTACK:
+				var d: Dictionary = g.current_attack_timing()
+				var phase: float = pose[2]
+				if phase < 1.0:
+					g._state_time = float(d["windup"]) * phase
+				elif phase < 1.5:
+					g._state_time = float(d["windup"]) + float(d["active"]) * 0.5
+				else:
+					g._state_time = float(d["windup"]) + float(d["active"]) + float(d["recovery"]) * 0.3
+			else:
+				g._state_time = float(pose[2])
+			var recorded: Array[Dictionary] = await _capture(g)
+			if recorded.is_empty():
+				ok = false
+				detail += " state %d drew no sprite;" % int(g.state)
+			for rec in recorded:
+				draws += 1
+				var xf := _drawn_sprite_transform(g, rec)
+				var pose_xf: Transform2D = rec["transform"]
+				var translated := pose_xf.x.is_equal_approx(Vector2.RIGHT) and pose_xf.y.is_equal_approx(Vector2.DOWN)
+				if not _is_undistorted(xf) or not translated:
+					ok = false
+					detail += " state %d: %s;" % [int(g.state), str(xf)]
+			if not recorded.is_empty() and not g.captured_glint_positions.is_empty():
+				var motion := g.swing_motion_state()
+				var rendered := "modular" if kind == "modular" else "option3"
+				var tip: Vector2 = g._windup_weapon_tip_local(rendered)
+				var pose_xf: Transform2D = recorded[0]["transform"]
+				var expected: Vector2 = pose_xf * tip
+				for gp in g.captured_glint_positions:
+					if gp.distance_to(expected) > 0.01 or not pose_xf.origin.is_equal_approx(Vector2(float(motion["offset_x"]), float(motion["offset_y"]))):
+						glints_ok = false
+		_check(ok and draws > 0, "%s %s draws every pose without shear, unequal x/y scale or rotation (%d draws)%s" % [kind, Fighter.class_name_of(cls), draws, detail])
+		_check(glints_ok, "%s %s weapon glints use the same transform as the drawn sprite" % [kind, Fighter.class_name_of(cls)])
+	g.free()
+
+
 func _init() -> void:
 	call_deferred("_run")
 
@@ -62,15 +182,17 @@ func _run() -> void:
 	f.reset(420.0, 1)
 	opp.reset(980.0, -1)
 
-	# 1. Foot-anchored shear transform keeps y=0 strictly on floor for any lean & foot x
+	# 1. Plain translation keeps y=0 strictly on the floor, even if an older caller passes deformation values
 	var xform_ok := true
 	for lean in [-0.35, -0.22, -0.12, 0.0, 0.12, 0.21, 0.35]:
 		var xf := f._fighter_pose_transform(-26.0, 0.0, lean, 1.0, 0.90)
+		if not xf.is_equal_approx(Transform2D(Vector2.RIGHT, Vector2.DOWN, Vector2(-26.0, 0.0))):
+			xform_ok = false
 		for fx in [-80.0, -50.0, 0.0, 50.0, 80.0]:
 			var p := xf * Vector2(fx, 0.0)
 			if absf(p.y) > 0.001:
 				xform_ok = false
-	_check(xform_ok, "Foot-anchored shear keeps every floor point (x, 0) strictly at y = 0")
+	_check(xform_ok, "Fighter pose transform only translates and keeps every floor point (x, 0) strictly at y = 0")
 
 	# 2. All 14 modular Murmillo moves grounded at anchor (no sinking below floor or floating)
 	_check(MurmilloModular.ensure_loaded(), "MurmilloModular loads cleanly")
@@ -141,7 +263,7 @@ func _run() -> void:
 			var tip := MurmilloModular.weapon_tip_px(cfg, fi)
 			_check(tip.x >= 0.0 and tip.y >= 0.0, "Modular Murmillo weapon '%s' frame %d has valid glint tip %s" % [weap, fi, str(tip)])
 
-	# 5. All 5 other classes: feet stay on floor and inside shadow at peak wind-up leans
+	# 5. All 5 other classes: feet stay on floor and inside shadow at peak wind-up pull-back
 	var others := [
 		[Fighter.GladiatorClass.SECUTOR, "secutor"],
 		[Fighter.GladiatorClass.THRAEX, "thraex"],
@@ -192,6 +314,9 @@ func _run() -> void:
 		f._physics_process(1.0 / 60.0)
 	_check(f._walk_anim_phase > 0.10, "Walk phase advances smoothly when moving freely (phase=%.3f)" % f._walk_anim_phase)
 
+	f.visible = false
+	opp.visible = false
+	await _test_undistorted_sprites()
 	f.free()
 	opp.free()
 	print("JOB97_FEET_GROUNDED_TEST: %d passed, %d failed" % [_passed, _failed])

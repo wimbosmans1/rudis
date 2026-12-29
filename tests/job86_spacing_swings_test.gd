@@ -161,7 +161,7 @@ func _test_smooth_swing_phases_and_smear() -> void:
 		min_coil = minf(min_coil, ox)
 		max_lean = maxf(max_lean, lr)
 		min_lean = minf(min_lean, lr)
-		if ph == "windup" and ox < -4.0 and lr < -0.02:
+		if ph == "windup" and ox < -4.0 and is_zero_approx(lr):
 			saw_windup_coil = true
 		if ph == "active" and ox > 8.0 and sa >= 0.95:
 			saw_active_lunge_and_smear = true

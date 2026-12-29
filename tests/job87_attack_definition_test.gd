@@ -94,7 +94,7 @@ func _test_low_vs_high_vs_thrust_attacks() -> void:
 		_check(saw_low_windup_frame and saw_low_strike_frame, "%s LOW attack uses crouching frames 5 -> 6" % cname)
 		_check(natural_scale and is_equal_approx(min_sy, 1.0), "%s LOW attack keeps natural sprite height throughout (scale_y=%.2f)" % [cname, min_sy])
 		_check(is_equal_approx(max_sx, 1.0), "%s LOW attack keeps natural sprite width (scale_x=%.2f)" % [cname, max_sx])
-		_check(max_lean > 0.0 and max_lean <= 0.05, "%s LOW attack uses subtle follow-through lean (lean=%.3f)" % [cname, max_lean])
+		_check(is_zero_approx(max_lean), "%s LOW attack follows through with drawn frames and no shear (lean=%.3f)" % [cname, max_lean])
 		_check(band_y >= -85.0 and band_y < -40.0, "%s LOW smear sits in lower leg/knee band (y=%.1f)" % [cname, band_y])
 		_check(max_scuff >= 0.9, "%s LOW attack kicks up boot sand scuff (%.2f)" % [cname, max_scuff])
 		_check(min_oy >= 0.0 and is_equal_approx(a.position.y, ArenaScript.FLOOR_Y), "%s LOW attack stays planted on FLOOR_Y" % cname)
@@ -122,7 +122,7 @@ func _test_low_vs_high_vs_thrust_attacks() -> void:
 			high_cleave_band = float(m["smear_band_y"])
 	_check(saw_high_cleave, "Thraex HIGH attack uses high_cleave profile")
 	_check(is_equal_approx(max_windup_sy, 1.0), "HIGH cleave wind-up uses drawn poses at natural scale (scale_y=%.2f)" % max_windup_sy)
-	_check(min_windup_lean <= -0.08, "HIGH cleave leans back on wind-up (lean=%.3f <= -0.08)" % min_windup_lean)
+	_check(is_zero_approx(min_windup_lean), "HIGH cleave wind-up uses drawn frames and no shear (lean=%.3f)" % min_windup_lean)
 	_check(high_cleave_band <= -190.0, "HIGH cleave smear sits in overhead/helmet zone (y=%.1f <= -190)" % high_cleave_band)
 	_check(low_band_y - high_cleave_band >= 120.0, "HIGH cleave and LOW smear bands separated by >= 120 px (%.1f px)" % (low_band_y - high_cleave_band))
 	th.queue_free()
@@ -220,7 +220,7 @@ func _test_signature_attack_definitions() -> void:
 	for _i in 70:
 		ret._physics_process(1.0 / 60.0)
 		var m := ret.swing_motion_state()
-		if String(m["phase"]) == "windup" and float(m["offset_x"]) <= -12.0 and float(m["lean_rad"]) <= -0.10:
+		if String(m["phase"]) == "windup" and float(m["offset_x"]) <= -12.0 and is_zero_approx(float(m["lean_rad"])):
 			net_backswing = true
 		if String(m["attack_profile"]) == "net_cast" and float(m["smear_alpha"]) > 0.5:
 			net_cast_ok = true
@@ -243,7 +243,7 @@ func _test_signature_attack_definitions() -> void:
 				ch_ok = true
 			ch_lean = maxf(ch_lean, float(m["lean_rad"]))
 			ch_scuff = maxf(ch_scuff, float(m["sand_scuff_alpha"]))
-	_check(ch_ok and ch_lean >= 0.16 and ch_scuff >= 0.9, "Murmillo Charge has aggressive sprint-lean (%.2f) & boot sand kick-up" % ch_lean)
+	_check(ch_ok and is_zero_approx(ch_lean) and ch_scuff >= 0.9, "Murmillo Charge uses drawn frames without shear (%.2f) & boot sand kick-up" % ch_lean)
 	p5[0].queue_free()
 	p5[1].queue_free()
 
@@ -325,8 +325,8 @@ func _test_calm_martial_walk_cadence() -> void:
 		"Calm martial walk cadence has 2..8 frame transitions/sec (got %d — no rapid 24 Hz flicker)" % transitions)
 	_check(min_walk_oy >= 0.0 and is_equal_approx(a.position.y, ArenaScript.FLOOR_Y),
 		"Walking never lifts boots off FLOOR_Y (min offset_y=%.2f)" % min_walk_oy)
-	_check(min_walk_sy < 0.995 and min_walk_sy >= 0.96,
-		"Walking uses subtle grounded weight-bearing compression (min scale_y=%.3f)" % min_walk_sy)
+	_check(is_equal_approx(min_walk_sy, 1.0),
+		"Walking keeps natural sprite height without compression (min scale_y=%.3f)" % min_walk_sy)
 	pair[0].queue_free()
 	pair[1].queue_free()
 

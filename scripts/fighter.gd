@@ -194,10 +194,6 @@ const THRUST_LOW_RETURN_M := 0.32      ## ASSUMED.
 const THRUST_LUNGE_PX := 26.0     ## ASSUMED: Job 86 forward lunge (px) on thrusting attacks at Option 3 scale.
 const SWING_LUNGE_PX := 22.0      ## ASSUMED: Job 86 forward lunge (px) on slashing attacks at Option 3 scale.
 const SWING_COIL_PX := -12.0      ## ASSUMED: Job 86 wind-up anticipation coil-back (px).
-const SWING_COIL_LEAN_RAD := -0.078  ## ASSUMED: Job 86 ~-4.5 deg wind-up lean-back on swings.
-const THRUST_COIL_LEAN_RAD := -0.052 ## ASSUMED: Job 86 ~-3.0 deg wind-up lean-back on thrusts.
-const SWING_STRIKE_LEAN_RAD := 0.096 ## ASSUMED: Job 86 ~+5.5 deg forward strike lean on swings.
-const THRUST_STRIKE_LEAN_RAD := 0.070 ## ASSUMED: Job 86 ~+4.0 deg forward strike lean on thrusts.
 const SWING_FOLLOW_HOLD_FRAC := 0.24 ## ASSUMED: Job 86 fraction of recovery holding strike pose for follow-through.
 const SWING_FOLLOW_SMEAR_FRAC := 0.36 ## ASSUMED: Job 86 fraction of recovery where weapon smear fades out.
 # Job 96 Part 1: shared body-balance recovery & post-block counter-strike (all ASSUMED).
@@ -212,24 +208,17 @@ const COUNTER_PULLBACK_MULT := 0.30   ## ASSUMED: counter-strike keeps 30% of pu
 const TELL_RISE_FRAC := 0.22       ## ASSUMED: fraction of the wind-up used to reach the full tell pose.
 const TELL_HOLD_END_FRAC := 0.80   ## ASSUMED: tell pose held until this fraction of the wind-up.
 const TELL_HIGH_BACK_PX := 26.0    ## ASSUMED: HIGH wind-up draw-back (px).
-const TELL_HIGH_LEAN_RAD := -0.22  ## ASSUMED: HIGH wind-up lean back (~12.6 deg).
 const TELL_LOW_BACK_PX := 12.0     ## ASSUMED: LOW wind-up draw-back (px), smaller than HIGH.
-const TELL_LOW_LEAN_RAD := 0.045   ## Follow-up: subtle forward LOW wind-up lean (~2.6 deg), within the earlier subtle-lean rule; the drawn crouch carries the tell.
 const TELL_SIG_BACK_PX := 30.0     ## ASSUMED: signature wind-up draw-back (px).
-const TELL_SIG_LEAN_RAD := -0.12   ## Follow-up: signature wind-up lean back (~7 deg). The earlier -0.30 sheared the whole body, legs included.
-const TELL_SIG_CROUCH_SY := 1.0    ## Follow-up: no signature crouch squash; earlier animation rule keeps natural sprite height.
 # Job 96 Part 2: clearer attack tells (heavier pull-back & readable wind-up lean/glint; all ASSUMED).
 const HITSTOP_CLEAN_HIT := 0.055  ## ASSUMED (Job 95 P3): ~55 ms impact pause on clean weapon hit at closer zoom.
 const HITSTOP_BLOCK_HIT := 0.042  ## ASSUMED (Job 95 P3): ~42 ms impact pause on shield block / parry at closer zoom.
 const STEP_BOB_PX := 4.0          ## ASSUMED: Job 86 legacy constant (Job 87 replaces upward bob with grounded compression).
 const WALK_CYCLE_HZ := 1.15       ## ASSUMED: Job 87 deliberate martial footwork cycle (~0.435 s per stride beat, ~2.3 Hz).
-const LOW_ATTACK_LEAN_RAD := 0.04 ## ASSUMED: Job 88 subtle ~2.3 deg follow-through; the redrawn frames contain the crouch.
 const HIGH_COIL_LEAN_RAD := -0.11 ## ASSUMED: Job 87 ~-6.3 deg lean-back on HIGH cleave wind-up.
 const THRUST_LONG_LUNGE_PX := 34.0 ## ASSUMED: Job 87 long horizontal forward lunge (px) on thrusts.
-const THRUST_LONG_LEAN_RAD := 0.122 ## ASSUMED: Job 87 ~+7 deg tight forward lean on thrusts.
 const BASH_LUNGE_PX := 26.0       ## ASSUMED: Job 87 shield-first ram lunge (px) on Shield Bash.
 const CHARGE_LUNGE_PX := 34.0     ## ASSUMED: Job 87 aggressive sprint forward drive (px) on Charge.
-const CHARGE_LEAN_RAD := 0.21     ## ASSUMED: Job 87 ~+12 deg sprint-lean on Charge.
 const SHADOW_OUTER_COLOR := Color(0.24, 0.17, 0.10, 0.42) ## ASSUMED: Job 87 sunlit warm-umber outer arena shadow.
 const SHADOW_INNER_COLOR := Color(0.14, 0.09, 0.05, 0.62) ## ASSUMED: Job 87 dark inner sole contact occlusion.
 const SHADOW_SOLE_COLOR := Color(0.11, 0.07, 0.04, 0.68)  ## ASSUMED: Job 87 tight sandal-press contact anchor.
@@ -2727,22 +2716,20 @@ func _thrust_lunge_px() -> float:
 func _draw_pixel_murmillo() -> void:
 	var pose_idx := _murmillo_pose_index()
 	var ps := physique_scale()
-	var fat := _physique_fatigue_level()
-	var breathe_y := 0.0 if state == State.DEAD else roundf(sin(_breathe_time * (6.5 if fat > 0.35 else 2.6)) * (2.5 * fat))
 	var sx := MURMILLO_SCALE * ps.x
 	var sy := MURMILLO_SCALE * ps.y
 	var src := Rect2(pose_idx * MURMILLO_FRAME_W, 0, MURMILLO_FRAME_W, MURMILLO_FRAME_H)
 	var dest := Rect2(
 		-MURMILLO_ANCHOR.x * sx,
-		-MURMILLO_ANCHOR.y * sy + breathe_y,
+		-MURMILLO_ANCHOR.y * sy,
 		MURMILLO_FRAME_W * sx,
-		MURMILLO_FRAME_H * sy - breathe_y
+		MURMILLO_FRAME_H * sy
 	)
 	var mod := Color(1.0, 1.0, 1.0, 0.72) if state == State.DODGE else Color.WHITE
-	draw_texture_rect_region(_layered_texture_for(GladiatorClass.MURMILLO, body_color), dest, src, mod)
+	_draw_sprite_region(_layered_texture_for(GladiatorClass.MURMILLO, body_color), dest, src, mod)
 	if _flash > 0.0:
 		var flash_alpha := clampf(_flash / FLASH_TIME, 0.0, 1.0)
-		draw_texture_rect_region(_layered_flash_texture(GladiatorClass.MURMILLO), dest, src, Color(1.0, 1.0, 1.0, flash_alpha))
+		_draw_sprite_region(_layered_flash_texture(GladiatorClass.MURMILLO), dest, src, Color(1.0, 1.0, 1.0, flash_alpha))
 	_draw_physique_cues(ps)
 
 
@@ -2830,22 +2817,20 @@ func _draw_pixel_type() -> void:
 	if state == State.SPECIAL:
 		pose_idx = TYPE_SIGNATURE_FRAME
 	var ps := physique_scale()
-	var fat := _physique_fatigue_level()
-	var breathe_y := 0.0 if state == State.DEAD else roundf(sin(_breathe_time * (6.5 if fat > 0.35 else 2.6)) * (2.5 * fat))
 	var sx := MURMILLO_SCALE * ps.x
 	var sy := MURMILLO_SCALE * ps.y
 	var src := Rect2(pose_idx * TYPE_FRAME_W, 0, TYPE_FRAME_W, TYPE_FRAME_H)
 	var dest := Rect2(
 		-TYPE_ANCHOR.x * sx + _thrust_lunge_px(),
-		-TYPE_ANCHOR.y * sy + breathe_y,
+		-TYPE_ANCHOR.y * sy,
 		TYPE_FRAME_W * sx,
-		TYPE_FRAME_H * sy - breathe_y
+		TYPE_FRAME_H * sy
 	)
 	var mod := Color(1.0, 1.0, 1.0, 0.72) if state == State.DODGE else Color.WHITE
-	draw_texture_rect_region(_layered_texture_for(gladiator_class, body_color), dest, src, mod)
+	_draw_sprite_region(_layered_texture_for(gladiator_class, body_color), dest, src, mod)
 	if _flash > 0.0:
 		var flash_alpha := clampf(_flash / FLASH_TIME, 0.0, 1.0)
-		draw_texture_rect_region(_layered_flash_texture(gladiator_class), dest, src, Color(1.0, 1.0, 1.0, flash_alpha))
+		_draw_sprite_region(_layered_flash_texture(gladiator_class), dest, src, Color(1.0, 1.0, 1.0, flash_alpha))
 	_draw_physique_cues(ps)
 
 
@@ -3048,7 +3033,7 @@ func _draw_appeal_pose() -> void:
 	var src := Rect2(dead_idx * fs.x, 0, fs.x, fs.y)
 	var dest := Rect2(-anchor.x * MURMILLO_SCALE, -anchor.y * MURMILLO_SCALE,
 		fs.x * MURMILLO_SCALE, fs.y * MURMILLO_SCALE)
-	draw_texture_rect_region(_layered_texture_for(gladiator_class, body_color), dest, src, Color.WHITE)
+	_draw_sprite_region(_layered_texture_for(gladiator_class, body_color), dest, src, Color.WHITE)
 	# Raised forearm from the fallen body, index finger pointing up.
 	var base := Vector2(10, -22)
 	var elbow := Vector2(16, -58)
@@ -3064,7 +3049,7 @@ func _draw_victory_pose() -> void:
 	var anchor := MURMILLO_ANCHOR if gladiator_class == GladiatorClass.MURMILLO else TYPE_ANCHOR
 	var dest := Rect2(-anchor.x * MURMILLO_SCALE, -anchor.y * MURMILLO_SCALE,
 		fs.x * MURMILLO_SCALE, fs.y * MURMILLO_SCALE)
-	draw_texture_rect(_victory_texture(), dest, false)
+	_draw_sprite_full(_victory_texture(), dest, false)
 
 
 func set_shield_tier(tier: int) -> void:
@@ -3481,14 +3466,13 @@ static func option3_frame_rect(idx: int) -> Rect2:
 	return Rect2(col * OPT3_FRAME_W, row * OPT3_FRAME_H, OPT3_FRAME_W, OPT3_FRAME_H)
 
 
-## Job 86 & 87: Computes smooth eased body offset, foot-pivoted torso lean,
-## grounded crouch/stretch scale, distinct attack profile & smear band height,
-## and boot-level sand scuff alpha. Feet always stay planted at offset_y >= 0.0.
+## Job 86, 87 & 97: Computes smooth eased body offset, distinct attack profile,
+## smear band height and boot-level sand scuff alpha. Motion comes from drawn
+## frames and plain translation; the image is never stretched, sheared or rotated.
 func swing_motion_state() -> Dictionary:
 	var phase := "idle"
 	var offset_x := 0.0
 	var offset_y := 0.0
-	var lean_rad := 0.0
 	var scale_x := 1.0
 	var scale_y := 1.0
 	var smear_alpha := 0.0
@@ -3511,39 +3495,23 @@ func swing_motion_state() -> Dictionary:
 
 		var coil_x := SWING_COIL_PX
 		var peak_lunge := SWING_LUNGE_PX
-		var coil_lean := SWING_COIL_LEAN_RAD
-		var strike_lean := SWING_STRIKE_LEAN_RAD
-		var windup_sx := 1.0
-		var windup_sy := 1.0
-		var strike_sx := 1.0
-		var strike_sy := 1.0
 
 		if is_low:
 			attack_profile = "low_thrust" if is_thrust else "low_sweep"
 			smear_band_y = -72.0 if is_thrust else -66.0  # ASSUMED: bottom ~25-28% of fighter height (shin/knee level)
 			coil_x = -TELL_LOW_BACK_PX                    # ASSUMED (Job 96 review): short draw-back while crouching
 			peak_lunge = 30.0 if is_thrust else 26.0      # ASSUMED
-			coil_lean = TELL_LOW_LEAN_RAD                 # ASSUMED (Job 96 review): forward crouch, opposite to HIGH lean-back
-			windup_sy = 1.0                              # Job 87 rule: LOW keeps natural sprite height; the crouch comes from drawn frames 5 -> 6
-			strike_lean = LOW_ATTACK_LEAN_RAD
-			windup_sx = 1.0
-			strike_sx = 1.0
-			strike_sy = 1.0
 		elif is_thrust:
 			attack_profile = "high_thrust"
 			smear_band_y = -146.0                         # ASSUMED: ~56% mid-torso horizontal piercing line
 			coil_x = -TELL_HIGH_BACK_PX                   # ASSUMED (Job 96 review): readable pull-back on iPhone
 			peak_lunge = THRUST_LONG_LUNGE_PX
-			coil_lean = TELL_HIGH_LEAN_RAD                # ASSUMED (Job 96 review): lean back, weapon drawn back high
-			strike_lean = THRUST_LONG_LEAN_RAD
 			# Job 90: drawn in-between frames carry the motion at natural scale.
 		else:
 			attack_profile = "high_cleave"
 			smear_band_y = -204.0                         # ASSUMED: ~78-92% overhead/helmet-to-shoulder cleave
 			coil_x = -TELL_HIGH_BACK_PX                   # ASSUMED (Job 96 review): readable pull-back on iPhone
 			peak_lunge = 24.0                             # ASSUMED
-			coil_lean = TELL_HIGH_LEAN_RAD                # ASSUMED (Job 96 review): lean back, weapon drawn back high
-			strike_lean = SWING_STRIKE_LEAN_RAD
 			# Job 90: drawn in-between frames carry the motion at natural scale.
 
 		if _state_time < windup:
@@ -3557,22 +3525,13 @@ func swing_motion_state() -> Dictionary:
 				var c := u / TELL_RISE_FRAC
 				var ease_c := c * c * (3.0 - 2.0 * c)
 				offset_x = coil_x * ease_c
-				lean_rad = coil_lean * ease_c
-				scale_x = lerpf(1.0, windup_sx, ease_c)
-				scale_y = lerpf(1.0, windup_sy, ease_c)
 			elif u < TELL_HOLD_END_FRAC:
 				# Hold the full tell pose through most of the wind-up so it can be read.
 				offset_x = coil_x
-				lean_rad = coil_lean
-				scale_x = windup_sx
-				scale_y = windup_sy
 			else:
 				var s := (u - TELL_HOLD_END_FRAC) / (1.0 - TELL_HOLD_END_FRAC)
 				var ease_s := s * s
 				offset_x = lerpf(coil_x, -2.0, ease_s)
-				lean_rad = lerpf(coil_lean, strike_lean * 0.30, ease_s)
-				scale_x = lerpf(windup_sx, strike_sx, ease_s * 0.45)
-				scale_y = lerpf(windup_sy, strike_sy, ease_s * 0.45)
 				if u >= 0.85:
 					smear_alpha = ((u - 0.85) / 0.15) * 0.45
 					smear_progress = 0.08 * ((u - 0.85) / 0.15)
@@ -3581,9 +3540,6 @@ func swing_motion_state() -> Dictionary:
 			var u := clampf((_state_time - windup) / active, 0.0, 1.0)
 			var ease_out := 1.0 - pow(1.0 - u, 3.0)
 			offset_x = lerpf(-2.0, peak_lunge, ease_out)
-			lean_rad = lerpf(strike_lean * 0.30, strike_lean, ease_out)
-			scale_x = lerpf(lerpf(windup_sx, strike_sx, 0.45), strike_sx, ease_out)
-			scale_y = lerpf(lerpf(windup_sy, strike_sy, 0.45), strike_sy, ease_out)
 			smear_alpha = 1.0
 			smear_progress = 0.08 + 0.72 * ease_out
 			if is_low:
@@ -3599,16 +3555,11 @@ func swing_motion_state() -> Dictionary:
 				if _attack_outcome == "whiff":
 					# Missed lunge carries weight forward before the fighter catches balance.
 					offset_x = lerpf(peak_lunge, peak_lunge * 1.12, ease_f)
-					lean_rad = lerpf(strike_lean, strike_lean * 1.18, ease_f)
 				elif _attack_outcome == "blocked":
 					# Blow stopped by guard rebounds the attacker back.
 					offset_x = lerpf(peak_lunge, -8.0, ease_f)
-					lean_rad = lerpf(strike_lean, -0.055, ease_f)
 				else:
 					offset_x = lerpf(peak_lunge, peak_lunge * 0.58, ease_f)
-					lean_rad = lerpf(strike_lean, strike_lean * 0.55, ease_f)
-				scale_x = lerpf(strike_sx, lerpf(strike_sx, 1.0, 0.40), ease_f)
-				scale_y = lerpf(strike_sy, lerpf(strike_sy, 1.0, 0.40), ease_f)
 				smear_alpha = 1.0 - ease_f
 				smear_progress = 0.80 + 0.20 * ease_f
 				if is_low:
@@ -3622,16 +3573,11 @@ func swing_motion_state() -> Dictionary:
 				if _attack_outcome == "whiff":
 					var settle := sin(r * PI) * 0.025
 					offset_x = lerpf(peak_lunge * 1.12, 0.0, ease_r)
-					lean_rad = lerpf(strike_lean * 1.18, 0.0, ease_r) + settle
 				elif _attack_outcome == "blocked":
 					var settle := -sin(r * PI) * 0.020
 					offset_x = lerpf(-8.0, 0.0, ease_r)
-					lean_rad = lerpf(-0.055, 0.0, ease_r) + settle
 				else:
 					offset_x = lerpf(peak_lunge * 0.58, 0.0, ease_r)
-					lean_rad = lerpf(strike_lean * 0.55, 0.0, ease_r)
-				scale_x = lerpf(lerpf(strike_sx, 1.0, 0.40), 1.0, ease_r)
-				scale_y = lerpf(lerpf(strike_sy, 1.0, 0.40), 1.0, ease_r)
 	elif state == State.SPECIAL:
 		var sig := signature_kind()
 		if sig == Signature.CURVED_CUT or sig == Signature.SPEAR_THRUST:
@@ -3644,14 +3590,11 @@ func swing_motion_state() -> Dictionary:
 			var a_end := w + a
 			var peak := 36.0 if is_sp else 26.0         # ASSUMED
 			var coil := -TELL_SIG_BACK_PX                       # ASSUMED (Job 96 review): deep signature draw-back
-			var s_lean := 0.13 if is_sp else 0.12       # ASSUMED
 			if _state_time < w:
 				phase = "windup"
 				var u := clampf(_state_time / maxf(w, 0.001), 0.0, 1.0)
 				var e := _tell_envelope(u)
 				offset_x = coil * e
-				lean_rad = TELL_SIG_LEAN_RAD * e
-				scale_y = lerpf(1.0, TELL_SIG_CROUCH_SY, e)
 				if u >= 0.04:
 					glint_alpha = _tell_glint_alpha(u)
 					glint_kind = "signature"
@@ -3661,9 +3604,6 @@ func swing_motion_state() -> Dictionary:
 				var u := clampf((_state_time - w) / maxf(a, 0.001), 0.0, 1.0)
 				var e := 1.0 - pow(1.0 - u, 3.0)
 				offset_x = lerpf(-2.0, peak, e)
-				lean_rad = lerpf(0.02, s_lean, e)
-				scale_y = 1.0
-				scale_x = 1.0
 				smear_alpha = 1.0
 				smear_progress = 0.10 + 0.75 * e
 				sand_scuff_alpha = 0.85 * e if is_sp else 0.45 * e
@@ -3672,9 +3612,6 @@ func swing_motion_state() -> Dictionary:
 				phase = "follow_through" if ru < SWING_FOLLOW_SMEAR_FRAC else "recovery"
 				var e := ru * ru * (3.0 - 2.0 * ru)
 				offset_x = lerpf(peak, 0.0, e)
-				lean_rad = lerpf(s_lean, 0.0, e)
-				scale_y = 1.0
-				scale_x = 1.0
 				if ru < SWING_FOLLOW_SMEAR_FRAC:
 					smear_alpha = 1.0 - (ru / SWING_FOLLOW_SMEAR_FRAC)
 					smear_progress = 0.85 + 0.15 * (ru / SWING_FOLLOW_SMEAR_FRAC)
@@ -3687,8 +3624,6 @@ func swing_motion_state() -> Dictionary:
 				var u := clampf(_state_time / maxf(NET_WINDUP, 0.001), 0.0, 1.0)
 				var e := _tell_envelope(u)
 				offset_x = -26.0 * e  # ASSUMED (Job 96 review): wide back-swing, readable on iPhone
-				lean_rad = TELL_SIG_LEAN_RAD * e
-				scale_y = lerpf(1.0, TELL_SIG_CROUCH_SY, e)
 				if u >= 0.04:
 					glint_alpha = _tell_glint_alpha(u)
 					glint_kind = "signature"
@@ -3698,9 +3633,6 @@ func swing_motion_state() -> Dictionary:
 				phase = "follow_through" if ru < 0.45 else "recovery"
 				var e := ru * ru * (3.0 - 2.0 * ru)
 				offset_x = lerpf(20.0, 0.0, e)
-				lean_rad = lerpf(0.11, 0.0, e)
-				scale_y = 1.0
-				scale_x = 1.0
 				if ru < 0.45:
 					smear_alpha = 1.0 - (ru / 0.45)
 					smear_progress = ru / 0.45
@@ -3714,8 +3646,6 @@ func swing_motion_state() -> Dictionary:
 				var u := clampf(_state_time / maxf(BASH_WINDUP, 0.001), 0.0, 1.0)
 				var e := _tell_envelope(u)
 				offset_x = -24.0 * e
-				lean_rad = TELL_SIG_LEAN_RAD * e
-				scale_y = lerpf(1.0, TELL_SIG_CROUCH_SY, e)
 				if u >= 0.04:
 					glint_alpha = _tell_glint_alpha(u)
 					glint_kind = "signature"
@@ -3725,9 +3655,6 @@ func swing_motion_state() -> Dictionary:
 				var u := clampf((_state_time - BASH_WINDUP) / maxf(BASH_STEP, 0.001), 0.0, 1.0)
 				var e := 1.0 - pow(1.0 - u, 3.0)
 				offset_x = lerpf(-2.0, BASH_LUNGE_PX, e)
-				lean_rad = lerpf(0.02, 0.105, e)
-				scale_y = 1.0
-				scale_x = 1.0
 				smear_alpha = 1.0
 				smear_progress = 0.15 + 0.70 * e
 				sand_scuff_alpha = 0.85
@@ -3736,9 +3663,6 @@ func swing_motion_state() -> Dictionary:
 				phase = "follow_through" if ru < 0.35 else "recovery"
 				var e := ru * ru * (3.0 - 2.0 * ru)
 				offset_x = lerpf(BASH_LUNGE_PX, 0.0, e)
-				lean_rad = lerpf(0.105, 0.0, e)
-				scale_y = 1.0
-				scale_x = 1.0
 				if ru < 0.35:
 					smear_alpha = 1.0 - (ru / 0.35)
 					smear_progress = 0.85 + 0.15 * (ru / 0.35)
@@ -3757,17 +3681,11 @@ func swing_motion_state() -> Dictionary:
 					glint_kind = "signature"
 					glint_pos = Vector2(18.0, -132.0)
 				offset_x = -TELL_SIG_BACK_PX * e   # ASSUMED (Job 96 review): charge coils back like other signatures
-				lean_rad = TELL_SIG_LEAN_RAD * e   # ASSUMED (Job 96 review): deep lean back before the charge
-				scale_y = lerpf(1.0, TELL_SIG_CROUCH_SY, e)
-				scale_x = 1.0
 			elif _state_time < rush_end:
 				phase = "active"
 				var u := clampf((_state_time - CHARGE_WINDUP) / maxf(_charge_rush_time(), 0.001), 0.0, 1.0)
 				var e := 1.0 - pow(1.0 - u, 2.0)
 				offset_x = lerpf(6.0, CHARGE_LUNGE_PX, e)
-				lean_rad = lerpf(0.10, CHARGE_LEAN_RAD, e)
-				scale_y = 1.0
-				scale_x = 1.0
 				smear_alpha = 0.95
 				smear_progress = clampf(u, 0.0, 1.0)
 				sand_scuff_alpha = 1.0
@@ -3776,9 +3694,6 @@ func swing_motion_state() -> Dictionary:
 				phase = "follow_through" if ru < 0.30 else "recovery"
 				var e := ru * ru * (3.0 - 2.0 * ru)
 				offset_x = lerpf(CHARGE_LUNGE_PX, 0.0, e)
-				lean_rad = lerpf(CHARGE_LEAN_RAD, 0.0, e)
-				scale_y = 1.0
-				scale_x = 1.0
 				if ru < 0.30:
 					smear_alpha = 0.8 * (1.0 - ru / 0.30)
 					smear_progress = 1.0
@@ -3790,36 +3705,17 @@ func swing_motion_state() -> Dictionary:
 		if block_height == AttackKind.LOW:
 			# Job 88: Low Guard frame 8 shows the crouched guard without deformation.
 			offset_x = -4.0 * eb
-			lean_rad = 0.035 * eb
-			scale_y = 1.0
-			scale_x = 1.0
 		else:
 			# Job 88: High Guard frame 7 shows the raised guard without deformation.
 			offset_x = -6.0 * eb
-			lean_rad = -0.045 * eb
-			scale_y = 1.0
-			scale_x = 1.0
 	elif state == State.HURT:
 		phase = "hurt"
 		var hu := clampf(_state_time / maxf(_hurt_duration, 0.001), 0.0, 1.0)
 		var recoil := 1.0 - hu * hu
 		offset_x = -9.0 * recoil
-		lean_rad = -0.12 * recoil
 	elif state == State.WALK:
-		# Job 87: calm grounded weight-shift (~2.3 Hz) with zero upward floating hover.
 		phase = "step"
-		var fwd := 1.0 if (_walk_anim_dir * float(facing) > 0.0) else -1.0
-		var beat := absf(sin(_walk_anim_phase * TAU))
-		offset_y = 0.0
-		scale_y = 1.0 - 0.024 * beat  # ASSUMED: subtle weight-bearing compression into the sand
-		scale_x = 1.0 + 0.014 * beat  # ASSUMED
-		lean_rad = fwd * 0.032 * sin(_walk_anim_phase * TAU)  # ASSUMED
-	elif state == State.IDLE:
-		# Job 87: grounded chest breathing via foot-anchored scale_y (zero vertical hover!).
-		var fat := _physique_fatigue_level()
-		var rate := 3.6 if fat > 0.35 else 1.8
-		offset_y = 0.0
-		scale_y = 1.0 + sin(_breathe_time * rate) * (0.008 + 0.008 * fat)  # ASSUMED
+		# Drawn footwork frames carry the walk cycle; the sprite itself is not deformed.
 
 	if _hitstop_timer > 0.0 and _hitstop_shake_amp > 0.0:
 		var pulse := 1.0 if fmod(_hitstop_timer * 120.0, 2.0) < 1.0 else -1.0
@@ -3829,9 +3725,9 @@ func swing_motion_state() -> Dictionary:
 		"phase": phase,
 		"offset_x": offset_x,
 		"offset_y": maxf(offset_y, 0.0),
-		"lean_rad": lean_rad,
-		"scale_x": scale_x,
-		"scale_y": scale_y,
+		"lean_rad": 0.0,
+		"scale_x": 1.0,
+		"scale_y": 1.0,
 		"smear_alpha": clampf(smear_alpha, 0.0, 1.0),
 		"smear_progress": clampf(smear_progress, 0.0, 1.0),
 		"attack_profile": attack_profile,
@@ -4190,14 +4086,47 @@ func _px_rect(cx: float, cy: float, w: float, h: float, col: Color, px: float) -
 	draw_rect(Rect2(x, y, maxf(px, roundf(w / px) * px), maxf(px, roundf(h / px) * px)), col)
 
 
-## Job 97: foot-anchored horizontal shear transform.
-## Whole-sprite rotation pivots around (ox, 0) and pushes one foot 20-45 px
-## below the shadow and sand while lifting the other foot off the floor.
-## A horizontal shear anchored at y = 0 keeps every point on the floor line
-## strictly at y = oy while preserving the readable upper-body lean.
-func _fighter_pose_transform(ox: float, oy: float, lean_rad: float, sx: float, sy: float) -> Transform2D:
-	var sh_x := -sin(clampf(lean_rad, -0.45, 0.45)) * sy
-	return Transform2D(Vector2(sx, 0.0), Vector2(sh_x, sy), Vector2(ox, oy))
+## Optional test capture of the transforms actually used to draw fighter sprites.
+var capture_sprite_draws := false
+var captured_sprite_draws: Array[Dictionary] = []
+var captured_glint_positions: Array[Vector2] = []
+var _sprite_draw_transform := Transform2D.IDENTITY
+
+
+func _set_sprite_transform(xf: Transform2D) -> void:
+	_sprite_draw_transform = xf
+	draw_set_transform_matrix(xf)
+
+
+func _draw_sprite_region(tex: Texture2D, dest: Rect2, src: Rect2, mod: Color = Color.WHITE) -> void:
+	if capture_sprite_draws:
+		captured_sprite_draws.append({"dest": dest, "source_size": src.size, "transform": _sprite_draw_transform})
+	draw_texture_rect_region(tex, dest, src, mod)
+
+
+func _draw_sprite_full(tex: Texture2D, dest: Rect2, tile: bool) -> void:
+	if capture_sprite_draws and tex != null:
+		captured_sprite_draws.append({"dest": dest, "source_size": tex.get_size(), "transform": _sprite_draw_transform})
+	draw_texture_rect(tex, dest, tile)
+
+
+## Job 97: translation only. Motion comes from the drawn frames.
+## Never squash, stretch, shear or skew a sprite to fake motion, and never
+## rotate the whole sprite (that pushed feet below the shadow and sand).
+## The trailing parameters are kept for older callers and are ignored.
+func _fighter_pose_transform(ox: float, oy: float, _lean_rad: float = 0.0, _sx: float = 1.0, _sy: float = 1.0) -> Transform2D:
+	return Transform2D(Vector2.RIGHT, Vector2.DOWN, Vector2(ox, oy))
+
+
+## Shared by the drawn fighter and its weapon-tip glint so both stay aligned.
+func _fighter_motion_transform(motion: Dictionary, modular: bool = false) -> Transform2D:
+	var ox: float = float(motion.get("offset_x", 0.0))
+	var oy: float = float(motion.get("offset_y", 0.0))
+	if modular:
+		var fat := _physique_fatigue_level()
+		if fat > 0.35 and (state == State.IDLE or state == State.WALK) and not victory_pose and not appeal_pose:
+			ox += 6.0 * clampf((fat - 0.35) / 0.65, 0.0, 1.0)
+	return _fighter_pose_transform(ox, oy)
 
 
 ## Job 96 review: larger pixel-art glint anchored on the weapon tip, lit for the
@@ -4211,10 +4140,9 @@ func _draw_windup_glint(motion: Dictionary, rendered: String = "") -> void:
 	var tip := _windup_weapon_tip_local(rendered)
 	if not tip.is_finite():
 		return
-	var sx: float = float(motion.get("scale_x", 1.0))
-	var sy: float = float(motion.get("scale_y", 1.0))
-	var lean: float = float(motion.get("lean_rad", 0.0))
-	var pos := _fighter_pose_transform(float(motion.get("offset_x", 0.0)), float(motion.get("offset_y", 0.0)), lean, sx, sy) * tip
+	var pos := _fighter_motion_transform(motion, rendered == "modular") * tip
+	if capture_sprite_draws:
+		captured_glint_positions.append(pos)
 	var px := OPT3_SCALE  # one native pixel
 	var k := 0.85 + 0.15 * a
 	if kind == "low":
@@ -4265,36 +4193,25 @@ func _draw_modular_murmillo() -> bool:
 	var sc := OPT3_SCALE / MurmilloModular.resolution_scale()
 	var dest := Rect2(-anc.x * sc, -anc.y * sc, fsz.x * sc, fsz.y * sc)
 	var mod := Color(1.0, 1.0, 1.0, 0.76) if state == State.DODGE else Color.WHITE
-	# P3 (Job 95): clearly readable tired posture using existing frames —
-	# pronounced knee-bend slump, forward hunch, deeper slow heave, and dimmed winded tone.
+	# Tired posture comes from the drawn idle frames and a dimmed winded tone.
 	var motion := swing_motion_state()
-	var ox: float = float(motion["offset_x"])
-	var oy: float = float(motion["offset_y"])
-	var lean: float = float(motion["lean_rad"])
-	var pose_sx: float = float(motion["scale_x"])
-	var pose_sy: float = float(motion["scale_y"])
 	var fat := _physique_fatigue_level()
 	var apply_tired := fat > 0.35 and (state == State.IDLE or state == State.WALK) and not victory_pose and not appeal_pose
 	if apply_tired:
 		var tired_t := clampf((fat - 0.35) / 0.65, 0.0, 1.0)
-		var heave := sin(_breathe_time * 2.4) * 0.032 * tired_t
-		pose_sy *= 1.0 - 0.115 * tired_t + heave
-		pose_sx *= 1.0 + 0.058 * tired_t - heave * 0.5
-		lean += 0.145 * tired_t
-		ox += 6.0 * tired_t
 		mod = mod.lerp(Color(0.84, 0.79, 0.77, mod.a), 0.52 * tired_t)
-	draw_set_transform_matrix(_fighter_pose_transform(ox, oy, lean, pose_sx, pose_sy))
-	draw_texture_rect_region(tex, dest, src, mod)
+	_set_sprite_transform(_fighter_motion_transform(motion, true))
+	_draw_sprite_region(tex, dest, src, mod)
 	if float(motion.get("glint_alpha", 0.0)) > 0.02 and not _windup_weapon_tip_local("modular").is_finite():
 		var weapon_flash := MurmilloModular.get_weapon_tell_texture(cfg, idx)
 		if weapon_flash != null:
-			draw_texture_rect_region(weapon_flash, dest, src, _tell_flash_color(motion))
+			_draw_sprite_region(weapon_flash, dest, src, _tell_flash_color(motion))
 	if _flash > 0.0:
 		var ftex := MurmilloModular.get_frame_flash_texture(cfg, idx)
 		if ftex != null:
 			var flash_alpha := clampf(_flash / FLASH_TIME, 0.0, 1.0)
-			draw_texture_rect_region(ftex, dest, src, Color(1.0, 1.0, 1.0, flash_alpha))
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			_draw_sprite_region(ftex, dest, src, Color(1.0, 1.0, 1.0, flash_alpha))
+	_set_sprite_transform(Transform2D.IDENTITY)
 	_draw_boot_sand_scuff(motion)
 	_draw_weapon_smear(motion)
 	_draw_windup_glint(motion, "modular")
@@ -4324,11 +4241,6 @@ func _draw_option3_fighter() -> bool:
 		sx = OPT3_SCALE * ps.x
 		sy = OPT3_SCALE * ps.y
 	var motion := swing_motion_state()
-	var ox: float = float(motion["offset_x"])
-	var oy: float = float(motion["offset_y"])
-	var lean: float = float(motion["lean_rad"])
-	var pose_sx: float = float(motion["scale_x"])
-	var pose_sy: float = float(motion["scale_y"])
 	var dest := Rect2(
 		-OPT3_ANCHOR.x * sx,
 		-OPT3_ANCHOR.y * sy,
@@ -4336,15 +4248,15 @@ func _draw_option3_fighter() -> bool:
 		OPT3_FRAME_H * sy
 	)
 	var mod := Color(1.0, 1.0, 1.0, 0.72) if state == State.DODGE else Color.WHITE
-	# Job 97: foot-anchored horizontal shear keeps both soles planted on FLOOR_Y = 661.0 at every lean angle.
-	draw_set_transform_matrix(_fighter_pose_transform(ox, oy, lean, pose_sx, pose_sy))
-	draw_texture_rect_region(tex, dest, src, mod)
+	# Job 97: plain translation keeps the drawn proportions and the feet on the floor.
+	_set_sprite_transform(_fighter_motion_transform(motion))
+	_draw_sprite_region(tex, dest, src, mod)
 	if _flash > 0.0:
 		var ftex := _option3_flash_texture(path)
 		if ftex != null:
 			var flash_alpha := clampf(_flash / FLASH_TIME, 0.0, 1.0)
-			draw_texture_rect_region(ftex, dest, src, Color(1.0, 1.0, 1.0, flash_alpha))
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+			_draw_sprite_region(ftex, dest, src, Color(1.0, 1.0, 1.0, flash_alpha))
+	_set_sprite_transform(Transform2D.IDENTITY)
 	_draw_boot_sand_scuff(motion)
 	_draw_weapon_smear(motion)
 	_draw_windup_glint(motion, "option3")
@@ -4382,9 +4294,6 @@ func _draw() -> void:
 	if state == State.DEAD:
 		# Lying on the sand: turn the whole drawing a quarter turn.
 		draw_set_transform(Vector2(0, -18), -PI / 2.0, Vector2.ONE)
-	elif state == State.DODGE:
-		# Rolling: draw squashed and low.
-		draw_set_transform(Vector2.ZERO, 0.0, Vector2(1.15, 0.55))
 	_draw_body()
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	_draw_spark()

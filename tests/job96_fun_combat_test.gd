@@ -3,7 +3,7 @@ extends SceneTree
 ## 1. Punishable mistakes (body-balance whiff recovery, shield-scaled block rebound,
 ##    post-block counter-strike pull-back skip, clean hit keeps short recovery).
 ## 2. Clearer attack tells (SWING_PACE 0.85 kept, heavier/signature pull-back 0.25-0.35 s,
-##    distinguishable HIGH vs LOW lean & glint across modular Murmillo, other classes, FF).
+##    distinguishable HIGH vs LOW drawn poses, pull-back & glint across modular Murmillo, other classes, FF).
 ## 3. Opponents with habits (stable stat+name style, AI punishes whiff & block,
 ##    habit memory adapts to repeated height, novice < champion mastery, EN+Latin banner).
 
@@ -186,8 +186,10 @@ func _run() -> void:
 		"HIGH and LOW glints are anchored on the weapon at clearly distinct heights (hi=%.0f vs lo=%.0f)" % [tip_hi.y, tip_lo.y])
 	_check(is_equal_approx(float(m_lo["scale_y"]), 1.0), "LOW wind-up keeps natural sprite height (Job 87); crouch is in the drawn frames (scale_y=%.2f)" % float(m_lo["scale_y"]))
 	_check(float(m_hi["offset_x"]) < -18.0, "HIGH wind-up draws back clearly (offset_x=%.1f)" % float(m_hi["offset_x"]))
-	_check(float(m_hi["lean_rad"]) < -0.05 and float(m_lo["lean_rad"]) > 0.02,
-		"HIGH leans back (%.3f) while LOW crouches forward (%.3f)" % [float(m_hi["lean_rad"]), float(m_lo["lean_rad"])])
+	_check(is_zero_approx(float(m_hi["lean_rad"])) and is_zero_approx(float(m_lo["lean_rad"]))
+		and String(m_hi["attack_profile"]) != String(m_lo["attack_profile"])
+		and float(m_lo["offset_x"]) < 0.0 and float(m_hi["offset_x"]) < float(m_lo["offset_x"]),
+		"HIGH and LOW tells differ by drawn poses, glints and pull-back, without shear (%.1f / %.1f)" % [float(m_hi["offset_x"]), float(m_lo["offset_x"])])
 
 	# ---- 4. Opponents with habits + AI punish + habit memory + pre-fight banner ----
 	var ai := preload("res://scripts/ai_controller.gd").new()
