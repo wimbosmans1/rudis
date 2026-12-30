@@ -359,7 +359,7 @@ func _test_windups_without_glints() -> void:
 			for c in cases:
 				g.state = c[0]
 				g._current_attack = c[1]
-				for u in [0.13, 0.30, 0.65, 0.85, 0.87]:
+				for u in [0.22, 0.30, 0.65, 0.85, 0.87]:  ## Job 100: modular lead-in lasts ~3 frames, cocked by ~18%
 					g._state_time = float(c[2]) * float(u)
 					var held := g.swing_motion_state()
 					var xf := g._fighter_motion_transform(held, modular and lvl != BloodFx.Level.FAMILY_FRIENDLY)
@@ -381,7 +381,13 @@ func _test_windups_without_glints() -> void:
 						var cocked: Array = MurmilloModular.WINDUP_COCKED[mv]
 						var idx := MurmilloModular.frame_index_for(g)
 						var start := int(MurmilloModular._meta["moves"][mv]["start"])
-						if idx != start + int(cocked[1]):
+						# Job 100: the cocked pose is held until ATTACK_EXTEND_START of the
+						# wind-up; after that the strike frames lead to full extension.
+						var cock_frames: Array = MurmilloModular.ATTACK_PLAY[mv]["cock"]
+						if float(u) < MurmilloModular.ATTACK_EXTEND_START:
+							if not cock_frames.has(idx - start):
+								held_ok = false
+						elif idx < start + int(cocked[0]):
 							held_ok = false
 				if modular and lvl != BloodFx.Level.FAMILY_FRIENDLY:
 					var early_mv := "shield_press"
@@ -389,11 +395,14 @@ func _test_windups_without_glints() -> void:
 						early_mv = "low_thrust" if c[1] == Fighter.AttackKind.LOW else "high_stab"
 					var early_cocked: Array = MurmilloModular.WINDUP_COCKED[early_mv]
 					var early_start := int(MurmilloModular._meta["moves"][early_mv]["start"])
+					# Job 100: a short lead-in (guard, in-between) comes first, and the
+					# cocked pose is still reached by 11% of the wind-up.
 					g._state_time = float(c[2]) * 0.05
-					if MurmilloModular.frame_index_for(g) != early_start + int(early_cocked[0]):
+					var early_idx := MurmilloModular.frame_index_for(g)
+					if early_idx < early_start or early_idx > early_start + int(early_cocked[1]):
 						held_ok = false
-					g._state_time = float(c[2]) * 0.11
-					if MurmilloModular.frame_index_for(g) != early_start + int(early_cocked[1]):
+					g._state_time = float(c[2]) * 0.21
+					if not (MurmilloModular.ATTACK_PLAY[early_mv]["cock"] as Array).has(MurmilloModular.frame_index_for(g) - early_start):
 						held_ok = false
 				g._state_time = float(c[2]) * 0.5
 				g._flash = 0.0
