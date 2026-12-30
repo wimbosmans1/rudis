@@ -339,14 +339,14 @@ func _test_windups_without_glints() -> void:
 			match g.signature_kind():
 				Fighter.Signature.NET:
 					sig_windup = Fighter.NET_WINDUP
-					sig_back = 26.0
+					sig_back = 44.0
 				Fighter.Signature.CURVED_CUT:
 					sig_windup = Fighter.CUT_WINDUP
 				Fighter.Signature.SPEAR_THRUST:
 					sig_windup = Fighter.THRUST_WINDUP
 				Fighter.Signature.SHIELD_BASH:
 					sig_windup = Fighter.BASH_WINDUP
-					sig_back = 24.0
+					sig_back = 44.0
 			var high_w := float(g.attack_timing(Fighter.AttackKind.HIGH)["windup"])
 			var low_w := float(g.attack_timing(Fighter.AttackKind.LOW)["windup"])
 			var cases := [
@@ -355,9 +355,46 @@ func _test_windups_without_glints() -> void:
 				[Fighter.State.SPECIAL, Fighter.AttackKind.HIGH, sig_windup, sig_back],
 			]
 			var ok := true
+			var held_ok := true
 			for c in cases:
 				g.state = c[0]
 				g._current_attack = c[1]
+				for u in [0.13, 0.30, 0.65, 0.85, 0.87]:
+					g._state_time = float(c[2]) * float(u)
+					var held := g.swing_motion_state()
+					var xf := g._fighter_motion_transform(held, modular and lvl != BloodFx.Level.FAMILY_FRIENDLY)
+					if String(held["phase"]) != "windup" or not is_equal_approx(float(held["offset_x"]), -float(c[3])):
+						held_ok = false
+					if not is_zero_approx(float(held["offset_y"])) or not is_equal_approx(xf.x.x, 1.0) or not is_equal_approx(xf.y.y, 1.0) \
+							or not is_zero_approx(xf.x.y) or not is_zero_approx(xf.y.x) or not is_zero_approx(xf.origin.y):
+						held_ok = false
+					if not (modular and lvl != BloodFx.Level.FAMILY_FRIENDLY):
+						var expected_frame := 31
+						if c[0] == Fighter.State.ATTACK:
+							expected_frame = 5 if c[1] == Fighter.AttackKind.LOW else 3
+						if g.option3_frame_index() != expected_frame:
+							held_ok = false
+					else:
+						var mv := "shield_press"
+						if c[0] == Fighter.State.ATTACK:
+							mv = "low_thrust" if c[1] == Fighter.AttackKind.LOW else "high_stab"
+						var cocked: Array = MurmilloModular.WINDUP_COCKED[mv]
+						var idx := MurmilloModular.frame_index_for(g)
+						var start := int(MurmilloModular._meta["moves"][mv]["start"])
+						if idx != start + int(cocked[1]):
+							held_ok = false
+				if modular and lvl != BloodFx.Level.FAMILY_FRIENDLY:
+					var early_mv := "shield_press"
+					if c[0] == Fighter.State.ATTACK:
+						early_mv = "low_thrust" if c[1] == Fighter.AttackKind.LOW else "high_stab"
+					var early_cocked: Array = MurmilloModular.WINDUP_COCKED[early_mv]
+					var early_start := int(MurmilloModular._meta["moves"][early_mv]["start"])
+					g._state_time = float(c[2]) * 0.05
+					if MurmilloModular.frame_index_for(g) != early_start + int(early_cocked[0]):
+						held_ok = false
+					g._state_time = float(c[2]) * 0.11
+					if MurmilloModular.frame_index_for(g) != early_start + int(early_cocked[1]):
+						held_ok = false
 				g._state_time = float(c[2]) * 0.5
 				g._flash = 0.0
 				var motion := g.swing_motion_state()
@@ -374,7 +411,13 @@ func _test_windups_without_glints() -> void:
 				g.capture_sprite_draws = false
 				if g.captured_sprite_draws.size() != 1:
 					ok = false
+			_check(held_ok, "%s %s%s: wind-up poses reach full hold early, stay held and keep feet grounded" % [
+				BloodFx.LEVEL_NAMES[lvl], "modular " if modular else "", Fighter.class_name_of(cls)])
 			_check(ok, "%s %s%s: HIGH, LOW and signature wind-ups keep draw-back and draw only the fighter" % [
 				BloodFx.LEVEL_NAMES[lvl], "modular " if modular else "", Fighter.class_name_of(cls)])
+	_check(is_equal_approx(Fighter.TELL_RISE_FRAC, 0.12) and is_equal_approx(Fighter.TELL_HOLD_END_FRAC, 0.88)
+			and is_equal_approx(Fighter.TELL_HIGH_BACK_PX, 38.0) and is_equal_approx(Fighter.TELL_LOW_BACK_PX, 18.0)
+			and is_equal_approx(Fighter.TELL_SIG_BACK_PX, 44.0),
+		"Job 98 follow-up: bigger wind-ups reach full pose at 12% and hold until 88%")
 	g.free()
 	blood.free()
