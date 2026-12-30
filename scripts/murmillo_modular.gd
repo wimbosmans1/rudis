@@ -731,6 +731,8 @@ const WINDUP_COCKED := {
 	"shield_press": [2, 3],   ## Frames 2..3 draw the gladius back behind the scutum.
 }
 
+const WINDUP_FULL_COCKED_FRAC := 0.10 ## ASSUMED (Job 98 follow-up): reach the fully cocked frame early and hold it.
+
 static func _attack_frame(fighter: Fighter, mv: String, total: float, windup_override := -1.0) -> int:
 	var md: Dictionary = _meta["moves"][mv]
 	var start: int = int(md["start"])
@@ -742,7 +744,7 @@ static func _attack_frame(fighter: Fighter, mv: String, total: float, windup_ove
 	var st: float = fighter._state_time
 	if st < windup:
 		var u := clampf(st / maxf(windup, 0.001), 0.0, 1.0)
-		var ci := 0 if u < 0.18 else 1
+		var ci := 0 if u < WINDUP_FULL_COCKED_FRAC else 1
 		return start + int(cocked[ci])
 	var first_after: int = 4 if mv == "high_stab" else int(cocked[1]) + 1
 	var rest := maxf(total - windup, 0.001)

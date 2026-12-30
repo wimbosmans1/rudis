@@ -204,12 +204,13 @@ const THRUST_REBOUND_SCALE := 0.78    ## ASSUMED: straight-line thrusts glance o
 const SIG_BALANCE_SCALE := 0.50       ## ASSUMED: fraction of body-balance penalty added to missed/blocked signatures.
 const COUNTER_WINDOW_S := 0.42        ## ASSUMED: window (s) after a block/parry for a fast counter-strike.
 const COUNTER_PULLBACK_MULT := 0.30   ## ASSUMED: counter-strike keeps 30% of pull-back (skips 70%) so punish lands.
-# Job 96 review: readable wind-up tells (all ASSUMED). Pose rises quickly, holds, then releases into the strike.
-const TELL_RISE_FRAC := 0.22       ## ASSUMED: fraction of the wind-up used to reach the full tell pose.
-const TELL_HOLD_END_FRAC := 0.80   ## ASSUMED: tell pose held until this fraction of the wind-up.
-const TELL_HIGH_BACK_PX := 26.0    ## ASSUMED: HIGH wind-up draw-back (px).
-const TELL_LOW_BACK_PX := 12.0     ## ASSUMED: LOW wind-up draw-back (px), smaller than HIGH.
-const TELL_SIG_BACK_PX := 30.0     ## ASSUMED: signature wind-up draw-back (px).
+# Job 96 review / Job 98 follow-up: readable wind-up tells (all ASSUMED).
+# Bigger pose reached earlier and held longer; visual translation only, combat timing unchanged.
+const TELL_RISE_FRAC := 0.12       ## ASSUMED: fraction of the wind-up used to reach the full tell pose.
+const TELL_HOLD_END_FRAC := 0.88   ## ASSUMED: tell pose held until this fraction of the wind-up.
+const TELL_HIGH_BACK_PX := 38.0    ## ASSUMED: HIGH wind-up draw-back (px).
+const TELL_LOW_BACK_PX := 18.0     ## ASSUMED: LOW wind-up draw-back (px), smaller than HIGH.
+const TELL_SIG_BACK_PX := 44.0     ## ASSUMED: signature wind-up draw-back (px).
 # Job 96 Part 2: clearer attack tells (heavier pull-back & readable wind-up poses; all ASSUMED).
 const HITSTOP_CLEAN_HIT := 0.055  ## ASSUMED (Job 95 P3): ~55 ms impact pause on clean weapon hit at closer zoom.
 const HITSTOP_BLOCK_HIT := 0.042  ## ASSUMED (Job 95 P3): ~42 ms impact pause on shield block / parry at closer zoom.
@@ -3191,10 +3192,10 @@ const OPT3_COLS := 8
 const OPT3_ROWS := 4
 const OPT3_FRAME_COUNT := OPT3_COLS * OPT3_ROWS
 ## Job 90: visual in-between timing; combat hit windows themselves are unchanged.
-const OPT3_MID_SWING_START := 0.60       ## ASSUMED: fraction of wind-up before the mid-swing frame.
+const OPT3_MID_SWING_START := TELL_HOLD_END_FRAC ## ASSUMED: hold the HIGH/LOW wind-up frame until the tell releases.
 const OPT3_FOLLOW_THROUGH_END := 0.55    ## ASSUMED: fraction of recovery showing the drawn follow-through.
 const OPT3_GUARD_BRACE_TIME := 0.06      ## ASSUMED: seconds of guard brace before the full high/low guard.
-const OPT3_SIGNATURE_MID_START := 0.50   ## ASSUMED: fraction of signature wind-up before the mid-burst frame.
+const OPT3_SIGNATURE_MID_START := TELL_RISE_FRAC ## ASSUMED: reach the distinct signature frame 31 early and hold it.
 const OPT3_WALK_FORWARD := [1, 24, 22, 25]
 const OPT3_WALK_BACKWARD := [2, 25, 23, 24]
 const OPT3_ANCHOR := Vector2(64.0, 120.0)
@@ -3614,7 +3615,7 @@ func swing_motion_state() -> Dictionary:
 				phase = "windup"
 				var u := clampf(_state_time / maxf(NET_WINDUP, 0.001), 0.0, 1.0)
 				var e := _tell_envelope(u)
-				offset_x = -26.0 * e  # ASSUMED (Job 96 review): wide back-swing, readable on iPhone
+				offset_x = -TELL_SIG_BACK_PX * e  # ASSUMED: wide back-swing, readable on iPhone
 			else:
 				var ru := clampf((_state_time - NET_WINDUP) / maxf(NET_RECOVERY / maxf(skill, 0.5), 0.001), 0.0, 1.0)
 				phase = "follow_through" if ru < 0.45 else "recovery"
@@ -3632,7 +3633,7 @@ func swing_motion_state() -> Dictionary:
 				phase = "windup"
 				var u := clampf(_state_time / maxf(BASH_WINDUP, 0.001), 0.0, 1.0)
 				var e := _tell_envelope(u)
-				offset_x = -24.0 * e
+				offset_x = -TELL_SIG_BACK_PX * e
 			elif _state_time < bash_end:
 				phase = "active"
 				var u := clampf((_state_time - BASH_WINDUP) / maxf(BASH_STEP, 0.001), 0.0, 1.0)
