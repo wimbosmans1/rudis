@@ -1,6 +1,6 @@
 extends SceneTree
 ## Job 97: Verify feet stay planted on the floor and inside the shadow for all 6 classes,
-## modular Murmillo frames are grounded with valid wind-up weapon tips, and walk cycle
+## modular Murmillo frames are grounded and all weapon variants render, and walk cycle
 ## does not slide in place when blocked.
 
 var _passed := 0
@@ -65,7 +65,6 @@ func _is_undistorted(xf: Transform2D) -> bool:
 # Redraw and collect the sprite draws actually issued by _draw().
 func _capture(g: Fighter) -> Array[Dictionary]:
 	g.captured_sprite_draws.clear()
-	g.captured_glint_positions.clear()
 	g.capture_sprite_draws = true
 	g.queue_redraw()
 	await process_frame
@@ -112,7 +111,7 @@ func _test_undistorted_sprites() -> void:
 		g.set_modular_murmillo(kind == "modular", MurmilloModular.default_config() if kind == "modular" else {})
 		g.set_family_friendly_sprites(kind == "family")
 		var ok := true
-		var glints_ok := true
+		var motion_ok := true
 		var draws := 0
 		var detail := ""
 		for i in states.size():
@@ -154,17 +153,14 @@ func _test_undistorted_sprites() -> void:
 				if not _is_undistorted(xf) or not translated:
 					ok = false
 					detail += " state %d: %s;" % [int(g.state), str(xf)]
-			if not recorded.is_empty() and not g.captured_glint_positions.is_empty():
+			if recorded.size() > 0 and kind != "legacy":
 				var motion := g.swing_motion_state()
-				var rendered := "modular" if kind == "modular" else "option3"
-				var tip: Vector2 = g._windup_weapon_tip_local(rendered)
 				var pose_xf: Transform2D = recorded[0]["transform"]
-				var expected: Vector2 = pose_xf * tip
-				for gp in g.captured_glint_positions:
-					if gp.distance_to(expected) > 0.01 or not pose_xf.origin.is_equal_approx(Vector2(float(motion["offset_x"]), float(motion["offset_y"]))):
-						glints_ok = false
+				var expected_xf := g._fighter_motion_transform(motion, kind == "modular")
+				if not pose_xf.is_equal_approx(expected_xf):
+					motion_ok = false
 		_check(ok and draws > 0, "%s %s draws every pose without shear, unequal x/y scale or rotation (%d draws)%s" % [kind, Fighter.class_name_of(cls), draws, detail])
-		_check(glints_ok, "%s %s weapon glints use the same transform as the drawn sprite" % [kind, Fighter.class_name_of(cls)])
+		_check(motion_ok, "%s %s drawn sprite follows the motion transform" % [kind, Fighter.class_name_of(cls)])
 	g.free()
 
 
@@ -255,13 +251,13 @@ func _run() -> void:
 		var sh_bot := float((sh["centre"] as Vector2).y) + float(sh["outer_half_h"])
 		_check(my <= 2.0 and my < sh_bot, "Modular Murmillo '%s' foot stays on floor and inside shadow (y=%.1f, shadow_bot=%.1f)" % [p[0], my, sh_bot])
 
-	# 4. Wind-up weapon tips valid on modular Murmillo for Pompeii, Mainz, Fulham
+	# 4. Wind-up frames render on modular Murmillo for Pompeii, Mainz, Fulham
 	for weap in ["pompeii", "mainz", "fulham"]:
 		var cfg := MurmilloModular.default_config()
 		cfg["weapon"] = weap
 		for fi in [34, 48, 49, 78, 79]:
-			var tip := MurmilloModular.weapon_tip_px(cfg, fi)
-			_check(tip.x >= 0.0 and tip.y >= 0.0, "Modular Murmillo weapon '%s' frame %d has valid glint tip %s" % [weap, fi, str(tip)])
+			var weapon_tex := MurmilloModular.get_frame_texture(cfg, fi)
+			_check(weapon_tex != null and weapon_tex.get_size() == MurmilloModular.frame_size(), "Modular Murmillo weapon '%s' frame %d renders at full frame size" % [weap, fi])
 
 	# 5. All 5 other classes: feet stay on floor and inside shadow at peak wind-up pull-back
 	var others := [

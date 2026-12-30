@@ -3,7 +3,7 @@ extends SceneTree
 ## 1. Punishable mistakes (body-balance whiff recovery, shield-scaled block rebound,
 ##    post-block counter-strike pull-back skip, clean hit keeps short recovery).
 ## 2. Clearer attack tells (SWING_PACE 0.85 kept, heavier/signature pull-back 0.25-0.35 s,
-##    distinguishable HIGH vs LOW drawn poses, pull-back & glint across modular Murmillo, other classes, FF).
+##    distinguishable HIGH vs LOW drawn poses, pull-back across modular Murmillo, other classes, FF).
 ## 3. Opponents with habits (stable stat+name style, AI punishes whiff & block,
 ##    habit memory adapts to repeated height, novice < champion mastery, EN+Latin banner).
 
@@ -170,26 +170,26 @@ func _run() -> void:
 	a.try_attack(Fighter.AttackKind.LOW)
 	_step([a, b], 10)
 	var m_lo := a.swing_motion_state()
-	_check(String(m_hi["glint_kind"]) == "high" and float(m_hi["glint_alpha"]) > 0.2,
-		"HIGH wind-up emits 'high' weapon glint (alpha=%.2f)" % float(m_hi["glint_alpha"]))
-	_check(String(m_lo["glint_kind"]) == "low" and float(m_lo["glint_alpha"]) > 0.2,
-		"LOW wind-up emits 'low' weapon glint (alpha=%.2f)" % float(m_lo["glint_alpha"]))
 	a.reset(500.0, 1)
 	a.try_attack(Fighter.AttackKind.HIGH)
 	_step([a, b], 8)
-	var tip_hi: Vector2 = a._windup_weapon_tip_local()
+	var frame_hi: int = a.option3_frame_index()
 	a.reset(500.0, 1)
 	a.try_attack(Fighter.AttackKind.LOW)
 	_step([a, b], 10)
-	var tip_lo: Vector2 = a._windup_weapon_tip_local()
-	_check(tip_hi.is_finite() and tip_lo.is_finite() and tip_hi.y < tip_lo.y - 60.0,
-		"HIGH and LOW glints are anchored on the weapon at clearly distinct heights (hi=%.0f vs lo=%.0f)" % [tip_hi.y, tip_lo.y])
+	var frame_lo: int = a.option3_frame_index()
+	_check(frame_hi != frame_lo,
+		"HIGH and LOW wind-ups use distinct drawn poses (%d vs %d)" % [frame_hi, frame_lo])
+	_check(not m_hi.has("glint_alpha") and not m_lo.has("glint_alpha"),
+		"HIGH and LOW wind-ups no longer create weapon glints")
 	_check(is_equal_approx(float(m_lo["scale_y"]), 1.0), "LOW wind-up keeps natural sprite height (Job 87); crouch is in the drawn frames (scale_y=%.2f)" % float(m_lo["scale_y"]))
 	_check(float(m_hi["offset_x"]) < -18.0, "HIGH wind-up draws back clearly (offset_x=%.1f)" % float(m_hi["offset_x"]))
 	_check(is_zero_approx(float(m_hi["lean_rad"])) and is_zero_approx(float(m_lo["lean_rad"]))
 		and String(m_hi["attack_profile"]) != String(m_lo["attack_profile"])
 		and float(m_lo["offset_x"]) < 0.0 and float(m_hi["offset_x"]) < float(m_lo["offset_x"]),
-		"HIGH and LOW tells differ by drawn poses, glints and pull-back, without shear (%.1f / %.1f)" % [float(m_hi["offset_x"]), float(m_lo["offset_x"])])
+		"HIGH and LOW tells differ by drawn poses and pull-back, without shear (%.1f / %.1f)" % [float(m_hi["offset_x"]), float(m_lo["offset_x"])])
+
+	await _test_windups_without_glints()
 
 	# ---- 4. Opponents with habits + AI punish + habit memory + pre-fight banner ----
 	var ai := preload("res://scripts/ai_controller.gd").new()
@@ -299,3 +299,82 @@ func _run() -> void:
 	ai.queue_free()
 	print("JOB96_FUN_COMBAT_TEST: %d passed, %d failed" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
+
+
+# Job 98: wind-up poses remain, but no weapon-tip glints, in every Violence mode.
+func _test_windups_without_glints() -> void:
+	var blood := BloodFx.new()
+	blood.persist = false
+	root.add_child(blood)
+	var fighter_script := load("res://scripts/fighter.gd") as GDScript
+	var modular_script := load("res://scripts/murmillo_modular.gd") as GDScript
+	var removed := true
+	for script in [fighter_script, modular_script]:
+		for method in script.get_script_method_list():
+			if String(method["name"]) in ["_draw_windup_glint", "_tell_glint_alpha", "_tell_flash_color", "get_weapon_tell_texture"]:
+				removed = false
+	_check(removed, "Weapon-tip glint and modular fallback glint drawing are removed")
+
+	var fx_fighter := Fighter.new()
+	root.add_child(fx_fighter)
+	fx_fighter.set_physics_process(false)
+	fx_fighter.set_process(false)
+	var modes: Array = []
+	for cls in Fighter.GladiatorClass.values():
+		modes.append([cls, false])
+	modes.append([Fighter.GladiatorClass.MURMILLO, true])
+	var g := fx_fighter
+	for lvl in [BloodFx.Level.FAMILY_FRIENDLY, BloodFx.Level.MEDIUM, BloodFx.Level.FULL]:
+		blood.set_level(lvl)
+		for mode in modes:
+			var cls: int = mode[0]
+			var modular: bool = mode[1]
+			g.reset(500.0, 1)
+			g.apply_class(cls)
+			g.use_option3_sprites = true
+			g.set_modular_murmillo(modular, MurmilloModular.default_config() if modular else {})
+			g.set_family_friendly_sprites(lvl == BloodFx.Level.FAMILY_FRIENDLY)
+			var sig_windup := Fighter.CHARGE_WINDUP
+			var sig_back := Fighter.TELL_SIG_BACK_PX
+			match g.signature_kind():
+				Fighter.Signature.NET:
+					sig_windup = Fighter.NET_WINDUP
+					sig_back = 26.0
+				Fighter.Signature.CURVED_CUT:
+					sig_windup = Fighter.CUT_WINDUP
+				Fighter.Signature.SPEAR_THRUST:
+					sig_windup = Fighter.THRUST_WINDUP
+				Fighter.Signature.SHIELD_BASH:
+					sig_windup = Fighter.BASH_WINDUP
+					sig_back = 24.0
+			var high_w := float(g.attack_timing(Fighter.AttackKind.HIGH)["windup"])
+			var low_w := float(g.attack_timing(Fighter.AttackKind.LOW)["windup"])
+			var cases := [
+				[Fighter.State.ATTACK, Fighter.AttackKind.HIGH, high_w, Fighter.TELL_HIGH_BACK_PX],
+				[Fighter.State.ATTACK, Fighter.AttackKind.LOW, low_w, Fighter.TELL_LOW_BACK_PX],
+				[Fighter.State.SPECIAL, Fighter.AttackKind.HIGH, sig_windup, sig_back],
+			]
+			var ok := true
+			for c in cases:
+				g.state = c[0]
+				g._current_attack = c[1]
+				g._state_time = float(c[2]) * 0.5
+				g._flash = 0.0
+				var motion := g.swing_motion_state()
+				if String(motion["phase"]) != "windup" or not is_equal_approx(float(motion["offset_x"]), -float(c[3])):
+					ok = false
+				for key in motion:
+					if "glint" in String(key):
+						ok = false
+				g.captured_sprite_draws.clear()
+				g.capture_sprite_draws = true
+				g.queue_redraw()
+				await process_frame
+				await process_frame
+				g.capture_sprite_draws = false
+				if g.captured_sprite_draws.size() != 1:
+					ok = false
+			_check(ok, "%s %s%s: HIGH, LOW and signature wind-ups keep draw-back and draw only the fighter" % [
+				BloodFx.LEVEL_NAMES[lvl], "modular " if modular else "", Fighter.class_name_of(cls)])
+	g.free()
+	blood.free()
