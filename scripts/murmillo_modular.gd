@@ -37,7 +37,6 @@ static var _frame_cache: Dictionary = {}
 static var _flash_frame_cache: Dictionary = {}
 static var _palette_cache: Dictionary = {}
 static var _cache_order: Array[String] = []
-static var _weapon_info_cache: Dictionary = {}
 static var _replacement_tip_cache: Dictionary = {}
 
 const SKIN_RAMP := [
@@ -187,7 +186,6 @@ static func _touch_cache_key(key: String) -> void:
 		var evict: String = _cache_order.pop_front()
 		_frame_cache.erase(evict)
 		_flash_frame_cache.erase(evict)
-		_weapon_info_cache.erase(evict)
 		_palette_cache.erase(evict)
 
 
@@ -242,7 +240,6 @@ static func get_frame_texture(cfg: Dictionary, frame_idx: int) -> Texture2D:
 	else:
 		_frame_cache[key] = {}
 		_flash_frame_cache[key] = {}
-		_weapon_info_cache[key] = {}
 		_touch_cache_key(key)
 
 	var pal := _get_palette(key, cfg)
@@ -313,9 +310,6 @@ static func get_frame_texture(cfg: Dictionary, frame_idx: int) -> Texture2D:
 	out_bytes.resize(fw * fh * 4)
 	var z_buf := PackedByteArray()
 	z_buf.resize(fw * fh)
-	var weapon_pixels := PackedInt32Array()
-	var weapon_dx := 0
-	var weapon_dy := 0
 	var weapon_angle_override := NAN
 
 	var out_x0 := fw - 1
@@ -536,8 +530,6 @@ static func get_frame_texture(cfg: Dictionary, frame_idx: int) -> Texture2D:
 			if int(wbox[2]) >= int(wbox[0]):
 				var dx := int(round(w_hx - eff_hx))
 				var dy := int(round(w_hy - eff_hy))
-				weapon_dx = dx
-				weapon_dy = dy
 				var wy0_b := maxi(poy, int(wbox[1]))
 				var wy1_b := mini(p_y1 - 1, int(wbox[3]))
 				var wx0_b := maxi(pox, int(wbox[0]))
@@ -563,7 +555,6 @@ static func get_frame_texture(cfg: Dictionary, frame_idx: int) -> Texture2D:
 						out_bytes[d_off + 2] = steel_b[lidx + 2]
 						out_bytes[d_off + 3] = 255
 						z_buf[dst_row + nx] = 8
-						weapon_pixels.append(dst_row + nx)
 		else:
 			var ang := weapon_angle_override if not is_nan(weapon_angle_override) else deg_to_rad(float(weap_d["angle_deg"]))
 			var ca := cos(ang)
@@ -609,59 +600,6 @@ static func get_frame_texture(cfg: Dictionary, frame_idx: int) -> Texture2D:
 						out_bytes[d_off + 2] = ramp[lidx + 2]
 					out_bytes[d_off + 3] = 255
 					z_buf[dst_row + rx] = 8
-					weapon_pixels.append(dst_row + rx)
-
-	var drawn_tip := Vector2.INF
-	if bool(weap_d["visible"]) and not weapon_pixels.is_empty():
-		var candidate := Vector2.INF
-		if weap_style == "pompeii":
-			if WINDUP_SWORD_PIXELS.has(fi):
-				candidate = (WINDUP_SWORD_PIXELS[fi][1] as Vector2) + Vector2(weapon_dx, weapon_dy)
-		else:
-			var local_tip := _replacement_weapon_tip(weap_idx)
-			if local_tip.is_finite():
-				var raw_len2: float = float(weap_d["length"])
-				var sword_len := raw_len2
-				var hx2: float = float(weap_d["hx"])
-				var hy2: float = float(weap_d["hy"])
-				var angle2 := deg_to_rad(float(weap_d["angle_deg"]))
-				if raw_len2 > ref_len * 1.15:
-					hx2 += cos(angle2) * (raw_len2 - ref_len)
-					hy2 += sin(angle2) * (raw_len2 - ref_len)
-					sword_len = ref_len
-				if WINDUP_SWORD_PIXELS.has(fi):
-					var hand2: Vector2 = WINDUP_SWORD_PIXELS[fi][0]
-					var end2: Vector2 = WINDUP_SWORD_PIXELS[fi][1]
-					hx2 = hand2.x
-					hy2 = hand2.y
-					angle2 = (end2 - hand2).angle()
-					sword_len = hand2.distance_to(end2) * ref_len / maxf(1.0, local_tip.x - whx)
-				var ratio := clampf(sword_len / ref_len, 0.50, 1.10)
-				var u := (local_tip.x - whx) * ratio
-				var v := local_tip.y - why
-				candidate = Vector2(
-					bcx + (hx2 - bcx) * wx + u * cos(angle2) - v * sin(angle2),
-					ay + (hy2 - ay) * hy + u * sin(angle2) + v * cos(angle2))
-		if candidate.is_finite():
-			var best_d := INF
-			for wp in weapon_pixels:
-				var point := Vector2(wp % fw, int(wp / fw))
-				var dist := point.distance_squared_to(candidate)
-				if dist < best_d:
-					best_d = dist
-					drawn_tip = point
-			if best_d > 9.0:
-				drawn_tip = Vector2.INF
-	var keep_mask := false
-	for mv_name in ["high_stab", "low_thrust", "shield_press"]:
-		var md_keep: Dictionary = _meta["moves"][mv_name]
-		if fi >= int(md_keep["start"]) and fi < int(md_keep["start"]) + 4:
-			keep_mask = true
-	(_weapon_info_cache[key] as Dictionary)[fi] = {
-		"tip": drawn_tip,
-		"mask": weapon_pixels if (keep_mask or not drawn_tip.is_finite()) else PackedInt32Array(),
-	}
-
 	# 5. Crisp 1px pixel-art outer outline around final silhouette
 	var ox0 := maxi(1, out_x0 - 1)
 	var oy0 := maxi(1, out_y0 - 1)
@@ -941,43 +879,3 @@ static func _replacement_weapon_tip(weap_idx: int) -> Vector2:
 			if not best.is_finite() or x > best.x or (x == int(best.x) and absf(y - why) < absf(best.y - why)):
 				best = Vector2(x, y)
 	return best
-
-## Tip of the weapon in the actual composited frame, in modular frame pixels.
-## Returns (-1, -1) when no verified tip exists.
-static func weapon_tip_px(cfg: Dictionary, frame_idx: int) -> Vector2:
-	if not ensure_loaded():
-		return Vector2(-1, -1)
-	var fi := clampi(frame_idx, 0, (_meta["frames"] as Array).size() - 1)
-	if get_frame_texture(cfg, fi) == null:
-		return Vector2(-1, -1)
-	var info: Dictionary = (_weapon_info_cache.get(config_key(cfg), {}) as Dictionary).get(fi, {})
-	var tip: Vector2 = info.get("tip", Vector2.INF)
-	if not tip.is_finite():
-		return Vector2(-1, -1)
-	return tip + Vector2(0.5, 0.5)
-
-## Fallback glint: flash only the weapon pixels of this composited frame.
-static func get_weapon_tell_texture(cfg: Dictionary, frame_idx: int) -> Texture2D:
-	if not ensure_loaded():
-		return null
-	var fi := clampi(frame_idx, 0, (_meta["frames"] as Array).size() - 1)
-	if get_frame_texture(cfg, fi) == null:
-		return null
-	var info: Dictionary = (_weapon_info_cache.get(config_key(cfg), {}) as Dictionary).get(fi, {})
-	if info.has("flash"):
-		return info["flash"]
-	var pixels: PackedInt32Array = info.get("mask", PackedInt32Array())
-	if pixels.is_empty():
-		return null
-	var fw: int = int(_meta["frame_w"])
-	var fh: int = int(_meta["frame_h"])
-	var bytes := PackedByteArray()
-	bytes.resize(fw * fh * 4)
-	for p in pixels:
-		bytes[p * 4] = 255
-		bytes[p * 4 + 1] = 255
-		bytes[p * 4 + 2] = 255
-		bytes[p * 4 + 3] = 255
-	var tex := ImageTexture.create_from_image(Image.create_from_data(fw, fh, false, Image.FORMAT_RGBA8, bytes))
-	info["flash"] = tex
-	return tex
