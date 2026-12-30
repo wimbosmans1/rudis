@@ -168,6 +168,9 @@ func _run() -> void:
 	p = await _setup()
 	p.wants_block = true
 	await _frames(20)
+	# Headless runs do not draw; sample the displayed pose as the renderer would.
+	held_block = MurmilloModular.frame_index_for(p)
+	_check(held_block >= 62 and held_block <= 65, "high block is displayed before the interrupted release")
 	p.wants_block = false
 	await _frames(2)
 	var lowering := MurmilloModular.frame_index_for(p)
@@ -182,6 +185,8 @@ func _run() -> void:
 	p.wants_block = true
 	p.block_height = Fighter.AttackKind.LOW
 	await _frames(20)
+	held_block = MurmilloModular.frame_index_for(p)
+	_check(held_block >= 69 and held_block <= 73, "low block is displayed before release (got %d)" % held_block)
 	p.wants_block = false
 	rel = []
 	for i in 9:
