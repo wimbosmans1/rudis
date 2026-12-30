@@ -157,6 +157,17 @@ func _test_undistorted_sprites() -> void:
 				var motion := g.swing_motion_state()
 				var pose_xf: Transform2D = recorded[0]["transform"]
 				var expected_xf := g._fighter_motion_transform(motion, kind == "modular")
+				if kind == "modular":
+					# Job 100 follow-up: the modular Murmillo no longer takes the tell /
+					# lunge / block / hurt slide or the tired offset; it draws with the
+					# hit-stop shake plus the foot-lock offset only.
+					var shake := 0.0
+					if g._hitstop_timer > 0.0 and g._hitstop_shake_amp > 0.0:
+						shake = 1.0 if fmod(g._hitstop_timer * 120.0, 2.0) < 1.0 else -1.0
+						shake *= g._hitstop_shake_amp
+					var lock_motion := motion.duplicate()
+					lock_motion["offset_x"] = shake + MurmilloModular.foot_lock_offset(g, MurmilloModular.frame_index_for(g))
+					expected_xf = g._fighter_motion_transform(lock_motion, false)
 				if not pose_xf.is_equal_approx(expected_xf):
 					motion_ok = false
 		_check(ok and draws > 0, "%s %s draws every pose without shear, unequal x/y scale or rotation (%d draws)%s" % [kind, Fighter.class_name_of(cls), draws, detail])

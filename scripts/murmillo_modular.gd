@@ -844,7 +844,8 @@ static func _base_frame_index_for(fighter: Fighter) -> int:
 			return _attack_frame(fighter, mv, total_atk)
 		Fighter.State.WALK:
 			var fwd: bool = (fighter._walk_anim_dir * float(fighter.facing) > 0.0)
-			return move_frame("advance" if fwd else "retreat", fighter._walk_anim_phase, true)
+			var wv: Dictionary = _vis.get(fighter.get_instance_id(), {})
+			return move_frame("advance" if fwd else "retreat", _walk_phase(fighter, wv), true)
 		_:
 			if fighter.get("_get_up_timer") != null and float(fighter._get_up_timer) > 0.0:
 				var t_up := 1.0 - clampf(float(fighter._get_up_timer) / 0.65, 0.0, 1.0)
@@ -924,6 +925,31 @@ static func _idle_phase(fighter: Fighter) -> float:
 	return fighter._breathe_time * breath_rate
 
 
+## Job 100 follow-up: the modular walk frames follow the distance actually
+## travelled instead of the fixed-rate _walk_anim_phase (which gameplay keeps).
+## One full 12-frame cycle spans WALK_CYCLE_PX of travel. Measured from the
+## source advance / retreat videos: the planted foot slides back ~20 screen px
+## per advance step and ~22 px per retreat step, and the 12 sampled frames
+## (every 6th video frame) cover ~5.6 advance / ~6.2 retreat steps.
+const WALK_CYCLE_PX_ADVANCE := 113.0  ## measured (ASSUMED sampling)
+const WALK_CYCLE_PX_RETREAT := 136.0  ## measured (ASSUMED sampling)
+
+static func _walk_phase(fighter: Fighter, v: Dictionary) -> float:
+	var fwd := _walk_forward(fighter)
+	var dir := 1 if fwd else -1
+	var x := fighter.position.x
+	if not v.has("walk_x"):
+		v["walk_x"] = x
+		v["walk_phase"] = fposmod(fighter._walk_anim_phase, 1.0)
+		v["walk_pdir"] = dir
+	var dx := absf(x - float(v["walk_x"]))
+	v["walk_x"] = x
+	if fighter.state == Fighter.State.WALK and dx < 60.0:
+		var cyc := WALK_CYCLE_PX_ADVANCE if fwd else WALK_CYCLE_PX_RETREAT
+		v["walk_phase"] = fposmod(float(v["walk_phase"]) + dx / cyc, 1.0)
+	return float(v["walk_phase"])
+
+
 static func _walk_forward(fighter: Fighter) -> bool:
 	return fighter._walk_anim_dir * float(fighter.facing) > 0.0
 
@@ -940,9 +966,9 @@ static func _rest_frame(fighter: Fighter, v: Dictionary) -> int:
 			var target := _closest_pose(int(v.get("shown", -1)), 1 if fwd else 2)
 			var k := target - int(md["start"])
 			var want := (float(k) + 0.5) / float(cnt)
-			v["walk_off"] = want - fposmod(fighter._walk_anim_phase, 1.0)
+			v["walk_off"] = want - fposmod(_walk_phase(fighter, v), 1.0)
 			v["walk_dir"] = 1 if fwd else -1
-		return move_frame(mv, fighter._walk_anim_phase + float(v.get("walk_off", 0.0)), true)
+		return move_frame(mv, _walk_phase(fighter, v) + float(v.get("walk_off", 0.0)), true)
 	v["walk_dir"] = 0
 	return move_frame("idle", _idle_phase(fighter) + float(v.get("idle_off", 0.0)), true)
 
@@ -954,12 +980,86 @@ static func _match_rest_pose(fighter: Fighter, v: Dictionary, pose: int) -> void
 		var target := _closest_pose(pose, 1 if fwd else 2)
 		var k := target - int(md["start"])
 		var want := (float(k) + 0.5) / float(int(md["count"]))
-		v["walk_off"] = want - fposmod(fighter._walk_anim_phase, 1.0)
+		v["walk_off"] = want - fposmod(_walk_phase(fighter, v), 1.0)
 		v["walk_dir"] = 1 if fwd else -1
 	else:
 		var target := _closest_pose(pose, 0)
 		var want := (float(target) + 0.5) / 8.0
 		v["idle_off"] = want - fposmod(_idle_phase(fighter), 1.0)
+
+
+## Job 100 follow-up: foot lock for the modular Murmillo (visual only).
+## Measured on the default atlas frames (240x216 cells, anchor x 120): centre of
+## the rear (left) foot and of the front (right) foot at sole level, and how far
+## the front sole sits above the ground line (atlas px).
+const FOOT_REAR_X := [
+	65.5, 65.5, 65.5, 65.5, 65.5, 65.5, 65.5, 65.5, 65.5, 64.0, 73.0, 65.5, 69.5, 67.0, 64.0, 68.0, 61.0, 69.0, 61.0, 66.5, 65.5, 52.5, 81.0, 50.0, 76.0, 82.0, 55.5, 84.0, 57.0, 80.0, 61.5, 73.5, 65.5, 66.0, 64.0, 62.5, 61.5, 57.5, 50.0, 46.5, 45.0, 44.5, 45.0, 52.0, 63.5, 65.5, 65.5, 65.5, 63.0, 62.5, 43.5, 43.5, 43.5, 43.5, 43.5, 43.5, 43.5, 43.5, 50.5, 66.0, 65.5, 65.5, 62.0, 61.5, 61.5, 61.5, 64.5, 66.0, 65.5, 65.5, 65.5, 65.5, 65.5, 66.0, 66.0, 66.0, 65.5, 67.0, 50.0, 38.0, 38.0, 38.0, 38.5, 44.5, 59.5, 65.0, 65.5, 66.0, 65.5, 66.0, 66.0, 60.0, 60.0, 60.0, 60.0, 60.0, 66.0, 66.0, 65.5, 65.5, 67.0, 67.5, 67.5, 67.5, 67.0, 66.0, 66.0, 66.0,
+]
+const FOOT_FRONT_X := [
+	151.5, 151.5, 151.5, 151.5, 151.5, 151.5, 151.5, 151.5, 151.5, 158.5, 163.0, 157.5, 168.0, 152.0, 171.5, 150.0, 171.0, 152.5, 171.0, 151.5, 152.0, 156.0, 129.5, 158.5, 146.5, 135.5, 156.5, 130.5, 156.5, 139.5, 157.0, 144.5, 151.5, 152.5, 152.0, 151.0, 151.0, 150.0, 148.0, 146.0, 144.0, 144.0, 144.0, 147.0, 151.0, 151.5, 151.5, 151.5, 150.0, 150.0, 147.0, 147.0, 147.0, 147.0, 147.0, 147.0, 147.0, 147.0, 147.0, 151.5, 151.5, 151.5, 152.0, 154.5, 154.0, 154.0, 152.5, 151.5, 151.5, 151.5, 152.5, 159.5, 159.5, 159.5, 151.5, 151.5, 152.0, 152.0, 149.0, 138.0, 138.0, 137.5, 136.5, 141.0, 146.0, 150.5, 152.0, 152.0, 151.5, 151.5, 152.5, 152.0, 151.5, 151.5, 151.5, 151.5, 151.5, 151.5, 152.0, 152.0, 159.5, 158.5, 157.5, 156.5, 156.0, 153.5, 151.5, 151.5,
+]
+const FOOT_FRONT_LIFT := [
+	5, 5, 5, 5, 5, 5, 5, 5, 5, 11, 0, 7, 0, 7, 0, 7, 4, 7, 2, 5, 5, 0, 6, 0, 7, 3, 4, 5, 6, 3, 7, 1, 5, 7, 7, 7, 7, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 4, 4, 4, 4, 4, 4, 4, 4, 5, 5, 5, 5, 6, 7, 7, 7, 5, 5, 5, 5, 5, 4, 4, 4, 5, 5, 5, 5, 4, 4, 4, 4, 4, 6, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 7, 7, 7, 7, 7, 5, 5, 5,
+]
+const FOOT_GUARD_REAR := 65.5
+const FOOT_GUARD_FRONT := 151.5
+const FOOT_STEP_LIFT := 6        ## front sole this far above the ground = front foot stepping
+const FOOT_RELEASE_RATE := 9.0   ## ASSUMED: 1/s, eases the walk lock back while a foot steps
+const FOOT_IDLE_RELEASE_PX_S := 40.0 ## ASSUMED: slow glide back after stopping (px/s)
+
+## Planted-foot drift of this frame relative to the guard stance, in local
+## (facing) screen px. Positive = the planted foot is drawn further forward.
+static func _foot_drift_local(frame: int, front: bool) -> float:
+	if frame < 0 or frame >= FOOT_REAR_X.size():
+		return 0.0
+	var sc := Fighter.OPT3_SCALE / resolution_scale()
+	if front:
+		return (float(FOOT_FRONT_X[frame]) - FOOT_GUARD_FRONT) * sc
+	return (float(FOOT_REAR_X[frame]) - FOOT_GUARD_REAR) * sc
+
+
+## Horizontal offset (local, facing space) that replaces the whole-sprite
+## swing / tell / block / hurt offsets for the modular Murmillo and keeps the
+## planted foot on its spot on the sand. Never changes position.x.
+##
+## Planted moves (attack, signature, block, hurt, idle): cancel the rear foot's
+## drift inside the drawn frames.
+## Walking: the body moves in short steps separated by pauses. While a step is
+## moving, the planted rear foot stays where the step started; when the step
+## ends (the pause, or the walk ending) the offset is back to the plain drift
+## compensation, so nothing is carried over and the feet never jump sideways
+## while planted.
+static func foot_lock_offset(fighter: Fighter, frame: int) -> float:
+	var id := fighter.get_instance_id()
+	if not _vis.has(id):
+		_vis[id] = {"resting": _is_resting(fighter), "shown": frame, "bridge": [], "bridge_t": 0.0, "last_pf": Engine.get_physics_frames(), "idle_off": 0.0, "walk_off": 0.0, "walk_dir": 0}
+	var v: Dictionary = _vis[id]
+	var x := fighter.position.x
+	var st := fighter.state
+	var grounded_pose := st == Fighter.State.DEAD or fighter.appeal_pose or fighter.victory_pose
+	if fighter.get("_get_up_timer") != null and float(fighter._get_up_timer) > 0.0:
+		grounded_pose = true
+	if grounded_pose or frame < 0 or frame >= FOOT_REAR_X.size():
+		v["step_on"] = false
+		return 0.0
+	var drift := -_foot_drift_local(frame, false)
+	var dx := 0.0
+	if v.has("step_prev_x"):
+		dx = x - float(v["step_prev_x"])
+	v["step_prev_x"] = x
+	if st != Fighter.State.WALK:
+		v["walk_lock_on"] = false
+		return drift
+	# Walking: while the same walk frame is shown, cancel the body's travel so
+	# both feet stay on their spot, including through the pause between steps.
+	# When the drawn frame changes, the new pose is the step, so the offset
+	# returns to 0 on that frame instead of snapping later while feet are planted.
+	if not bool(v.get("walk_lock_on", false)) or int(v.get("walk_lock_frame", -1)) != frame:
+		v["walk_lock_on"] = true
+		v["walk_lock_frame"] = frame
+		v["walk_lock_x"] = x
+		return 0.0
+	return float(v["walk_lock_x"]) - x
 
 
 static func frame_index_for(fighter: Fighter) -> int:
@@ -1012,7 +1112,7 @@ static func frame_index_for(fighter: Fighter) -> int:
 		var md: Dictionary = _meta["moves"]["advance" if fwd else "retreat"]
 		var target := _closest_pose(prev_shown, 1 if fwd else 2)
 		var want := (float(target - int(md["start"])) + 0.5) / float(int(md["count"]))
-		v["walk_off"] = want - fposmod(fighter._walk_anim_phase, 1.0)
+		v["walk_off"] = want - fposmod(_walk_phase(fighter, v), 1.0)
 		v["walk_dir"] = 1 if fwd else -1
 	v["prev_state"] = fighter.state
 	out = _rest_frame(fighter, v)

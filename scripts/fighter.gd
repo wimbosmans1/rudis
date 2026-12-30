@@ -4012,7 +4012,16 @@ func _draw_modular_murmillo() -> bool:
 	if apply_tired:
 		var tired_t := clampf((fat - 0.35) / 0.65, 0.0, 1.0)
 		mod = mod.lerp(Color(0.84, 0.79, 0.77, mod.a), 0.52 * tired_t)
-	_set_sprite_transform(_fighter_motion_transform(motion, true))
+	# Job 100 follow-up: no whole-sprite tell / lunge / block / hurt slide for the
+	# modular Murmillo; the drawn frames carry the tell. A foot lock keeps the
+	# planted foot on the sand. Hit-stop shake is kept.
+	var lock_motion := motion.duplicate()
+	var shake := 0.0
+	if _hitstop_timer > 0.0 and _hitstop_shake_amp > 0.0:
+		shake = 1.0 if fmod(_hitstop_timer * 120.0, 2.0) < 1.0 else -1.0
+		shake *= _hitstop_shake_amp
+	lock_motion["offset_x"] = shake + MurmilloModular.foot_lock_offset(self, idx)
+	_set_sprite_transform(_fighter_motion_transform(lock_motion, false))
 	_draw_sprite_region(tex, dest, src, mod)
 	if _flash > 0.0:
 		var ftex := MurmilloModular.get_frame_flash_texture(cfg, idx)
