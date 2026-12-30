@@ -755,8 +755,12 @@ static func frame_index_for(fighter: Fighter) -> int:
 		return 0
 	if fighter.victory_pose and fighter.state != Fighter.State.DEAD:
 		return move_frame("victory", 1.0)
+	# Job 99: the modular appeal frames show a standing fighter. Keep the
+	# approved fall animation and its final lying frame throughout the verdict.
+	if fighter.state == Fighter.State.DEAD:
+		return move_frame("fall", clampf(fighter._state_time / 0.55, 0.0, 1.0))
 	if fighter.appeal_pose:
-		return move_frame("appeal", 1.0)
+		return move_frame("fall", 1.0)
 	match fighter.state:
 		Fighter.State.DEAD:
 			var t_fall := clampf(fighter._state_time / 0.55, 0.0, 1.0)

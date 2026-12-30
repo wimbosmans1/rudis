@@ -3368,7 +3368,9 @@ func option3_frame_index() -> int:
 	if victory_pose and state != State.DEAD:
 		return 17
 	if appeal_pose:
-		return 19
+		# Job 99: Family Friendly frame 19 is standing; use its lying frame.
+		# Medium and Full keep the existing kneeling appeal (ad digitum).
+		return 12 if family_friendly_sprites else 19
 	match state:
 		State.DEAD:
 			return 12
