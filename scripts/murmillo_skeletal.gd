@@ -260,14 +260,17 @@ func _apply_pose(p: Dictionary) -> void:
 	_b_torso.rotation = deg_to_rad(float(p.get("torso_rot", 5.0)))
 	_b_head.rotation = deg_to_rad(float(p.get("head_rot", 3.0)))
 
-	# Arms (angles in degrees relative to parent bone, 0 = hanging straight down for upper arm, right for forearm)
+	# Arms (angles in degrees relative to parent bone; scutum & gladius use clean world-space target angles)
+	var torso_world := prot + _b_torso.rotation
 	_b_uarm_r.rotation = deg_to_rad(float(p.get("uarm_r", 16.0)))
 	_b_farm_r.rotation = deg_to_rad(float(p.get("farm_r", 10.0)))
-	_b_gladius.rotation = deg_to_rad(float(p.get("gladius_rot", -16.0)))
+	var farm_r_world := torso_world + _b_uarm_r.rotation + _b_farm_r.rotation
+	_b_gladius.rotation = deg_to_rad(float(p.get("gladius_rot", -8.0))) - farm_r_world
 
 	_b_uarm_l.rotation = deg_to_rad(float(p.get("uarm_l", -34.0)))
 	_b_farm_l.rotation = deg_to_rad(float(p.get("farm_l", -18.0)))
-	_b_scutum.rotation = deg_to_rad(float(p.get("scutum_rot", 3.0)))
+	var farm_l_world := torso_world + _b_uarm_l.rotation + _b_farm_l.rotation
+	_b_scutum.rotation = deg_to_rad(float(p.get("scutum_rot", 3.0))) - farm_l_world
 
 	# Strictly clamp feet so soles NEVER go below GROUND_Y!
 	var fl_x: float = float(p.get("foot_l_x", 138.0))
@@ -455,7 +458,7 @@ func update_from_fighter(f: Node, delta: float) -> void:
 			[0.0, GUARD_POSE],
 			[0.32, _pose_with({"pelvis_x": 100.0, "pelvis_y": 146.0, "pelvis_rot": -18.0, "torso_rot": -22.0, "uarm_r": 40.0, "uarm_l": -10.0, "foot_l_x": 136.0, "foot_r_x": 82.0})],
 			[0.68, _pose_with({"pelvis_x": 86.0, "pelvis_y": 176.0, "pelvis_rot": -58.0, "torso_rot": -24.0, "uarm_r": 65.0, "farm_r": 25.0, "uarm_l": 12.0, "scutum_rot": 52.0, "foot_l_x": 134.0, "foot_r_x": 92.0, "foot_r_rot": -25.0})],
-			[1.0,  _pose_with({"pelvis_x": 76.0, "pelvis_y": 189.0, "pelvis_rot": -82.0, "torso_rot": -6.0, "head_rot": -8.0, "uarm_r": 80.0, "farm_r": 15.0, "gladius_rot": 10.0, "uarm_l": 25.0, "farm_l": 20.0, "scutum_rot": 78.0, "foot_l_x": 142.0, "foot_l_y": GROUND_Y, "foot_l_rot": -35.0, "foot_r_x": 116.0, "foot_r_y": GROUND_Y, "foot_r_rot": -40.0})],
+			[1.0,  _pose_with({"pelvis_x": 86.0, "pelvis_y": 184.0, "pelvis_rot": -78.0, "torso_rot": -4.0, "head_rot": 12.0, "uarm_r": 55.0, "farm_r": 10.0, "gladius_rot": 6.0, "uarm_l": 18.0, "farm_l": 14.0, "scutum_rot": 82.0, "foot_l_x": 146.0, "foot_l_y": GROUND_Y, "foot_l_rot": -28.0, "foot_r_x": 120.0, "foot_r_y": GROUND_Y, "foot_r_rot": -32.0})],
 		], ft)
 		blend_speed = 24.0
 	elif f._get_up_timer > 0.0:
@@ -530,7 +533,7 @@ func update_from_fighter(f: Node, delta: float) -> void:
 		# Shield press: heavy brace wind-up -> committed forward drive -> weighted recovery
 		move = "shield_press"
 		last_planted_foot = "right"
-		var total_s := float(f._charge_windup_time() + f.CHARGE_ACTIVE + f._charge_recovery_time())
+		var total_s := float(f._charge_windup_time() + f.CHARGE_RUSH + f._charge_recovery_time())
 		var st := clampf(f._state_time / maxf(0.3, total_s), 0.0, 1.0)
 		target = _eval_keyframes([
 			[0.0, GUARD_POSE],
