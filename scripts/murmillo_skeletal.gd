@@ -12,9 +12,10 @@ const GROUND_Y := 201.0
 const RESOLUTION_SCALE := 1.5
 
 ## Anatomical segment lengths in 1.5x canvas pixels (matching extracted parts).
-const THIGH_LEN := 34.0
-const SHIN_LEN := 34.0
-const FOOT_SOLE_H := 4.0  ## Ankle center to sole bottom (foot sprite pivot y=16, sole at y=18..19)
+const THIGH_LEN := 38.0
+const SHIN_LEN := 38.0
+const FOOT_SOLE_H := 4.0
+const HEIGHT_LIFT := 7.0  ## Ankle center to sole bottom (foot sprite pivot y=16, sole at y=18..19)
 const WALK_STRIDE_PX := 46.0  ## One half-stride in 1.5x canvas pixels
 
 var _vp: SubViewport = null
@@ -49,6 +50,9 @@ var _last_world_x := 0.0
 var _walk_dist_px := 0.0
 var _walk_phase := 0.0
 var _idle_t := 0.0
+var _head_lag := 0.0
+var _skirt_lag := 0.0
+var _prev_pelvis_x := 110.0
 
 ## Foot-lock telemetry (world & canvas space) for testing and verification
 var last_foot_l_y := GROUND_Y
@@ -95,13 +99,13 @@ func _load_tex(part_name: String) -> Texture2D:
 		return _textures[part_name]
 	var path := PARTS_DIR + part_name + ".png"
 	var tex: Texture2D = null
-	if ResourceLoader.exists(path):
+	# Load the PNG directly so replaced part art is not hidden by a stale import cache.
+	var img := Image.new()
+	var abs_path := ProjectSettings.globalize_path(path)
+	if img.load(abs_path) == OK:
+		tex = ImageTexture.create_from_image(img)
+	elif ResourceLoader.exists(path):
 		tex = load(path)
-	if tex == null:
-		var img := Image.new()
-		var abs_path := ProjectSettings.globalize_path(path)
-		if img.load(abs_path) == OK:
-			tex = ImageTexture.create_from_image(img)
 	_textures[part_name] = tex
 	return tex
 
@@ -170,26 +174,26 @@ func _build_rig() -> void:
 	_b_foot_r = _make_bone("FootR", _b_shin_r, Vector2(0.0, SHIN_LEN), 18.0)
 
 	# Attach pixel-art parts with exact pivots and draw order (back -> front)
-	_attach_part(_b_uarm_l, "upper_arm_l", Vector2(12.0, 7.0), 1)
-	_attach_part(_b_farm_l, "forearm_l", Vector2(7.0, 9.0), 2)
+	_attach_part(_b_uarm_l, "upper_arm_l", Vector2(10.4, 7.0), 1)
+	_attach_part(_b_farm_l, "forearm_l", Vector2(5.8, 9.0), 2)
 
-	_attach_part(_b_thigh_l, "thigh_l", Vector2(10.0, 7.0), 3)
-	_attach_part(_b_shin_l, "shin_l", Vector2(10.0, 7.0), 4)
-	_attach_part(_b_foot_l, "foot_l", Vector2(7.0, 15.0), 4)
+	_attach_part(_b_thigh_l, "thigh_l", Vector2(16.0, 8.1), 3)
+	_attach_part(_b_shin_l, "shin_l", Vector2(16.3, 14.0), 4)
+	_attach_part(_b_foot_l, "foot_l", Vector2(11.5, 16.0), 4)
 
-	_attach_part(_b_thigh_r, "thigh_r", Vector2(11.0, 7.0), 5)
-	_attach_part(_b_shin_r, "shin_r", Vector2(8.0, 6.0), 6)
-	_attach_part(_b_foot_r, "foot_r", Vector2(7.0, 15.0), 6)
+	_attach_part(_b_thigh_r, "thigh_r", Vector2(16.8, 8.1), 5)
+	_attach_part(_b_shin_r, "shin_r", Vector2(14.5, 13.0), 6)
+	_attach_part(_b_foot_r, "foot_r", Vector2(11.5, 16.0), 6)
 
-	_attach_part(_b_pelvis, "pelvis", Vector2(20.0, 12.0), 7)
-	_attach_part(_b_torso, "torso", Vector2(16.0, 42.0), 8)
+	_attach_part(_b_pelvis, "pelvis", Vector2(16.5, 12.0), 7)
+	_attach_part(_b_torso, "torso", Vector2(15.1, 42.0), 8)
 	_attach_part(_b_head, "helmet", Vector2(20.0, 42.0), 9)
 
-	_attach_part(_b_scutum, "scutum", Vector2(22.0, 40.0), 11)
+	_attach_part(_b_scutum, "scutum", Vector2(18.1, 40.0), 11)
 
-	_attach_part(_b_uarm_r, "upper_arm_r", Vector2(13.0, 7.0), 12)
-	_attach_part(_b_gladius, "gladius", Vector2(12.0, 7.0), 13)
-	_attach_part(_b_farm_r, "forearm_r", Vector2(7.0, 10.0), 14)
+	_attach_part(_b_uarm_r, "upper_arm_r", Vector2(12.0, 7.0), 12)
+	_attach_part(_b_gladius, "gladius", Vector2(11.4, 4.7), 13)
+	_attach_part(_b_farm_r, "forearm_r", Vector2(4.1, 10.0), 14)
 
 	_cur_pose = GUARD_POSE.duplicate()
 	_has_pose = true
@@ -254,11 +258,23 @@ func _apply_pose(p: Dictionary) -> void:
 	var px: float = float(p.get("pelvis_x", 110.0))
 	var py: float = float(p.get("pelvis_y", 128.0))
 	var prot: float = deg_to_rad(float(p.get("pelvis_rot", 0.0)))
+	# Job 105 polish: stand the rig ~7 canvas px taller so the crest matches the live Murmillo.
+	# Longer leg bones keep the soles on the sand line through IK.
+	py -= HEIGHT_LIFT
 	_b_pelvis.position = Vector2(px, py)
 	_b_pelvis.rotation = prot
 
 	_b_torso.rotation = deg_to_rad(float(p.get("torso_rot", 5.0)))
-	_b_head.rotation = deg_to_rad(float(p.get("head_rot", 3.0)))
+	var head_target := float(p.get("head_rot", 3.0))
+	# Plume/helmet follow-through: the head trails the torso by a few degrees.
+	_head_lag = lerpf(_head_lag, head_target, 0.35)
+	_b_head.rotation = deg_to_rad(_head_lag)
+	var px_now := float(p.get("pelvis_x", 110.0))
+	var sway := clampf((px_now - _prev_pelvis_x) * 1.4, -6.0, 6.0)
+	_prev_pelvis_x = px_now
+	_skirt_lag = lerpf(_skirt_lag, sway, 0.28)
+	if _sprites.has("pelvis"):
+		_sprites["pelvis"].rotation = deg_to_rad(_skirt_lag)
 
 	# Arms (angles in degrees relative to parent bone; scutum & gladius use clean world-space target angles)
 	var torso_world := prot + _b_torso.rotation
@@ -616,3 +632,84 @@ func update_from_fighter(f: Node, delta: float) -> void:
 		_cur_pose = _lerp_pose(_cur_pose, target, alpha)
 
 	_apply_pose(_cur_pose)
+	_update_painted(f)
+
+
+## Painted 16-bit poses for the fall, the kneeling appeal and the get-up start.
+## Hard swap: the cutout rig is hidden on the same frame the painted pose appears.
+var _painted: Dictionary = {}
+var _painted_sprite: Sprite2D = null
+var painted_pose_name := ""
+
+func _ensure_painted() -> void:
+	if _painted_sprite != null:
+		return
+	_painted_sprite = Sprite2D.new()
+	_painted_sprite.name = "PaintedPose"
+	_painted_sprite.centered = false
+	_painted_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_painted_sprite.z_index = 20
+	_painted_sprite.visible = false
+	_root_node.add_child(_painted_sprite)
+
+func _painted_tex(pose_name: String) -> Texture2D:
+	if _painted.has(pose_name):
+		return _painted[pose_name]
+	var path := PARTS_DIR + "painted/pose_" + pose_name + "_game.png"
+	var img := Image.new()
+	var tex: Texture2D = null
+	if img.load(ProjectSettings.globalize_path(path)) == OK:
+		tex = ImageTexture.create_from_image(img)
+	_painted[pose_name] = tex
+	return tex
+
+func _set_rig_visible(v: bool) -> void:
+	for k in _sprites.keys():
+		_sprites[k].visible = v
+
+func _show_painted(pose_name: String) -> void:
+	_ensure_painted()
+	var tex := _painted_tex(pose_name)
+	if tex == null:
+		_hide_painted()
+		return
+	_painted_sprite.texture = tex
+	# Bottom of the painted body sits on the sand line. Centre it on the rig anchor.
+	var w := float(tex.get_width())
+	var h := float(tex.get_height())
+	_painted_sprite.position = Vector2(roundf(ANCHOR.x - w * 0.5), roundf(GROUND_Y - h + 1.0))
+	_painted_sprite.visible = true
+	_set_rig_visible(false)
+	painted_pose_name = pose_name
+
+func _hide_painted() -> void:
+	if _painted_sprite != null:
+		_painted_sprite.visible = false
+	_set_rig_visible(true)
+	painted_pose_name = ""
+
+func _update_painted(f: Node) -> void:
+	_ensure_painted()
+	if f.appeal_pose:
+		_show_painted("appeal")
+		return
+	if f.state == Fighter.State.DEAD:
+		var ft := clampf(f._state_time / 0.55, 0.0, 1.0)
+		if ft < 0.34:
+			_hide_painted()
+		elif ft < 0.62:
+			_show_painted("fall1")
+		elif ft < 0.86:
+			_show_painted("fall2")
+		else:
+			_show_painted("lying")
+		return
+	if f._get_up_timer > 0.0:
+		var gdur := 0.65
+		var gt := clampf(1.0 - (f._get_up_timer / gdur), 0.0, 1.0)
+		if gt < 0.38:
+			_show_painted("getup")
+		else:
+			_hide_painted()
+		return
+	_hide_painted()

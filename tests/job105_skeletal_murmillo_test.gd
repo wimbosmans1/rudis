@@ -100,5 +100,59 @@ func _run() -> void:
 	_check(not m.player.use_skeletal_murmillo, "toggling Off disables use_skeletal_murmillo")
 	_check(m.player.get_skeletal_rig() == null, "toggling Off removes MurmilloSkeletal rig")
 
+
+	# 5. Size match: skeletal idle height and ground line vs live modular Murmillo viewport/atlas.
+	m.menu.set_murmillo_options({"skeletal": true})
+	m.player.set_skeletal_murmillo(true)
+	m.player.appeal_pose = false
+	m.player.reset(c - 120.0, 1)
+	await _frames(10)
+	rig = m.player.get_skeletal_rig()
+	var sk_img: Image = rig.get_viewport_texture().get_image()
+	var sk_box := _alpha_bbox(sk_img)
+	var live_img := Image.new()
+	live_img.load("/workspace/rudis-art/sprint17-job105-skeletal/polish/live_idle0.png")
+	var live_box := _alpha_bbox(live_img)
+	var sk_h := float(sk_box.size.y)
+	var live_h := float(live_box.size.y)
+	print("SIZE skeletal ", sk_box, " live ", live_box)
+	_check(live_h > 0.0 and absf(sk_h - live_h) <= 6.0, "skeletal idle height matches live Murmillo (skel %.0f live %.0f)" % [sk_h, live_h])
+	_check(absf(float(sk_box.end.y) - float(live_box.end.y)) <= 3.0, "skeletal soles share the live ground line (skel %.0f live %.0f)" % [sk_box.end.y, live_box.end.y])
+
+	# 6. Painted fall end and kneeling appeal sit on the sand line.
+	m.player.health = 0.0
+	m.player._enter_state(Fighter.State.DEAD)
+	await _frames(40)
+	var fall_img: Image = rig.get_viewport_texture().get_image()
+	var fall_box := _alpha_bbox(fall_img)
+	print("FALL ", rig.painted_pose_name, " ", fall_box)
+	_check(rig.painted_pose_name == "lying", "fall ends on the painted lying pose (got %s)" % rig.painted_pose_name)
+	_check(absf(float(fall_box.end.y) - MurmilloSkeletal.GROUND_Y) <= 3.0, "lying body rests on the sand line (bottom %.0f)" % fall_box.end.y)
+
+	m.player.appeal_pose = true
+	await _frames(8)
+	var ap_img: Image = rig.get_viewport_texture().get_image()
+	var ap_box := _alpha_bbox(ap_img)
+	print("APPEAL ", rig.painted_pose_name, " ", ap_box)
+	_check(rig.painted_pose_name == "appeal", "appeal uses the painted kneeling pose (got %s)" % rig.painted_pose_name)
+	_check(absf(float(ap_box.end.y) - MurmilloSkeletal.GROUND_Y) <= 3.0, "kneeling appeal rests on the sand line (bottom %.0f)" % ap_box.end.y)
+	m.player.appeal_pose = false
+
 	print("JOB105_SKELETAL_TEST: passed=%d failed=%d" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
+
+func _alpha_bbox(img: Image) -> Rect2i:
+	var minx := img.get_width()
+	var miny := img.get_height()
+	var maxx := -1
+	var maxy := -1
+	for y in img.get_height():
+		for x in img.get_width():
+			if img.get_pixel(x, y).a > 0.08:
+				minx = mini(minx, x)
+				miny = mini(miny, y)
+				maxx = maxi(maxx, x)
+				maxy = maxi(maxy, y)
+	if maxx < 0:
+		return Rect2i()
+	return Rect2i(minx, miny, maxx - minx + 1, maxy - miny + 1)
