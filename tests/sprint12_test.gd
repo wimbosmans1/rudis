@@ -162,7 +162,17 @@ func _test_job73_arena_verdict_positioning() -> void:
 			var br: Rect2 = btns[bname]
 			if arena_r.intersects(br):
 				any_overlap = true
-		_check(not any_overlap, "Touch controls do not overlap arena_rect on %s" % str(vp))
+		if str(layout.get("mode", "")) == "side":
+			# Job 104: landscape buttons sit in the thumb corners inside the safe area.
+			var safe: Vector4 = layout["safe"]
+			var safe_rect := Rect2(safe.x * px_per_pt, safe.y * px_per_pt,
+				vp.x - (safe.x + safe.z) * px_per_pt, vp.y - (safe.y + safe.w) * px_per_pt)
+			var all_inside := true
+			for bname in btns:
+				all_inside = all_inside and safe_rect.grow(0.5).encloses(btns[bname])
+			_check(all_inside, "Touch controls stay inside the safe area on %s" % str(vp))
+		else:
+			_check(not any_overlap, "Touch controls do not overlap arena_rect on %s" % str(vp))
 
 
 func _test_job83_training_animations() -> void:

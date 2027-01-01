@@ -72,7 +72,17 @@ func _check_touch_layouts() -> void:
 		for i in rects.size():
 			var r: Rect2 = rects[i]
 			smallest = minf(smallest, minf(r.size.x, r.size.y) / px_per_pt)
-			ok = ok and not r.intersects(arena) and Rect2(Vector2.ZERO, view).encloses(r)
+			# Job 104: landscape buttons sit in the thumb corners, over the arena's
+			# lower corners (clear of the fighters), and inside the safe area.
+			var inside := Rect2(Vector2.ZERO, view).encloses(r)
+			if expected_mode == "side":
+				var safe: Vector4 = layout["safe"]
+				var safe_rect := Rect2(safe.x * px_per_pt, safe.y * px_per_pt,
+					view.x - (safe.x + safe.z) * px_per_pt, view.y - (safe.y + safe.w) * px_per_pt)
+				inside = safe_rect.grow(0.5).encloses(r)
+			else:
+				ok = ok and not r.intersects(arena)
+			ok = ok and inside
 			for j in range(i + 1, rects.size()):
 				ok = ok and not r.intersects(rects[j])
 		ok = ok and smallest >= 59.9  # 60 pt, allowing for rounding
@@ -92,15 +102,16 @@ func _check_touch_layouts() -> void:
 	var b: Dictionary = iphone["buttons"]
 	var mid := 1787.0 / 2.0
 	_check(b["move_left"].end.x < mid and b["move_right"].end.x < mid
-		and b["move_left"].end.y <= b["move_right"].position.y
+		and b["move_left"].end.x <= b["move_right"].position.x
+		and is_equal_approx(b["move_left"].position.y, b["move_right"].position.y)
 		and b["block_high"].position.x > mid and b["dodge"].position.x > mid,
-		"iPhone 14 landscape: < > stacked on the left, the button square on the right")
+		"iPhone 14 landscape: < > side by side on the bottom left, the action buttons on the bottom right")
 	_check(not b.has("block"), "no single BLOCK button on touch any more (BLOCK HIGH and BLOCK LOW instead)")
 	_check_square_order(script)
 
 
-## The square: [BLOCK HIGH][HIGH] on top, [BLOCK LOW][LOW] below, ROLL under
-## both columns. Checked on every test screen, sideways and upright.
+## The square: [BLOCK HIGH][HIGH] on top, [BLOCK LOW][LOW] below, the signature
+## under both columns (portrait / iPad) or above them (Job 104, phone sideways). Checked on every test screen, sideways and upright.
 func _check_square_order(script: Script) -> void:
 	var screens := {
 		"iPhone 14 landscape": [Vector2(1787, 720), 1787.0 / 844.0],
@@ -119,7 +130,11 @@ func _check_square_order(script: Script) -> void:
 		ok = ok and bh.end.y <= bl.position.y and hi.end.y <= lo.position.y
 		ok = ok and is_equal_approx(bh.position.y, hi.position.y) and is_equal_approx(bl.position.y, lo.position.y)
 		ok = ok and is_equal_approx(bh.position.x, bl.position.x) and is_equal_approx(hi.position.x, lo.position.x)
-		ok = ok and bl.end.y <= roll.position.y and lo.end.y <= roll.position.y
+		if str(screen_name).contains("landscape") and not str(screen_name).contains("iPad"):
+			# Job 104: signature / BACK STEP sits above the square.
+			ok = ok and roll.end.y <= bh.position.y and roll.end.y <= hi.position.y
+		else:
+			ok = ok and bl.end.y <= roll.position.y and lo.end.y <= roll.position.y
 		ok = ok and roll.position.x <= bh.position.x + 0.5 and roll.end.x >= hi.end.x - 0.5
 		_check(ok, "%s: square [BLOCK HIGH][HIGH] / [BLOCK LOW][LOW], ROLL under both columns" % screen_name)
 
