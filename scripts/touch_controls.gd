@@ -137,6 +137,7 @@ func update_layout() -> Rect2:
 		arena_rect = Rect2(Vector2.ZERO, ARENA_SIZE)
 		return arena_rect
 	var view := get_viewport().get_visible_rect().size
+	_read_css_safe_area()
 	var layout := compute_layout(view, _pixels_per_point(view))
 	arena_rect = layout["arena"]
 	for action in buttons:
@@ -150,12 +151,92 @@ func update_layout() -> Rect2:
 ## buttons are still big enough).
 ## Returns {"arena": Rect2, "buttons": {action name: Rect2}, "columns": int,
 ## "mode": "side" or "strip"}.
-static func compute_layout(view: Vector2, px_per_pt: float) -> Dictionary:
+## safe_pt: insets (left, top, right, bottom) in points that fingers and the
+## Dynamic Island / home bar make unusable. Negative = work them out here.
+static func compute_layout(view: Vector2, px_per_pt: float, safe_pt := Vector4(-1, -1, -1, -1)) -> Dictionary:
 	var strip := _strip_layout(view, px_per_pt)
 	var side := _side_layout(view, px_per_pt)
+	var safe := safe_pt if safe_pt.x >= 0.0 else safe_insets_pt(view, px_per_pt)
 	if not side.is_empty() and side["arena"].get_area() > strip["arena"].get_area():
+		# Job 104: the arena keeps its place; the buttons move into the thumb corners.
+		side["buttons"] = _thumb_corner_buttons(view, px_per_pt, safe)
+		side["safe"] = safe
 		return side
+	strip["safe"] = safe
 	return strip
+
+
+## Job 104. Safe-area insets in points (left, top, right, bottom).
+## In a browser the CSS safe-area insets are read when they are known; otherwise
+## phones with a notch or Dynamic Island (long screens, 19.5:9 and wider) get
+## the iPhone landscape insets of 59 pt on both sides and 21 pt at the bottom.
+static var css_safe_pt := Vector4(-1, -1, -1, -1)
+
+static func safe_insets_pt(view: Vector2, px_per_pt: float) -> Vector4:
+	if css_safe_pt.x >= 0.0 and css_safe_pt.x + css_safe_pt.y + css_safe_pt.z + css_safe_pt.w > 0.0:
+		return css_safe_pt
+	var pt := view / px_per_pt
+	var long_side := maxf(pt.x, pt.y)
+	var short_side := maxf(1.0, minf(pt.x, pt.y))
+	if long_side / short_side < 1.95:
+		return Vector4.ZERO
+	if pt.x >= pt.y:
+		return Vector4(59, 0, 59, 21)
+	return Vector4(0, 59, 0, 34)
+
+
+## Job 104 landscape layout, in points. Left thumb: < and > side by side in the
+## bottom-left corner. Right thumb: the signature / BACK STEP on top, then
+## [BLOCK HIGH][HIGH] and [BLOCK LOW][LOW], so the attacks sit lowest and
+## closest to the resting thumb. Everything stays inside the safe area.
+const THUMB_PAD_PT := 6.0
+const THUMB_GAP_PT := 10.0
+const THUMB_MOVE_PT := Vector2(84, 78)
+const THUMB_BLOCK_W_PT := 84.0
+const THUMB_ATTACK_W_PT := 92.0
+const THUMB_ROW_H_PT := 66.0
+const THUMB_SIG_H_PT := 60.0
+
+static func _thumb_corner_buttons(view: Vector2, u: float, safe: Vector4) -> Dictionary:
+	var pt := view / u
+	var gap := THUMB_GAP_PT
+	var left := safe.x + THUMB_PAD_PT
+	var right := pt.x - safe.z - THUMB_PAD_PT
+	var bottom := pt.y - safe.w - THUMB_PAD_PT
+	var row_h := THUMB_ROW_H_PT
+	var sig_h := THUMB_SIG_H_PT
+	var block_w := THUMB_BLOCK_W_PT
+	var attack_w := THUMB_ATTACK_W_PT
+	var move := THUMB_MOVE_PT
+	# Short or narrow screens: shrink the buttons evenly, never below 48 pt.
+	var need_h := sig_h + 2.0 * row_h + 2.0 * gap + safe.y + THUMB_PAD_PT
+	var need_w := move.x * 2.0 + block_w + attack_w + 4.0 * gap + 28.0
+	var k := minf(1.0, minf((bottom - safe.y - THUMB_PAD_PT) / (need_h - safe.y - THUMB_PAD_PT), (right - left) / need_w))
+	k = maxf(k, 48.0 / row_h)
+	row_h *= k
+	sig_h *= k
+	block_w *= k
+	attack_w *= k
+	move *= k
+	gap *= k
+	var rects := {}
+	var move_y := bottom - move.y
+	rects["move_left"] = Rect2(left, move_y, move.x, move.y)
+	rects["move_right"] = Rect2(left + move.x + gap, move_y, move.x, move.y)
+	var attack_x := right - attack_w
+	var block_x := attack_x - gap - block_w
+	var low_y := bottom - row_h
+	var high_y := low_y - gap - row_h
+	var sig_y := high_y - gap - sig_h
+	rects["block_high"] = Rect2(block_x, high_y, block_w, row_h)
+	rects["attack_high"] = Rect2(attack_x, high_y, attack_w, row_h)
+	rects["block_low"] = Rect2(block_x, low_y, block_w, row_h)
+	rects["attack_low"] = Rect2(attack_x, low_y, attack_w, row_h)
+	rects["dodge"] = Rect2(block_x, sig_y, right - block_x, sig_h)
+	for key in rects:
+		var r: Rect2 = rects[key]
+		rects[key] = Rect2(r.position * u, r.size * u)
+	return rects
 
 
 ## Phone sideways: < and > on the left, the square of BLOCK HIGH / HIGH /
@@ -283,6 +364,18 @@ static func _row_width_pt(columns: int) -> float:
 		+ columns * ACTION_WIDTH_PT + (columns - 1) * GAP_PT)
 
 
+## Reads the browser's safe-area insets (Dynamic Island, home bar) in points.
+func _read_css_safe_area() -> void:
+	if not OS.has_feature("web"):
+		return
+	var js := "(function(){var d=document.createElement('div');d.style.cssText='position:fixed;visibility:hidden;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)';document.body.appendChild(d);var c=getComputedStyle(d);var r=[parseFloat(c.paddingLeft)||0,parseFloat(c.paddingTop)||0,parseFloat(c.paddingRight)||0,parseFloat(c.paddingBottom)||0].join(',');d.remove();return r;})()"
+	var value = JavaScriptBridge.eval(js, true)
+	if value is String:
+		var parts: PackedStringArray = (value as String).split(",")
+		if parts.size() == 4:
+			css_safe_pt = Vector4(float(parts[0]), float(parts[1]), float(parts[2]), float(parts[3]))
+
+
 ## How many game pixels make one point on this screen.
 func _pixels_per_point(view: Vector2) -> float:
 	if OS.has_feature("web"):
@@ -385,11 +478,18 @@ func _place_button(button: TouchScreenButton, rect: Rect2) -> void:
 	face.queue_redraw()
 
 
-## Draws one button: a rounded see-through box with a label or an arrow.
+const NORMAL_PLATE := preload("res://assets/art/ui/button_normal.png")
+const PRESSED_PLATE := preload("res://assets/art/ui/button_pressed.png")
+
+
+## Draws one button: an Option 3 wood-and-bronze plate with a label or an arrow.
 class ButtonFace extends Node2D:
 	var text := ""
 	var arrow := 0  # -1 = arrow left, 1 = arrow right, 0 = text
 	var button_size := Vector2(100, 100)
+
+	func _init() -> void:
+		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	var is_pressed := false
 	var cooling := false  # signature button while the signature is cooling down
 
@@ -399,18 +499,26 @@ class ButtonFace extends Node2D:
 		queue_redraw()
 
 	func _draw() -> void:
-		var box := StyleBoxFlat.new()
-		box.bg_color = PRESSED_COLOR if is_pressed else IDLE_COLOR
-		box.border_color = BORDER_COLOR
+		# Job 104: Option 3 dark wood plate with a bronze rim (assets/art/ui),
+		# opaque enough that labels stay readable over banners and crowd.
+		var rect := Rect2(-button_size / 2.0, button_size)
+		var plate := StyleBoxTexture.new()
+		plate.texture = PRESSED_PLATE if is_pressed else NORMAL_PLATE
+		plate.set_texture_margin_all(8.0)
+		plate.modulate_color = Color(1, 1, 1, 0.94)
 		if cooling and not is_pressed:
-			box.bg_color = Color(1, 1, 1, 0.06)
-			box.border_color = Color(1, 1, 1, 0.25)
-		box.set_border_width_all(maxi(2, int(button_size.y * 0.03)))
-		box.set_corner_radius_all(int(minf(button_size.x, button_size.y) * 0.22))
-		draw_style_box(box, Rect2(-button_size / 2.0, button_size))
-		var ink := Color(1, 1, 1, 0.95)
+			plate.modulate_color = Color(0.62, 0.60, 0.58, 0.70)
+		draw_style_box(plate, rect)
+		var rim := StyleBoxFlat.new()
+		rim.bg_color = Color(0, 0, 0, 0)
+		rim.border_color = Color(0.62, 0.16, 0.14, 0.95) if is_pressed else Color(0.71, 0.55, 0.26, 0.0)
+		rim.set_border_width_all(maxi(2, int(button_size.y * 0.05)))
+		rim.set_corner_radius_all(int(minf(button_size.x, button_size.y) * 0.12))
+		if is_pressed:
+			draw_style_box(rim, rect)
+		var ink := Color(0.97, 0.90, 0.74, 1.0)
 		if cooling:
-			ink = Color(1, 1, 1, 0.4)
+			ink = Color(0.97, 0.90, 0.74, 0.45)
 		if arrow != 0:
 			var r := minf(button_size.x, button_size.y) * 0.26
 			draw_colored_polygon(PackedVector2Array([
