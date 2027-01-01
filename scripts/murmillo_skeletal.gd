@@ -174,26 +174,29 @@ func _build_rig() -> void:
 	_b_foot_r = _make_bone("FootR", _b_shin_r, Vector2(0.0, SHIN_LEN), 18.0)
 
 	# Attach pixel-art parts with exact pivots and draw order (back -> front)
-	_attach_part(_b_uarm_l, "upper_arm_l", Vector2(8.0, 6.0), 1)
-	_attach_part(_b_farm_l, "forearm_l", Vector2(6.0, 8.0), 2)
+	_attach_part(_b_uarm_l, "upper_arm_l", Vector2(6.5, 7.0), 1)
+	_attach_part(_b_farm_l, "forearm_l", Vector2(5.0, 6.5), 2)
 
-	_attach_part(_b_thigh_l, "thigh_l", Vector2(11.5, 2.0), 3)
-	_attach_part(_b_shin_l, "shin_l", Vector2(8.5, 14.0), 4)
-	_attach_part(_b_foot_l, "foot_l", Vector2(8.0, 16.0), 5)
+	_attach_part(_b_thigh_l, "thigh_l", Vector2(10.0, 7.0), 3)
+	_attach_part(_b_shin_l, "shin_l", Vector2(10.0, 13.0), 4)
+	_attach_part(_b_foot_l, "foot_l", Vector2(8.0, 19.0), 5)
 
-	_attach_part(_b_thigh_r, "thigh_r", Vector2(11.5, 2.0), 8)
-	_attach_part(_b_shin_r, "shin_r", Vector2(7.5, 14.0), 6)
-	_attach_part(_b_foot_r, "foot_r", Vector2(8.0, 16.0), 7)
+	_attach_part(_b_thigh_r, "thigh_r", Vector2(10.0, 7.0), 8)
+	_attach_part(_b_shin_r, "shin_r", Vector2(9.0, 13.0), 6)
+	_attach_part(_b_foot_r, "foot_r", Vector2(8.0, 19.0), 7)
 
-	_attach_part(_b_pelvis, "pelvis", Vector2(20.0, 10.0), 7)
-	_attach_part(_b_torso, "torso", Vector2(18.5, 46.0), 8)
-	_attach_part(_b_head, "helmet", Vector2(21.0, 42.0), 9)
+	_attach_part(_b_pelvis, "pelvis", Vector2(25.5, 8.0), 7)
+	# Stylised pass: skirt split into four strips that swing with their own lag.
+	for i in 4:
+		_attach_part(_b_pelvis, "skirt_%d" % i, Vector2(25.5, 8.0), 7)
+	_attach_part(_b_torso, "torso", Vector2(18.0, 48.0), 8)
+	_attach_part(_b_head, "helmet", Vector2(24.5, 46.0), 9)
 
-	_attach_part(_b_scutum, "scutum", Vector2(14.5, 40.0), 11)
+	_attach_part(_b_scutum, "scutum", Vector2(18.0, 40.0), 11)
 
-	_attach_part(_b_uarm_r, "upper_arm_r", Vector2(9.0, 6.0), 12)
-	_attach_part(_b_gladius, "gladius", Vector2(12.0, 6.0), 13)
-	_attach_part(_b_farm_r, "forearm_r", Vector2(5.0, 6.0), 14)
+	_attach_part(_b_uarm_r, "upper_arm_r", Vector2(7.0, 7.0), 12)
+	_attach_part(_b_gladius, "gladius", Vector2(12.0, 9.0), 13)
+	_attach_part(_b_farm_r, "forearm_r", Vector2(5.0, 6.5), 14)
 
 	_cur_pose = GUARD_POSE.duplicate()
 	_has_pose = true
@@ -274,7 +277,13 @@ func _apply_pose(p: Dictionary) -> void:
 	_prev_pelvis_x = px_now
 	_skirt_lag = lerpf(_skirt_lag, sway, 0.28)
 	if _sprites.has("pelvis"):
-		_sprites["pelvis"].rotation = deg_to_rad(_skirt_lag)
+		_sprites["pelvis"].rotation = deg_to_rad(_skirt_lag * 0.35)
+	for i in 4:
+		var sk := "skirt_%d" % i
+		if _sprites.has(sk):
+			# Outer strips trail further than the middle ones.
+			var amp := 1.6 if (i == 0 or i == 3) else 1.0
+			_sprites[sk].rotation = deg_to_rad(_skirt_lag * amp)
 
 	# Arms (angles in degrees relative to parent bone; scutum & gladius use clean world-space target angles)
 	var torso_world := prot + _b_torso.rotation
