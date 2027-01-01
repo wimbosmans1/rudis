@@ -3229,6 +3229,8 @@ var family_friendly_sprites := false
 ## Modular video-animated Murmillo (Free Play prototype).
 var use_modular_murmillo := false
 var modular_murmillo_config: Dictionary = {}
+## Job 102: real-time 3D Murmillo test (Free Play option, off by default).
+var use_3d_murmillo := false
 var _get_up_timer := 0.0
 static var _opt3_raw_cache: Dictionary = {}
 static var _opt3_tex_cache: Dictionary = {}
@@ -3927,6 +3929,14 @@ func set_modular_murmillo(enabled: bool, cfg: Dictionary = {}) -> void:
 	queue_redraw()
 
 
+func set_3d_murmillo(enabled: bool) -> void:
+	var on := enabled and gladiator_class == GladiatorClass.MURMILLO
+	if use_3d_murmillo == on:
+		return
+	use_3d_murmillo = on
+	queue_redraw()
+
+
 func play_get_up(duration: float = 0.65) -> void:
 	_get_up_timer = maxf(duration, 0.1)
 	queue_redraw()
@@ -4079,6 +4089,13 @@ func _draw_option3_fighter() -> bool:
 	return true
 
 func _draw() -> void:
+	if use_3d_murmillo:
+		_draw_spark()
+		_draw_flying_net()
+		if is_tangled() and state != State.DEAD:
+			_draw_tangle_net()
+		_draw_net_break_particles()
+		return
 	_draw_shadow()
 	if use_option3_sprites and (gladiator_class == GladiatorClass.MURMILLO or TYPE_SHEETS.has(gladiator_class)):
 		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST

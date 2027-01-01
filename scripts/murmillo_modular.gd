@@ -78,6 +78,7 @@ static func default_config() -> Dictionary:
 		"weapon": "pompeii",
 		"tier": 1,
 		"plume": true,
+		"render_3d": false,
 		"team_color": Color(0.78, 0.16, 0.14),
 	}
 

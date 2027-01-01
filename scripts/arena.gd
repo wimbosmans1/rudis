@@ -191,6 +191,7 @@ var _oval_textures: Array = []
 var _live3d_cfg: Dictionary = {}
 var use_live_3d: bool = true
 var _backdrop_3d: Arena3DBackdrop = null
+var _murmillo_3d: Murmillo3DView = null
 var arena_camera_x: float:
 	get:
 		return _cam_x
@@ -418,6 +419,7 @@ func _process(delta: float) -> void:
 	else:
 		crowd_frame = int(_time / IDLE_FRAME_TIME) % CROWD_IDLE.size()
 	update_camera(delta)
+	_sync_3d_fighters(delta)
 	queue_redraw()
 
 
@@ -483,6 +485,29 @@ func _apply_camera() -> void:
 		combat_world.transform = world_to_screen_transform()
 	if is_live_3d():
 		_backdrop_3d.sync_camera(_cam_x, _cam_zoom, world_center_x(), visible_view_rect())
+
+
+## Job 102: mount & drive the real-time 3D Murmillo inside Arena3DBackdrop's SubViewport.
+func _sync_3d_fighters(delta: float) -> void:
+	var target_3d: Fighter = null
+	for f in fighters:
+		if is_instance_valid(f) and f.use_3d_murmillo:
+			target_3d = f
+			break
+	if target_3d == null or not is_live_3d():
+		if _murmillo_3d != null and is_instance_valid(_murmillo_3d):
+			_murmillo_3d.visible = false
+		return
+	if _murmillo_3d == null or not is_instance_valid(_murmillo_3d):
+		_murmillo_3d = Murmillo3DView.new()
+		_murmillo_3d.name = "Murmillo3DView"
+		_backdrop_3d.world_root.add_child(_murmillo_3d)
+	_murmillo_3d.visible = true
+	_murmillo_3d.sync_from_fighter(target_3d, world_center_x(), delta)
+
+
+func get_murmillo_3d_view() -> Murmillo3DView:
+	return _murmillo_3d
 
 
 func camera_state() -> Dictionary:
