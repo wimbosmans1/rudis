@@ -4843,7 +4843,9 @@ func _draw_tangle_net() -> void:
 	if _net_cut_anim > 0.0:
 		tug = sin(_net_cut_anim / NET_CUT_RECOVERY * PI) * 5.0
 	var col := Color(0.9, 0.86, 0.7, 0.85 * fade * (1.0 - 0.35 * fray))
-	_draw_net_shape(Vector2(tug * float(facing) * 0.0, -85.0 + _drop() + tug), Vector2(34.0 + fray * 6.0, 78.0 - fray * 10.0), col)
+	# Job 106: the video-to-pixel Secutor carries the net in its own net-caught frames.
+	if not _uses_video_secutor():
+		_draw_net_shape(Vector2(tug * float(facing) * 0.0, -85.0 + _drop() + tug), Vector2(34.0 + fray * 6.0, 78.0 - fray * 10.0), col)
 	# Torn strands: gaps cut into the mesh grow with each cut.
 	var cuts := NET_ESCAPE_HITS - left
 	for i in cuts:
