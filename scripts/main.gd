@@ -256,6 +256,7 @@ func start_career_bout() -> void:
 	_apply_arena(career.current_arena_id)
 	player.apply_class(career.player_kind)
 	opponent.apply_class(career.opponent_kind)
+	_apply_video_thraex()
 	_reset_fighters()
 	player.apply_career_modifiers(career.player_bout_modifiers())
 	opponent.apply_career_modifiers(career.opponent_modifiers())
@@ -734,12 +735,19 @@ func _on_ludus_action(action_id: String) -> void:
 	refresh_era_dispatch()
 
 
+## Job 106: the video-to-pixel Thraex is used in Free Play and in Career.
+func _apply_video_thraex() -> void:
+	player.set_video_thraex(player.gladiator_class == Fighter.GladiatorClass.THRAEX)
+	opponent.set_video_thraex(opponent.gladiator_class == Fighter.GladiatorClass.THRAEX)
+
+
 func _preview_career_fighters() -> void:
 	_apply_arena(career.current_arena_id, false)
 	player.apply_class(career.player_kind)
 	opponent.apply_class(career.opponent_kind)
 	player.set_modular_murmillo(false)
 	opponent.set_modular_murmillo(false)
+	_apply_video_thraex()
 	_reset_fighters()
 	player.apply_career_modifiers(career.player_modifiers())
 	opponent.apply_career_modifiers(career.opponent_modifiers())
@@ -769,6 +777,7 @@ func _apply_chosen_types() -> void:
 		opponent.set_modular_murmillo(true, MurmilloModular.default_config())
 	else:
 		opponent.set_modular_murmillo(false)
+	_apply_video_thraex()
 	var fp: Array = menu.free_play_names()
 	player.display_name = "You - %s (%s)" % [str(fp[0]), _class_name(player_kind)]
 	opponent.display_name = "%s (%s)" % [str(fp[1]), _class_name(opponent_kind)]

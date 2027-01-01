@@ -3266,6 +3266,8 @@ var use_option3_sprites := true
 var family_friendly_sprites := false
 ## Modular video-animated Murmillo (Free Play prototype).
 var use_modular_murmillo := false
+## Job 106: video-to-pixel Thraex (Free Play and Career).
+var use_video_thraex := false
 var modular_murmillo_config: Dictionary = {}
 var _get_up_timer := 0.0
 static var _opt3_raw_cache: Dictionary = {}
@@ -4033,6 +4035,62 @@ func _fighter_motion_transform(motion: Dictionary, modular: bool = false) -> Tra
 	return _fighter_pose_transform(ox, oy)
 
 
+func set_video_thraex(enabled: bool) -> void:
+	use_video_thraex = enabled
+	queue_redraw()
+
+
+func _uses_video_thraex() -> bool:
+	return use_video_thraex and gladiator_class == GladiatorClass.THRAEX and not family_friendly_sprites and ThraexModular.ensure_loaded()
+
+
+func _thraex_config() -> Dictionary:
+	return {
+		"team_color": body_color,
+		"armor_tier": armor_tier,
+		"weapon_tier": weapon_tier,
+		"shield_tier": shield_tier,
+	}
+
+
+## Same cell, anchor and scale as the modular Murmillo, so size and ground
+## line match. Plain translation only (no stretch); the frames carry the motion.
+func _draw_video_thraex() -> bool:
+	var cfg := _thraex_config()
+	var idx := ThraexModular.frame_index_for(self)
+	var tex := ThraexModular.get_atlas_texture(cfg)
+	if tex == null:
+		return false
+	var src := ThraexModular.frame_rect(idx)
+	var anc := ThraexModular.anchor()
+	var fsz := ThraexModular.frame_size()
+	var sc := OPT3_SCALE / ThraexModular.resolution_scale()
+	var dest := Rect2(-anc.x * sc, -anc.y * sc, fsz.x * sc, fsz.y * sc)
+	var mod := Color(1.0, 1.0, 1.0, 0.76) if state == State.DODGE else Color.WHITE
+	var fat := _physique_fatigue_level()
+	if fat > 0.35 and (state == State.IDLE or state == State.WALK) and not victory_pose and not appeal_pose:
+		var tired_t := clampf((fat - 0.35) / 0.65, 0.0, 1.0)
+		mod = mod.lerp(Color(0.84, 0.79, 0.77, mod.a), 0.52 * tired_t)
+	var motion := swing_motion_state()
+	var shake := 0.0
+	if _hitstop_timer > 0.0 and _hitstop_shake_amp > 0.0:
+		shake = 1.0 if fmod(_hitstop_timer * 120.0, 2.0) < 1.0 else -1.0
+		shake *= _hitstop_shake_amp
+	var lock_motion := motion.duplicate()
+	lock_motion["offset_x"] = shake
+	_set_sprite_transform(_fighter_motion_transform(lock_motion, false))
+	_draw_sprite_region(tex, dest, src, mod)
+	if _flash > 0.0:
+		var ftex := ThraexModular.get_flash_texture(cfg)
+		if ftex != null:
+			var flash_alpha := clampf(_flash / FLASH_TIME, 0.0, 1.0)
+			_draw_sprite_region(ftex, dest, src, Color(1.0, 1.0, 1.0, flash_alpha))
+	_set_sprite_transform(Transform2D.IDENTITY)
+	_draw_boot_sand_scuff(motion)
+	_draw_weapon_smear(motion)
+	return true
+
+
 func _draw_modular_murmillo() -> bool:
 	var cfg := _effective_modular_murmillo_config()
 	var idx := MurmilloModular.frame_index_for(self)
@@ -4076,6 +4134,9 @@ func _draw_modular_murmillo() -> bool:
 
 
 func _draw_option3_fighter() -> bool:
+	if _uses_video_thraex():
+		if _draw_video_thraex():
+			return true
 	if use_modular_murmillo and gladiator_class == GladiatorClass.MURMILLO and not family_friendly_sprites:
 		if _draw_modular_murmillo():
 			if _physique_fatigue_level() >= 0.45:
