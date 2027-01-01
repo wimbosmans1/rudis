@@ -11,6 +11,7 @@ var _passed := 0
 var _failed := 0
 
 
+const CombatSpeed = preload("res://scripts/combat_speed.gd")
 const AI_SCRIPT = preload("res://scripts/ai_controller.gd")
 
 func _init() -> void:
@@ -83,7 +84,7 @@ func _run() -> void:
 		if a.state == Fighter.State.IDLE:
 			break
 	_check(a.attack_outcome() == "whiff", "Missed attack records outcome 'whiff'")
-	_check(whiff_rec_seen >= 0.40 and whiff_rec_seen <= 0.62, "Whiff recovery lands in 0.40-0.62 s window (%.3f s)" % whiff_rec_seen)
+	_check(whiff_rec_seen >= 0.40 / CombatSpeed.GAME_SPEED and whiff_rec_seen <= 0.62 / CombatSpeed.GAME_SPEED, "Whiff recovery lands in the Job 103 scaled window (%.3f s)" % whiff_rec_seen)
 
 	# Whiff punish lands!
 	a.reset(500.0, 1)
@@ -130,7 +131,7 @@ func _run() -> void:
 		if b.health < b_hp_before and b.state == Fighter.State.HURT:
 			counter_landed = true
 			break
-	_check(scutum_rebound_rec >= 0.36 and scutum_rebound_rec <= 0.62, "Scutum block rebound extends attacker recovery (%.3f s)" % scutum_rebound_rec)
+	_check(scutum_rebound_rec > float(b.attack_timing(Fighter.AttackKind.HIGH)["recovery"]) and scutum_rebound_rec >= 0.36 / CombatSpeed.GAME_SPEED and scutum_rebound_rec <= 0.62 / CombatSpeed.GAME_SPEED, "Scutum block rebound extends attacker recovery (%.3f s)" % scutum_rebound_rec)
 	_check(counter_launched and counter_landed, "Counter-strike lands cleanly after blocking a blow")
 
 	# Shield-scaled rebound check: heavy scutum > light parmula > no-shield Retiarius
@@ -383,7 +384,7 @@ func _test_windups_without_glints() -> void:
 						var start := int(MurmilloModular._meta["moves"][mv]["start"])
 						# Job 100: the cocked pose is held until ATTACK_EXTEND_START of the
 						# wind-up; after that the strike frames lead to full extension.
-						# Job 101: modular Murmillo plays smoothly through its clip wind-up frames at 24 fps
+						# Job 101: modular Murmillo plays smoothly through its clip wind-up frames at the fixed clip playback rate
 						var wu_f: int = int(MurmilloModular._meta.get("clip_timings", {}).get(mv, {}).get("windup_frames", 9))
 						if idx < start or idx >= start + wu_f:
 							held_ok = false

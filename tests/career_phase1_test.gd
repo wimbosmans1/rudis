@@ -237,7 +237,7 @@ func _run() -> void:
 	await _wait(2)
 	_check(_main.round_active and _main.in_career_mode and not _main.menu.is_ludus_visible(),
 		"Enter Arena launches live 2D duel in career mode")
-	_check(is_equal_approx(_main.ai_controller.reaction_time, 0.36),
+	_check(is_equal_approx(_main.ai_controller.reaction_time, 0.36 * 1.07),
 		"Bout 1 Novice AI uses realistic slower reaction time (%.2f)" % _main.ai_controller.reaction_time)
 
 	# Finish the bout with player winning and verify Career Result screen appears.

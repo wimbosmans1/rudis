@@ -1,6 +1,6 @@
 extends SceneTree
-## Job 100/101: modular Murmillo clip-driven 24fps playback, smooth transitions,
-## and slower AI opponent verification.
+## Job 100/101: modular Murmillo clip-driven 32fps playback, smooth transitions,
+## and AI opponent timing verification.
 ##   godot --headless --path . --fixed-fps 60 --script res://tests/job100_murmillo_playback_test.gd
 
 var _passed := 0
@@ -55,7 +55,7 @@ func _run() -> void:
 	var moves: Dictionary = MurmilloModular._meta["moves"]
 	var ct: Dictionary = MurmilloModular._meta["clip_timings"]
 
-	# 1. High stab: clip-driven 24fps timing, plays smoothly across all frames, ends on guard.
+	# 1. High stab: clip-driven 32fps timing, plays smoothly across all frames, ends on guard.
 	var p := await _setup()
 	var hs_st: int = int(moves["high_stab"]["start"])
 	var hs_cnt: int = int(moves["high_stab"]["count"])
@@ -79,7 +79,7 @@ func _run() -> void:
 			atk.append(seq[i])
 			if phases[i] == "active" and first_active < 0:
 				first_active = seq[i]
-	_check(is_equal_approx(float(timing["windup"]), float(hs_wu) / 24.0), "high stab windup derived from clip frames (%.3fs)" % float(timing["windup"]))
+	_check(is_equal_approx(float(timing["windup"]), float(hs_wu) / 32.0), "high stab windup derived from clip frames (%.3fs)" % float(timing["windup"]))
 	_check(atk.size() > 15 and atk[0] == hs_st, "high stab starts from guard frame %d" % hs_st)
 	_check(first_active == hs_st + hs_wu, "high stab active starts on clip active frame %d (got %d)" % [hs_st + hs_wu, first_active])
 	var missing_hs: Array = []
@@ -89,7 +89,7 @@ func _run() -> void:
 	_check(missing_hs.is_empty(), "high stab plays every strip frame %d..%d (missing %s)" % [hs_st, hs_st + hs_cnt - 1, str(missing_hs)])
 	_check(atk[atk.size() - 1] == hs_st + hs_cnt - 1, "high stab recovery ends on guard frame")
 
-	# 2. Low thrust: clip-driven 24fps timing, smooth across all frames.
+	# 2. Low thrust: clip-driven 32fps timing, smooth across all frames.
 	p = await _setup()
 	var lt_st: int = int(moves["low_thrust"]["start"])
 	var lt_cnt: int = int(moves["low_thrust"]["count"])
@@ -169,10 +169,21 @@ func _run() -> void:
 	var hf := MurmilloModular.frame_index_for(p)
 	_check(hf >= hu_st and hf < hu_st + hu_cnt, "hurt shows hurt frames immediately (got %d)" % hf)
 
-	# 7. Job 101: slower opponent constants consistent across Free Play and Career.
-	_check(is_equal_approx(m.DEFAULT_AI_REACTION, 0.38), "Free Play AI reaction slowed to 0.38s")
-	_check(is_equal_approx(m.opponent.ai_windup_mult, 1.25), "AI opponent windup multiplier is 1.25x")
+	# 7. Job 103: opponent constants consistent across Free Play and Career.
+	_check(is_equal_approx(m.DEFAULT_AI_REACTION, 0.30), "Free Play AI reaction is 0.30s")
+	_check(is_equal_approx(m.opponent.ai_windup_mult, 1.08), "AI opponent windup multiplier is 1.08x")
 	_check(is_equal_approx(m.player.ai_windup_mult, 1.0), "Player windup multiplier stays 1.0x")
+	_check(is_equal_approx(m.ai_controller.reaction_time, 0.30), "Free Play AI uses 0.30s reaction")
+	var career := CareerState.new()
+	career.start_new(Fighter.GladiatorClass.MURMILLO, 12345)
+	var career_spec := career.current_bout_spec()
+	_check(is_equal_approx(float(career.opponent_ai_profile()["reaction_time"]), 0.36 * 1.07) and is_equal_approx(float(career_spec["reaction_time"]), 0.36), "Career novice reaction is scaled by 1.07x")
+	var own_timing: Dictionary = m.opponent.attack_timing(Fighter.AttackKind.HIGH)
+	var own_base: Dictionary
+	m.opponent.ai_windup_mult = 1.0
+	own_base = m.opponent.attack_timing(Fighter.AttackKind.HIGH)
+	m.opponent.ai_windup_mult = 1.08
+	_check(is_equal_approx(float(own_timing["windup"]), float(own_base["windup"]) * 1.08), "Opponent attack wind-up uses 1.08x")
 
 	print("JOB100 MURMILLO PLAYBACK: %d passed, %d failed" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
