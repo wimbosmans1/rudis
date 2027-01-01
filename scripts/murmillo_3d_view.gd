@@ -19,9 +19,9 @@ const WALK_ANIM_DUR_S := 0.72
 ## amphitheatres without raw plastic 3D shading.
 const PAINTERLY_TOON_SHADER := """
 shader_type spatial;
-render_mode cull_back, diffuse_toon, specular_toon;
+render_mode cull_back, ambient_light_disabled;
 
-uniform vec4 base_color : source_color = vec4(0.75, 0.52, 0.34, 1.0);
+uniform vec4 base_color : source_color = vec4(0.64, 0.39, 0.24, 1.0);
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap;
 uniform bool use_albedo_tex = false;
 uniform float metallic_val : hint_range(0.0, 1.0) = 0.0;
@@ -32,9 +32,15 @@ void fragment() {
 	vec3 col = base_color.rgb;
 	if (use_albedo_tex) {
 		col = texture(albedo_tex, UV).rgb;
+	} else {
+		// Deepen sRGB-to-linear warmth so skin, bronze, and crimson match Option 3 saturation
+		col = pow(clamp(col, vec3(0.0), vec3(1.0)), vec3(1.22));
 	}
-	// Subtle painterly warm-shadow tint & hit flash
-	col = mix(col, vec3(1.0, 0.96, 0.88), hit_flash * 0.78);
+	// Subtle dark-umber silhouette ink edge matching Option 3 pixel-art outlines
+	float ndv = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
+	float ink = smoothstep(0.26, 0.08, ndv);
+	col = mix(col, vec3(0.11, 0.07, 0.05), ink * 0.72);
+	col = mix(col, vec3(1.0, 0.96, 0.88), hit_flash * 0.82);
 	ALBEDO = col;
 	METALLIC = metallic_val;
 	ROUGHNESS = roughness_val;
@@ -42,25 +48,22 @@ void fragment() {
 
 void light() {
 	float ndl = dot(NORMAL, LIGHT);
-	// 3-step painterly cel ramp with soft anti-aliased transitions
-	float band1 = smoothstep(-0.08, 0.04, ndl);
-	float band2 = smoothstep(0.38, 0.52, ndl);
-	float lit = mix(0.28, mix(0.68, 1.08, band2), band1);
-	// Warm Mediterranean sunlight + cool-terracotta shadow tint
-	vec3 tint = mix(vec3(0.84, 0.70, 0.64), vec3(1.04, 0.99, 0.90), band1);
-	DIFFUSE_LIGHT += ALBEDO * LIGHT_COLOR * ATTENUATION * lit * tint * 0.85;
+	// 3-step painterly Option 3 ramp: deep terracotta shadow -> warm midtone -> golden sun highlight
+	float band1 = smoothstep(-0.10, 0.06, ndl);
+	float band2 = smoothstep(0.42, 0.56, ndl);
+	float lit = mix(0.24, mix(0.62, 0.98, band2), band1);
+	vec3 shadow_tint = vec3(0.68, 0.50, 0.44);
+	vec3 sun_tint = vec3(1.02, 0.95, 0.84);
+	vec3 tint = mix(shadow_tint, sun_tint, band1);
+	DIFFUSE_LIGHT += ALBEDO * LIGHT_COLOR * ATTENUATION * lit * tint * 0.76;
 
-	// Crisp specular glint on bronze armour & steel gladius
+	// Crisp bronze/steel specular glint
 	vec3 half_v = normalize(LIGHT + VIEW);
 	float ndh = max(dot(NORMAL, half_v), 0.0);
-	float spec_pow = mix(12.0, 56.0, 1.0 - roughness_val);
-	float spec = smoothstep(0.45, 0.62, pow(ndh, spec_pow));
-	float spec_strength = mix(0.06, 0.58, metallic_val);
+	float spec_pow = mix(16.0, 64.0, 1.0 - roughness_val);
+	float spec = smoothstep(0.48, 0.65, pow(ndh, spec_pow));
+	float spec_strength = mix(0.05, 0.52, metallic_val);
 	SPECULAR_LIGHT += LIGHT_COLOR * ATTENUATION * spec * spec_strength;
-
-	// Subtle warm rim highlight for crisp arena silhouette readability
-	float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
-	DIFFUSE_LIGHT += vec3(0.98, 0.86, 0.65) * fres * 0.14 * max(band1, 0.25);
 }
 """
 
@@ -71,7 +74,7 @@ render_mode unshaded, blend_mix, depth_draw_never, cull_disabled;
 void fragment() {
 	vec2 d = (UV - vec2(0.5)) * 2.0;
 	float r = length(d);
-	float a = smoothstep(1.0, 0.25, r) * 0.42;
+	float a = smoothstep(1.0, 0.22, r) * 0.58;
 	ALBEDO = vec3(0.14, 0.09, 0.05);
 	ALPHA = a;
 }
@@ -197,14 +200,14 @@ func _build_lights() -> void:
 	_sun_light = DirectionalLight3D.new()
 	_sun_light.name = "FighterSunLight"
 	_sun_light.light_color = Color(1.0, 0.94, 0.82)
-	_sun_light.light_energy = 1.65
+	_sun_light.light_energy = 1.05
 	_sun_light.rotation_degrees = Vector3(-42.0, 28.0, 0.0)
 	add_child(_sun_light)
 
 	_fill_light = DirectionalLight3D.new()
 	_fill_light.name = "FighterSkyFill"
 	_fill_light.light_color = Color(0.76, 0.84, 0.96)
-	_fill_light.light_energy = 0.52
+	_fill_light.light_energy = 0.24
 	_fill_light.rotation_degrees = Vector3(-25.0, -140.0, 0.0)
 	add_child(_fill_light)
 
