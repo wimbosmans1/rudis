@@ -111,6 +111,8 @@ enum Signature { CHARGE, NET, CURVED_CUT, SPEAR_THRUST, SHIELD_BASH }
 @export var max_stamina := 100.0
 ## Walking speed in pixels per second.
 @export var move_speed := 220.0
+## ASSUMED (Job 101): multiplier on attack wind-up when AI-controlled (>1.0 = more readable).
+@export var ai_windup_mult := 1.0
 ## How far an attack reaches, measured from this fighter's centre to the
 ## opponent's centre, in pixels.
 @export var reach := 120.0
@@ -1324,11 +1326,43 @@ func attack_timing(kind: AttackKind) -> Dictionary:
 	data["pullback"] = float(data["pullback"]) * snap_scale
 	data["strike"] = float(data["strike"]) * snap_scale
 	data["style"] = AttackStyle.THRUST if thrusting else AttackStyle.SWING
+	if _uses_modular_clip_timing():
+		var ct := MurmilloModular.clip_attack_timing(kind)
+		data["pullback"] = float(ct["pullback"])
+		data["strike"] = float(ct["strike"])
+		data["active"] = float(ct["active"])
+		data["recovery"] = float(ct["recovery"])
+	else:
+		data["recovery"] = (float(data["recovery"]) * snap_scale) / skill
+	if ai_windup_mult > 1.0:
+		data["pullback"] = float(data["pullback"]) * ai_windup_mult
+		data["strike"] = float(data["strike"]) * ai_windup_mult
 	data["windup"] = float(data["pullback"]) + float(data["strike"])
-	data["recovery"] = (float(data["recovery"]) * snap_scale) / skill
 	data["stamina"] = action_cost(data["stamina"])
 	data["weapon_mass_kg"] = mass
 	return data
+
+
+func _uses_modular_clip_timing() -> bool:
+	return use_modular_murmillo and gladiator_class == GladiatorClass.MURMILLO and not family_friendly_sprites and MurmilloModular.ensure_loaded()
+
+
+func _hurt_base_time() -> float:
+	if _uses_modular_clip_timing():
+		return MurmilloModular.clip_move_duration("hurt")
+	return HURT_TIME
+
+
+func _charge_windup_time() -> float:
+	if _uses_modular_clip_timing():
+		return float(MurmilloModular.clip_shield_press_timing()["windup"])
+	return CHARGE_WINDUP
+
+
+func _charge_recovery_time() -> float:
+	if _uses_modular_clip_timing():
+		return float(MurmilloModular.clip_shield_press_timing()["recovery"])
+	return CHARGE_RECOVERY / skill
 
 
 ## Job 96 Part 1: live timing for the active attack, including counter pull-back
@@ -1404,8 +1438,8 @@ func recovery_time_left() -> float:
 		var total := 0.0
 		match sig:
 			Signature.CHARGE:
-				active_end = CHARGE_WINDUP + _charge_rush_time()
-				total = active_end + CHARGE_RECOVERY / skill + _attack_extra_recovery
+				active_end = _charge_windup_time() + _charge_rush_time()
+				total = active_end + _charge_recovery_time() + _attack_extra_recovery
 			Signature.NET:
 				active_end = NET_WINDUP
 				total = active_end + NET_RECOVERY / skill + _attack_extra_recovery
@@ -1801,14 +1835,15 @@ func _start_step(direction: float) -> void:
 func _update_signature(delta: float) -> void:
 	match signature_kind():
 		Signature.CHARGE:
-			var rush_end := CHARGE_WINDUP + _charge_rush_time()
-			if _state_time >= CHARGE_WINDUP and _state_time < rush_end:
+			var cw := _charge_windup_time()
+			var rush_end := cw + _charge_rush_time()
+			if _state_time >= cw and _state_time < rush_end:
 				position.x += facing * CHARGE_SPEED * delta
 				if not _special_connected:
 					_try_charge_hit()
 			elif _state_time >= rush_end:
 				_report_special_miss_if_needed()
-			if _state_time >= rush_end + CHARGE_RECOVERY / skill + _attack_extra_recovery:
+			if _state_time >= rush_end + _charge_recovery_time() + _attack_extra_recovery:
 				_enter_state(State.IDLE)
 		Signature.NET:
 			if _state_time >= NET_WINDUP and not _special_connected:
@@ -1837,6 +1872,8 @@ func _update_signature(delta: float) -> void:
 
 
 func _charge_rush_time() -> float:
+	if _uses_modular_clip_timing():
+		return float(MurmilloModular.clip_shield_press_timing()["active"])
 	if gladiator_class == GladiatorClass.SECUTOR:
 		return PURSUIT_RUSH
 	return PRESS_RUSH  # Job 93 R3: murmillo SHIELD PRESS is a shorter rush
@@ -1924,7 +1961,7 @@ func receive_signature_strike(attacker: Fighter, damage: float, is_around_shield
 		attacker.trigger_hitstop(HITSTOP_CLEAN_HIT, 0.0)
 	_report_weapon_hit(push_direction, _spark_position, dealt_sig)
 	if not is_dead():
-		_hurt_duration = HURT_TIME
+		_hurt_duration = _hurt_base_time()
 		_enter_state(State.HURT)
 	return "hit"
 
@@ -1989,7 +2026,7 @@ func receive_shield_strike(attacker: Fighter, damage: float) -> String:
 		attacker.last_killing_blow_was_special = true
 	if not is_dead():
 		var stagger := NO_SHIELD_STAGGER if shield_mass_kg() <= 0.0 else 1.0
-		_hurt_duration = HURT_TIME * _composure_stagger_mult() * stagger
+		_hurt_duration = _hurt_base_time() * _composure_stagger_mult() * stagger
 		_enter_state(State.HURT)
 	return "hit"
 
@@ -2042,7 +2079,7 @@ func receive_charge(attacker: Fighter, damage: float) -> String:
 	if is_dead():
 		attacker.last_killing_blow_was_special = true
 	if not is_dead():
-		_hurt_duration = HURT_TIME * _composure_stagger_mult()
+		_hurt_duration = _hurt_base_time() * _composure_stagger_mult()
 		_enter_state(State.HURT)
 	return "hit"
 
@@ -2287,7 +2324,7 @@ func receive_hit(attacker: Fighter, damage: float, kind: AttackKind) -> String:
 		attacker.trigger_hitstop(HITSTOP_CLEAN_HIT, 0.0)
 	_report_weapon_hit(push_direction, _spark_position, dealt)
 	if not is_dead():
-		_hurt_duration = HURT_TIME * _composure_stagger_mult()
+		_hurt_duration = _hurt_base_time() * _composure_stagger_mult()
 		_enter_state(State.HURT)
 	return "hit"
 
@@ -3927,8 +3964,11 @@ func set_modular_murmillo(enabled: bool, cfg: Dictionary = {}) -> void:
 	queue_redraw()
 
 
-func play_get_up(duration: float = 0.65) -> void:
-	_get_up_timer = maxf(duration, 0.1)
+func play_get_up(duration: float = -1.0) -> void:
+	var d := duration
+	if d < 0.0:
+		d = MurmilloModular.clip_move_duration("get_up") if _uses_modular_clip_timing() else 0.65
+	_get_up_timer = maxf(d, 0.1)
 	queue_redraw()
 
 

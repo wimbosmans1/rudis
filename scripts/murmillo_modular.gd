@@ -721,92 +721,107 @@ static func move_frame(move_name: String, t: float, loop := false) -> int:
 	return start + clampi(int(round(clampf(t, 0.0, 1.0) * float(cnt - 1))), 0, cnt - 1)
 
 
-## Job 96 review: the modular attack strips play the cocked wind-up pose only at
-## the very start, so by mid wind-up the weapon was already extended and the tell
-## read as a strike. Hold the cocked frames across the wind-up, then play the
-## strike and recovery frames over the rest of the move. Visual only.
-##
-## Job 100: the held cocked frame is kept (the tell stays readable), but the
-## frames are now spread over the attack's own phases instead of freezing one
-## frame for the whole wind-up and rushing the rest through active + recovery:
-##   lead-in   early pull-back: guard -> in-between -> cocked pose
-##   cocked    held from early in the pull-back until ATTACK_EXTEND_START of the wind-up
-##   extend    last part of the wind-up (the strike): cocked -> full extension,
-##             reaching full extension exactly when the hit becomes active
-##   active    full extension held / follow-through
-##   recovery  weapon returns to guard, ending on the guard frame
-## Frame lists are local indices into each move strip, chosen by inspecting the frames.
+## Job 101: Timing follows the clips!
+## For the modular Murmillo, attack wind-up, active, recovery, hurt, block,
+## back-step, fall and get-up durations come directly from the clip frame counts
+## at CLIP_FPS (24 fps), so every frame plays smoothly at natural human speed
+## with zero freezing, rushing, or stretching.
+static var _vis: Dictionary = {}
 const WINDUP_COCKED := {
-	"high_stab": [2, 2],      ## Job 97: frame 2 (v2 f15) raises the gladius overhead cleanly.
-	"low_thrust": [2, 3],     ## Job 97: frames 2..3 (v2 f12..13) draw the gladius back low at hip height.
-	"shield_press": [2, 3],   ## Frames 2..3 draw the gladius back behind the scutum.
+	"high_stab": [3, 8],
+	"low_thrust": [2, 7],
+	"shield_press": [2, 7],
 }
-
-const WINDUP_FULL_COCKED_FRAC := 0.10 ## ASSUMED (Job 98 follow-up): reach the fully cocked frame early and hold it.
-
-## Job 100 (ASSUMED): fraction of the wind-up at which the held cocked pose starts
-## moving into the strike. The body tell stays pulled back until 88% of the
-## wind-up, so the arm starts forward a little earlier and the blade is fully
-## extended when the hit becomes active.
-const ATTACK_EXTEND_START := 0.72
-const LEAD_IN_S := 0.05            ## ASSUMED (Job 100): lead-in length before the cocked pose.
-
 const ATTACK_PLAY := {
-	# 32 guard, 33 raising, 34-36 overhead cocked (35 was skipped on purpose in
-	# Job 96 because the old frame 35 thrust forward; the Job 97 redo frame 35 is
-	# a clean cocked pose, so it is used again), 37-40 thrust, 41-42 extended,
-	# 43-45 return to guard.
-	"high_stab": {"lead": [0, 1], "cock": [2, 3, 4], "extend": [5, 6, 7, 8], "active": [8, 9, 10], "recover": [11, 12, 13]},
-	# 46 guard, 47 lowering, 48-49 drawn back low, 50-57 low thrust extended
-	# (49 -> 50 is one big step in the source strip, so the cocked 49 is kept
-	# until the hit becomes active), 58-59 return to guard.
-	"low_thrust": {"lead": [0, 1], "cock": [2, 3], "extend": [3], "active": [4, 5, 6, 7, 8, 9, 10, 11], "recover": [12, 13]},
-	# 76 guard, 77 crouching, 78-79 shield pushed forward and sword drawn back,
-	# 80-82 press, 83-87 return to guard.
-	"shield_press": {"lead": [0, 1], "cock": [2, 3], "extend": [4, 5, 6], "active": [6], "recover": [7, 8, 9, 10, 11]},
+	"high_stab": {"lead": [0, 1], "cock": [2, 3, 4, 5, 6], "extend": [7, 8, 9], "active": [10, 11, 12, 13], "recover": [14, 15, 16, 17, 18, 19]},
+	"low_thrust": {"lead": [0, 1], "cock": [2, 3, 4, 5], "extend": [6, 7, 8], "active": [9, 10, 11, 12], "recover": [13, 14, 15, 16, 17]},
+	"shield_press": {"lead": [0, 1], "cock": [2, 3, 4, 5], "extend": [6, 7, 8], "active": [9, 10, 11, 12, 13, 14], "recover": [15, 16, 17, 18, 19, 20, 21]},
 }
+const DEFAULT_CLIP_FPS := 24.0
+const ATTACK_EXTEND_START := 0.70  ## strike extends over final 30% of windup
 
 
-static func _seq_pick(seq: Array, u: float) -> int:
-	var n := seq.size()
-	if n <= 1:
-		return int(seq[0]) if n == 1 else 0
-	return int(seq[clampi(int(floor(clampf(u, 0.0, 1.0) * float(n))), 0, n - 1)])
+static func clip_fps() -> float:
+	if not ensure_loaded():
+		return DEFAULT_CLIP_FPS
+	var ct: Dictionary = _meta.get("clip_timings", {})
+	return maxf(float(ct.get("fps", DEFAULT_CLIP_FPS)), 1.0)
+
+
+static func clip_move_duration(move_name: String) -> float:
+	if not ensure_loaded():
+		return 0.5
+	var moves: Dictionary = _meta.get("moves", {})
+	if not moves.has(move_name):
+		return 0.5
+	var cnt: int = int(moves[move_name]["count"])
+	return float(maxi(cnt, 1)) / clip_fps()
+
+
+static func clip_attack_timing(kind: int) -> Dictionary:
+	var fps := clip_fps()
+	var mv := "low_thrust" if kind == Fighter.AttackKind.LOW else "high_stab"
+	var ct: Dictionary = _meta.get("clip_timings", {}).get(mv, {})
+	var pb_f := float(ct.get("pullback_frames", 6 if mv == "low_thrust" else 7))
+	var st_f := float(ct.get("strike_frames", 3))
+	var wu_f := float(ct.get("windup_frames", pb_f + st_f))
+	var ac_f := float(ct.get("active_frames", 4))
+	var rc_f := float(ct.get("recovery_frames", 5 if mv == "low_thrust" else 6))
+	return {
+		"pullback": pb_f / fps,
+		"strike": st_f / fps,
+		"windup": wu_f / fps,
+		"active": ac_f / fps,
+		"recovery": rc_f / fps,
+		"total": (wu_f + ac_f + rc_f) / fps,
+	}
+
+
+static func clip_shield_press_timing() -> Dictionary:
+	var fps := clip_fps()
+	var ct: Dictionary = _meta.get("clip_timings", {}).get("shield_press", {})
+	var wu_f := float(ct.get("windup_frames", 9))
+	var ac_f := float(ct.get("active_frames", 6))
+	var rc_f := float(ct.get("recovery_frames", 7))
+	return {
+		"windup": wu_f / fps,
+		"active": ac_f / fps,
+		"recovery": rc_f / fps,
+		"total": (wu_f + ac_f + rc_f) / fps,
+	}
 
 
 static func _attack_frame(fighter: Fighter, mv: String, total: float, windup_override := -1.0) -> int:
 	var md: Dictionary = _meta["moves"][mv]
 	var start: int = int(md["start"])
+	var cnt: int = int(md["count"])
+	if cnt <= 1:
+		return start
+	var ct: Dictionary = _meta.get("clip_timings", {}).get(mv, {})
+	var wu_f: int = clampi(int(ct.get("windup_frames", cnt / 2)), 1, cnt - 2)
+	var ac_f: int = clampi(int(ct.get("active_frames", 3)), 1, cnt - wu_f - 1)
+	var rc_f: int = maxi(cnt - wu_f - ac_f, 1)
+
 	var windup := windup_override
-	var pullback := -1.0
 	var active := 0.0
 	if windup < 0.0:
 		var data: Dictionary = fighter.current_attack_timing()
 		windup = float(data["windup"])
-		pullback = float(data["pullback"])
 		active = float(data["active"])
 	else:
-		# Shield press: the rush after the wind-up is its "active" part.
-		active = maxf(total - windup - (Fighter.CHARGE_RECOVERY / maxf(float(fighter.skill), 0.5) + float(fighter._attack_extra_recovery)), 0.0)
-	var play: Dictionary = ATTACK_PLAY[mv]
-	var st: float = fighter._state_time
-	# Lead-in lasts about 3 frames at 60 fps so the guard and in-between frames
-	# are actually seen, but never more than ~45% of the pull-back.
-	var cocked_at := LEAD_IN_S
-	if pullback > 0.0:
-		cocked_at = minf(cocked_at, 0.45 * pullback)
-	cocked_at = minf(cocked_at, 0.2 * windup)
-	var extend_at := maxf(ATTACK_EXTEND_START * windup, cocked_at + 0.001)
+		var sp := clip_shield_press_timing()
+		active = float(sp["active"])
+
+	var st: float = maxf(fighter._state_time, 0.0)
 	if st < windup:
-		if st < cocked_at:
-			return start + _seq_pick(play["lead"], st / maxf(cocked_at, 0.001))
-		if st < extend_at:
-			return start + _seq_pick(play["cock"], (st - cocked_at) / maxf(extend_at - cocked_at, 0.001))
-		return start + _seq_pick(play["extend"], (st - extend_at) / maxf(windup - extend_at, 0.001))
+		var u := clampf(st / maxf(windup, 0.001), 0.0, 0.9999)
+		return start + clampi(int(floor(u * float(wu_f))), 0, wu_f - 1)
 	if st < windup + active:
-		return start + _seq_pick(play["active"], (st - windup) / maxf(active, 0.001))
+		var u := clampf((st - windup) / maxf(active, 0.001), 0.0, 0.9999)
+		return start + wu_f + clampi(int(floor(u * float(ac_f))), 0, ac_f - 1)
 	var rec := maxf(total - windup - active, 0.001)
-	return start + _seq_pick(play["recover"], (st - windup - active) / rec)
+	var u := clampf((st - windup - active) / rec, 0.0, 0.9999)
+	return start + wu_f + ac_f + clampi(int(floor(u * float(rc_f))), 0, rc_f - 1)
 
 
 static func _base_frame_index_for(fighter: Fighter) -> int:
@@ -814,29 +829,42 @@ static func _base_frame_index_for(fighter: Fighter) -> int:
 		return 0
 	if fighter.victory_pose and fighter.state != Fighter.State.DEAD:
 		return move_frame("victory", 1.0)
-	# Job 99: the modular appeal frames show a standing fighter. Keep the
-	# approved fall animation and its final lying frame throughout the verdict.
+	# Job 99: defeated fighter stays on the fall animation and its final flat
+	# lying frame throughout the verdict.
 	if fighter.state == Fighter.State.DEAD:
-		return move_frame("fall", clampf(fighter._state_time / 0.55, 0.0, 1.0))
+		var fall_dur := clip_move_duration("fall")
+		return move_frame("fall", clampf(fighter._state_time / maxf(fall_dur, 0.1), 0.0, 1.0))
 	if fighter.appeal_pose:
-		return move_frame("fall", 1.0)
+		return move_frame("appeal", 1.0)
 	match fighter.state:
 		Fighter.State.DEAD:
-			var t_fall := clampf(fighter._state_time / 0.55, 0.0, 1.0)
-			return move_frame("fall", t_fall)
+			var fall_dur := clip_move_duration("fall")
+			return move_frame("fall", clampf(fighter._state_time / maxf(fall_dur, 0.1), 0.0, 1.0))
 		Fighter.State.DODGE:
-			var t_dodge := clampf(fighter._state_time / maxf(Fighter.DODGE_TIME, 0.05), 0.0, 1.0)
-			return move_frame("back_step", t_dodge)
+			var d_dur := clip_move_duration("back_step")
+			return move_frame("back_step", clampf(fighter._state_time / maxf(d_dur, 0.05), 0.0, 1.0))
 		Fighter.State.HURT:
-			var t_hurt := clampf(fighter._state_time / maxf(fighter._hurt_duration, 0.05), 0.0, 1.0)
-			return move_frame("hurt", t_hurt)
+			var h_dur := maxf(fighter._hurt_duration, 0.05)
+			return move_frame("hurt", clampf(fighter._state_time / h_dur, 0.0, 1.0))
 		Fighter.State.SPECIAL:
-			var total_sp: float = Fighter.CHARGE_WINDUP + float(fighter._charge_rush_time()) + Fighter.CHARGE_RECOVERY / maxf(float(fighter.skill), 0.5) + float(fighter._attack_extra_recovery)
-			return _attack_frame(fighter, "shield_press", total_sp, Fighter.CHARGE_WINDUP)
+			var sp := clip_shield_press_timing()
+			var total_sp: float = float(sp["windup"]) + float(sp["active"]) + float(sp["recovery"]) + float(fighter._attack_extra_recovery)
+			return _attack_frame(fighter, "shield_press", total_sp, float(sp["windup"]))
 		Fighter.State.BLOCK:
 			var mv := "block_low" if fighter.block_height == Fighter.AttackKind.LOW else "block_high"
-			var t_blk := clampf(fighter._block_age / 0.14, 0.0, 0.65)
-			return move_frame(mv, t_blk)
+			var md: Dictionary = _meta["moves"][mv]
+			var start: int = int(md["start"])
+			var ct: Dictionary = _meta.get("clip_timings", {}).get(mv, {})
+			var raise_f: int = int(ct.get("raise_frames", 6))
+			var hold_s: int = int(ct.get("hold_start", 6))
+			var hold_e: int = int(ct.get("hold_end", 9))
+			var raise_dur := float(raise_f) / clip_fps()
+			if fighter._block_age < raise_dur:
+				var u := clampf(fighter._block_age / maxf(raise_dur, 0.01), 0.0, 0.9999)
+				return start + clampi(int(floor(u * float(raise_f))), 0, raise_f - 1)
+			var hold_span := maxi(hold_e - hold_s + 1, 1)
+			var hold_t := fposmod((fighter._block_age - raise_dur) * 4.0, float(hold_span))
+			return start + hold_s + clampi(int(floor(hold_t)), 0, hold_span - 1)
 		Fighter.State.ATTACK:
 			var data: Dictionary = fighter.current_attack_timing()
 			var total_atk: float = maxf(float(data["windup"]) + float(data["active"]) + float(data["recovery"]), 0.1)
@@ -848,65 +876,48 @@ static func _base_frame_index_for(fighter: Fighter) -> int:
 			return move_frame("advance" if fwd else "retreat", _walk_phase(fighter, wv), true)
 		_:
 			if fighter.get("_get_up_timer") != null and float(fighter._get_up_timer) > 0.0:
-				var t_up := 1.0 - clampf(float(fighter._get_up_timer) / 0.65, 0.0, 1.0)
+				var gu_dur := clip_move_duration("get_up")
+				var t_up := 1.0 - clampf(float(fighter._get_up_timer) / maxf(gu_dur, 0.1), 0.0, 1.0)
 				return move_frame("get_up", t_up)
-			# P3 (Job 95): slower, heavier breathing cadence when fatigued.
-			var fat := fighter._physique_fatigue_level()
-			var breath_rate := lerpf(0.55, 0.28, clampf((fat - 0.25) / 0.75, 0.0, 1.0))
-			return move_frame("idle", fighter._breathe_time * breath_rate, true)
+			return move_frame("idle", _idle_phase(fighter), true)
 
 
-## Job 100: smoother transitions between moves. Visual only: the combat state,
-## input and timing are never changed or delayed, and hurt / fall / get-up are
-## never delayed. When the fighter returns to idle or walk from an attack,
-## signature, block or back-step, the picture:
-##   1. plays a few brief existing in-between frames (the rest of that move's
-##      own return-to-guard frames, e.g. the shield lowering after a block), and
-##   2. enters the idle breathing or walk cycle on the frame whose pose is
-##      closest to the pose just shown, instead of cutting to whatever frame the
-##      cycle happens to be on.
-## Any new action (attack, block, hurt, fall, ...) cancels the in-between frames
-## at once. The closest-pose table is precomputed from the default atlas frames.
-const BRIDGE_FRAME_S := 0.04      ## ASSUMED: seconds per in-between frame (~2-3 frames at 60 fps).
-const BRIDGE_MAX_FRAMES := 3
-
-## For every atlas frame: [closest idle frame, closest advance frame, closest retreat frame].
-const CLOSEST_POSE := [
-	0, 8, 20, 1, 8, 20, 2, 15, 20, 3, 19, 30, 4, 8, 20, 5, 19, 20, 6, 19, 30, 7, 19, 20, 0, 8, 20, 2, 9, 27, 3, 10, 31, 2, 11, 30, 3, 12, 31, 2, 13, 24, 3, 14, 31, 2, 15, 24, 6, 16, 31, 2, 17, 27, 3, 18, 31, 0, 19, 20, 0, 8, 20, 3, 10, 21, 2, 15, 22, 3, 10, 23, 2, 15, 24, 6, 17, 25, 3, 11, 26, 2, 17, 27, 3, 11, 28, 6, 17, 29, 6, 11, 30, 3, 10, 31, 0, 8, 20, 5, 19, 20, 7, 15, 20, 7, 15, 20, 7, 15, 20, 0, 8, 20, 0, 8, 20, 0, 8, 20, 0, 8, 20, 0, 8, 20, 0, 8, 20, 4, 8, 20, 0, 8, 20, 0, 8, 20, 0, 8, 20, 6, 19, 20, 3, 17, 26, 3, 10, 31, 1, 8, 20, 1, 8, 20, 1, 8, 20, 1, 8, 20, 1, 8, 20, 1, 8, 20, 1, 8, 20, 1, 8, 20, 6, 19, 20, 0, 8, 20, 0, 8, 20, 0, 8, 20, 0, 19, 20, 5, 8, 20, 5, 8, 20, 5, 8, 20, 0, 19, 20, 0, 8, 20, 0, 8, 20, 3, 19, 30, 3, 19, 30, 3, 11, 30, 3, 11, 30, 3, 11, 30, 3, 19, 21, 0, 8, 20, 0, 8, 20, 1, 8, 20, 6, 18, 31, 6, 17, 29, 6, 16, 27, 7, 16, 22, 2, 15, 22, 2, 17, 25, 4, 19, 20, 5, 19, 20, 0, 8, 20, 0, 8, 20, 0, 8, 20, 0, 8, 20, 0, 19, 20, 2, 8, 20, 0, 8, 20, 0, 8, 20, 0, 8, 20, 0, 8, 20, 0, 19, 20, 0, 8, 20, 0, 8, 20, 0, 8, 20, 6, 11, 28, 3, 12, 21, 6, 18, 31, 6, 16, 31, 6, 11, 31, 3, 11, 28, 0, 8, 20, 0, 8, 20, 0, 8, 20, 0, 8, 20, 1, 8, 20, 1, 11, 30, 3, 11, 30, 4, 11, 30, 1, 8, 30, 1, 19, 20, 1, 19, 20, 3, 8, 30, 3, 19, 21, 3, 19, 23, 3, 19, 27, 3, 19, 31, 3, 19, 27, 3, 19, 27, 3, 19, 27, 3, 19, 31, 3, 19, 21, 3, 19, 21, 3, 19, 21, 7, 8, 20, 3, 10, 31, 3, 10, 21, 3, 11, 21, 3, 10, 21, 3, 10, 21, 6, 17, 29, 2, 15, 20, 0, 8, 20, 5, 8, 20, 3, 8, 29, 5, 8, 20, 0, 8, 20,
-]
-
-## Per fighter visual memory (instance id -> Dictionary). Only read by drawing.
-static var _vis: Dictionary = {}
+## Job 100/101: smooth transitions between moves at 24 fps.
+const BRIDGE_FRAME_S := 1.0 / 24.0
+const BRIDGE_MAX_FRAMES := 5
 
 
 static func _closest_pose(frame: int, column: int) -> int:
-	if frame < 0 or frame * 3 + column >= CLOSEST_POSE.size():
+	if not ensure_loaded():
 		return -1
-	return int(CLOSEST_POSE[frame * 3 + column])
+	var cp: Array = _meta.get("closest_pose", [])
+	if frame < 0 or frame >= cp.size():
+		return -1
+	var row = cp[frame]
+	if row is Array and column >= 0 and column < row.size():
+		return int(row[column])
+	return -1
 
 
-## Remaining return-to-guard frames of the move the previous frame belongs to.
 static func _bridge_frames(prev: int) -> Array:
-	var tail: Array = []
-	if prev >= 32 and prev <= 45:
-		tail = [43, 44, 45]
-	elif prev >= 46 and prev <= 59:
-		tail = [58, 59]
-	elif prev >= 60 and prev <= 67:
-		tail = [66, 67] if prev >= 62 else []   ## shield lowering after a high block
-	elif prev >= 68 and prev <= 75:
-		tail = [74, 75] if prev >= 69 else []   ## shield rising back after a low block
-	elif prev >= 76 and prev <= 87:
-		tail = [84, 85, 86, 87]
-	elif prev >= 88 and prev <= 97:
-		tail = [96, 97]
-	var out: Array = []
-	for f in tail:
-		if int(f) > prev:
-			out.append(int(f))
-	if out.size() > BRIDGE_MAX_FRAMES:
-		out = out.slice(out.size() - BRIDGE_MAX_FRAMES)
-	return out
+	if not ensure_loaded():
+		return []
+	var moves: Dictionary = _meta.get("moves", {})
+	for mv in ["high_stab", "low_thrust", "block_high", "block_low", "shield_press", "back_step"]:
+		if not moves.has(mv):
+			continue
+		var st: int = int(moves[mv]["start"])
+		var cnt: int = int(moves[mv]["count"])
+		if prev >= st and prev < st + cnt:
+			var tail_len := 6 if mv.begins_with("block_") else 4
+			var tail_start := maxi(prev + 1, st + cnt - tail_len)
+			var out: Array = []
+			for f in range(tail_start, st + cnt):
+				out.append(f)
+			if out.size() > BRIDGE_MAX_FRAMES:
+				out = out.slice(out.size() - BRIDGE_MAX_FRAMES)
+			return out
+	return []
 
 
 static func _is_resting(fighter: Fighter) -> bool:
@@ -921,18 +932,16 @@ static func _is_resting(fighter: Fighter) -> bool:
 
 static func _idle_phase(fighter: Fighter) -> float:
 	var fat := fighter._physique_fatigue_level()
-	var breath_rate := lerpf(0.55, 0.28, clampf((fat - 0.25) / 0.75, 0.0, 1.0))
+	var ct: Dictionary = _meta.get("clip_timings", {}) if _loaded else {}
+	var idle_cnt := float(int(_meta["moves"]["idle"]["count"])) if _loaded else 18.0
+	var base_fps := float(ct.get("idle_fps", 12.0))
+	var base_rate := base_fps / maxf(idle_cnt, 1.0)
+	var breath_rate := lerpf(base_rate, base_rate * 0.55, clampf((fat - 0.25) / 0.75, 0.0, 1.0))
 	return fighter._breathe_time * breath_rate
 
 
-## Job 100 follow-up: the modular walk frames follow the distance actually
-## travelled instead of the fixed-rate _walk_anim_phase (which gameplay keeps).
-## One full 12-frame cycle spans WALK_CYCLE_PX of travel. Measured from the
-## source advance / retreat videos: the planted foot slides back ~20 screen px
-## per advance step and ~22 px per retreat step, and the 12 sampled frames
-## (every 6th video frame) cover ~5.6 advance / ~6.2 retreat steps.
-const WALK_CYCLE_PX_ADVANCE := 113.0  ## measured (ASSUMED sampling)
-const WALK_CYCLE_PX_RETREAT := 136.0  ## measured (ASSUMED sampling)
+const WALK_CYCLE_PX_ADVANCE := 96.0   ## ASSUMED (Job 101): 1 combat stride = ~96 screen px
+const WALK_CYCLE_PX_RETREAT := 96.0   ## ASSUMED (Job 101): 1 backward combat stride = ~96 screen px
 
 static func _walk_phase(fighter: Fighter, v: Dictionary) -> float:
 	var fwd := _walk_forward(fighter)
@@ -954,7 +963,6 @@ static func _walk_forward(fighter: Fighter) -> bool:
 	return fighter._walk_anim_dir * float(fighter.facing) > 0.0
 
 
-## Cycle frame for idle / walk, shifted so the cycle continues from the matched pose.
 static func _rest_frame(fighter: Fighter, v: Dictionary) -> int:
 	if fighter.state == Fighter.State.WALK:
 		var fwd := _walk_forward(fighter)
@@ -962,7 +970,6 @@ static func _rest_frame(fighter: Fighter, v: Dictionary) -> int:
 		var md: Dictionary = _meta["moves"][mv]
 		var cnt: int = int(md["count"])
 		if int(v.get("walk_dir", 0)) != (1 if fwd else -1):
-			# Direction changed: restart that cycle on the closest pose.
 			var target := _closest_pose(int(v.get("shown", -1)), 1 if fwd else 2)
 			var k := target - int(md["start"])
 			var want := (float(k) + 0.5) / float(cnt)
@@ -984,51 +991,41 @@ static func _match_rest_pose(fighter: Fighter, v: Dictionary, pose: int) -> void
 		v["walk_dir"] = 1 if fwd else -1
 	else:
 		var target := _closest_pose(pose, 0)
-		var want := (float(target) + 0.5) / 8.0
+		var idle_cnt := float(int(_meta["moves"]["idle"]["count"]))
+		var want := (float(target) + 0.5) / maxf(idle_cnt, 1.0)
 		v["idle_off"] = want - fposmod(_idle_phase(fighter), 1.0)
 
 
-## Job 100 follow-up: foot lock for the modular Murmillo (visual only).
-## Measured on the default atlas frames (240x216 cells, anchor x 120): centre of
-## the rear (left) foot and of the front (right) foot at sole level, and how far
-## the front sole sits above the ground line (atlas px).
-const FOOT_REAR_X := [
-	65.5, 65.5, 65.5, 65.5, 65.5, 65.5, 65.5, 65.5, 65.5, 64.0, 73.0, 65.5, 69.5, 67.0, 64.0, 68.0, 61.0, 69.0, 61.0, 66.5, 65.5, 52.5, 81.0, 50.0, 76.0, 82.0, 55.5, 84.0, 57.0, 80.0, 61.5, 73.5, 65.5, 66.0, 64.0, 62.5, 61.5, 57.5, 50.0, 46.5, 45.0, 44.5, 45.0, 52.0, 63.5, 65.5, 65.5, 65.5, 63.0, 62.5, 43.5, 43.5, 43.5, 43.5, 43.5, 43.5, 43.5, 43.5, 50.5, 66.0, 65.5, 65.5, 62.0, 61.5, 61.5, 61.5, 64.5, 66.0, 65.5, 65.5, 65.5, 65.5, 65.5, 66.0, 66.0, 66.0, 65.5, 67.0, 50.0, 38.0, 38.0, 38.0, 38.5, 44.5, 59.5, 65.0, 65.5, 66.0, 65.5, 66.0, 66.0, 60.0, 60.0, 60.0, 60.0, 60.0, 66.0, 66.0, 65.5, 65.5, 67.0, 67.5, 67.5, 67.5, 67.0, 66.0, 66.0, 66.0,
-]
-const FOOT_FRONT_X := [
-	151.5, 151.5, 151.5, 151.5, 151.5, 151.5, 151.5, 151.5, 151.5, 158.5, 163.0, 157.5, 168.0, 152.0, 171.5, 150.0, 171.0, 152.5, 171.0, 151.5, 152.0, 156.0, 129.5, 158.5, 146.5, 135.5, 156.5, 130.5, 156.5, 139.5, 157.0, 144.5, 151.5, 152.5, 152.0, 151.0, 151.0, 150.0, 148.0, 146.0, 144.0, 144.0, 144.0, 147.0, 151.0, 151.5, 151.5, 151.5, 150.0, 150.0, 147.0, 147.0, 147.0, 147.0, 147.0, 147.0, 147.0, 147.0, 147.0, 151.5, 151.5, 151.5, 152.0, 154.5, 154.0, 154.0, 152.5, 151.5, 151.5, 151.5, 152.5, 159.5, 159.5, 159.5, 151.5, 151.5, 152.0, 152.0, 149.0, 138.0, 138.0, 137.5, 136.5, 141.0, 146.0, 150.5, 152.0, 152.0, 151.5, 151.5, 152.5, 152.0, 151.5, 151.5, 151.5, 151.5, 151.5, 151.5, 152.0, 152.0, 159.5, 158.5, 157.5, 156.5, 156.0, 153.5, 151.5, 151.5,
-]
-const FOOT_FRONT_LIFT := [
-	5, 5, 5, 5, 5, 5, 5, 5, 5, 11, 0, 7, 0, 7, 0, 7, 4, 7, 2, 5, 5, 0, 6, 0, 7, 3, 4, 5, 6, 3, 7, 1, 5, 7, 7, 7, 7, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 4, 4, 4, 4, 4, 4, 4, 4, 5, 5, 5, 5, 6, 7, 7, 7, 5, 5, 5, 5, 5, 4, 4, 4, 5, 5, 5, 5, 4, 4, 4, 4, 4, 6, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 7, 7, 7, 7, 7, 5, 5, 5,
-]
-const FOOT_GUARD_REAR := 65.5
-const FOOT_GUARD_FRONT := 151.5
-const FOOT_STEP_LIFT := 6        ## front sole this far above the ground = front foot stepping
-const FOOT_RELEASE_RATE := 9.0   ## ASSUMED: 1/s, eases the walk lock back while a foot steps
-const FOOT_IDLE_RELEASE_PX_S := 40.0 ## ASSUMED: slow glide back after stopping (px/s)
+static func foot_rear_x(frame: int) -> float:
+	if not ensure_loaded():
+		return 69.1
+	var frames: Array = _meta.get("frames", [])
+	if frame < 0 or frame >= frames.size():
+		return 69.1
+	var feet: Array = frames[frame].get("feet", [])
+	return float(feet[0]) if feet.size() >= 1 else 69.1
 
-## Planted-foot drift of this frame relative to the guard stance, in local
-## (facing) screen px. Positive = the planted foot is drawn further forward.
+
 static func _foot_drift_local(frame: int, front: bool) -> float:
-	if frame < 0 or frame >= FOOT_REAR_X.size():
+	if not ensure_loaded():
+		return 0.0
+	var idle_cnt: int = int(_meta.get("moves", {}).get("idle", {}).get("count", 18))
+	if frame >= 0 and frame < idle_cnt:
+		return 0.0
+	var frames: Array = _meta.get("frames", [])
+	if frame < 0 or frame >= frames.size():
+		return 0.0
+	var f_data: Dictionary = frames[frame]
+	var g_data: Dictionary = frames[0]
+	var feet: Array = f_data.get("feet", [])
+	var g_feet: Array = g_data.get("feet", [])
+	if feet.size() < 2 or g_feet.size() < 2:
 		return 0.0
 	var sc := Fighter.OPT3_SCALE / resolution_scale()
-	if front:
-		return (float(FOOT_FRONT_X[frame]) - FOOT_GUARD_FRONT) * sc
-	return (float(FOOT_REAR_X[frame]) - FOOT_GUARD_REAR) * sc
+	var idx := 1 if front else 0
+	return (float(feet[idx]) - float(g_feet[idx])) * sc
 
 
-## Horizontal offset (local, facing space) that replaces the whole-sprite
-## swing / tell / block / hurt offsets for the modular Murmillo and keeps the
-## planted foot on its spot on the sand. Never changes position.x.
-##
-## Planted moves (attack, signature, block, hurt, idle): cancel the rear foot's
-## drift inside the drawn frames.
-## Walking: the body moves in short steps separated by pauses. While a step is
-## moving, the planted rear foot stays where the step started; when the step
-## ends (the pause, or the walk ending) the offset is back to the plain drift
-## compensation, so nothing is carried over and the feet never jump sideways
-## while planted.
 static func foot_lock_offset(fighter: Fighter, frame: int) -> float:
 	var id := fighter.get_instance_id()
 	if not _vis.has(id):
@@ -1039,21 +1036,15 @@ static func foot_lock_offset(fighter: Fighter, frame: int) -> float:
 	var grounded_pose := st == Fighter.State.DEAD or fighter.appeal_pose or fighter.victory_pose
 	if fighter.get("_get_up_timer") != null and float(fighter._get_up_timer) > 0.0:
 		grounded_pose = true
-	if grounded_pose or frame < 0 or frame >= FOOT_REAR_X.size():
+	var fall_start := int(_meta["moves"]["fall"]["start"]) if _loaded and _meta["moves"].has("fall") else 170
+	if grounded_pose or frame < 0 or frame >= fall_start:
 		v["step_on"] = false
 		return 0.0
 	var drift := -_foot_drift_local(frame, false)
-	var dx := 0.0
-	if v.has("step_prev_x"):
-		dx = x - float(v["step_prev_x"])
 	v["step_prev_x"] = x
 	if st != Fighter.State.WALK:
 		v["walk_lock_on"] = false
 		return drift
-	# Walking: while the same walk frame is shown, cancel the body's travel so
-	# both feet stay on their spot, including through the pause between steps.
-	# When the drawn frame changes, the new pose is the step, so the offset
-	# returns to 0 on that frame instead of snapping later while feet are planted.
 	if not bool(v.get("walk_lock_on", false)) or int(v.get("walk_lock_frame", -1)) != frame:
 		v["walk_lock_on"] = true
 		v["walk_lock_frame"] = frame
@@ -1083,7 +1074,6 @@ static func frame_index_for(fighter: Fighter) -> int:
 	var prev_shown: int = int(v["shown"])
 	var out := base
 	if not resting:
-		# Any action cancels the in-between frames and is shown immediately.
 		v["bridge"] = []
 		v["resting"] = false
 		v["shown"] = out
@@ -1105,7 +1095,6 @@ static func frame_index_for(fighter: Fighter) -> int:
 		v["bridge"] = []
 		_match_rest_pose(fighter, v, int(bridge[bridge.size() - 1]))
 	elif was_resting and fighter.state == Fighter.State.IDLE and int(v.get("prev_state", -1)) == Fighter.State.WALK:
-		# Walk -> idle: continue breathing from the closest idle pose.
 		_match_rest_pose(fighter, v, prev_shown)
 	elif was_resting and fighter.state == Fighter.State.WALK and int(v.get("prev_state", -1)) == Fighter.State.IDLE:
 		var fwd := _walk_forward(fighter)
@@ -1120,74 +1109,8 @@ static func frame_index_for(fighter: Fighter) -> int:
 	return out
 
 
-# [hand, blade tip] measured on the default sword pixels of each source frame.
-const WINDUP_SWORD_PIXELS := {
-	32: [Vector2(90, 128), Vector2(144, 114)],  ## approved high_stab 0
-	34: [Vector2(104, 96), Vector2(165, 93)],  ## approved high_stab 2
-	35: [Vector2(103, 95), Vector2(165, 95)],  ## approved high_stab 3
-	47: [Vector2(82, 131), Vector2(144, 114)],
-	48: [Vector2(106, 122), Vector2(55, 92)],   ## Follow-up: blade points up and back; tip is the upper-left end.
-	49: [Vector2(102, 112), Vector2(68, 88)],   ## Follow-up: tip is the upper-left end, not the hilt.
-	78: [Vector2(66, 115), Vector2(117, 149)],
-	79: [Vector2(55, 116), Vector2(106, 151)],
-	# Follow-up: frames where the tracked sword metadata pointed away from the drawn
-	# sword, so swapped swords floated off the hand. [hand, blade tip] read from the
-	# default sword drawn in each frame.
-	14: [Vector2(92, 118), Vector2(32, 122)],
-	15: [Vector2(98, 112), Vector2(36, 128)],
-	41: [Vector2(165, 90), Vector2(218, 90)],  ## approved high_stab 9
-	42: [Vector2(162, 91), Vector2(216, 89)],  ## approved high_stab 10
-	63: [Vector2(86, 129), Vector2(143, 116)],  ## approved block_high 3
-	64: [Vector2(86, 129), Vector2(142, 116)],  ## approved block_high 4
-	65: [Vector2(86, 129), Vector2(142, 116)],  ## approved block_high 5
-	66: [Vector2(89, 128), Vector2(144, 114)],  ## approved block_high 6
+const WINDUP_SWORD_PIXELS := {}
 
-	# Approved redo frames: hand and tip of the sword drawn in the new frames,
-	# so swapped gladii stay on the drawn blade.
-	33: [Vector2(102, 110), Vector2(161, 96)],  ## high_stab 1
-	36: [Vector2(104, 95), Vector2(165, 95)],
-	37: [Vector2(111, 97), Vector2(174, 95)],
-	38: [Vector2(135, 93), Vector2(203, 91)],
-	39: [Vector2(157, 91), Vector2(215, 89)],
-	40: [Vector2(165, 90), Vector2(218, 90)],
-	43: [Vector2(136, 103), Vector2(194, 89)],
-	44: [Vector2(102, 121), Vector2(158, 100)],
-	45: [Vector2(91, 127), Vector2(145, 113)],
-	60: [Vector2(89, 128), Vector2(144, 115)],
-	61: [Vector2(90, 128), Vector2(144, 114)],
-	62: [Vector2(89, 128), Vector2(143, 114)],
-	67: [Vector2(90, 128), Vector2(144, 115)],
-	108: [Vector2(89, 128), Vector2(144, 115)],
-	109: [Vector2(89, 129), Vector2(144, 116)],
-	110: [Vector2(89, 132), Vector2(144, 116)],
-	111: [Vector2(89, 140), Vector2(142, 122)],
-	112: [Vector2(85, 151), Vector2(138, 132)],
-	113: [Vector2(80, 160), Vector2(135, 141)],
-	114: [Vector2(77, 169), Vector2(131, 149)],
-	115: [Vector2(78, 178), Vector2(131, 157)],
-	116: [Vector2(80, 188), Vector2(132, 168)],
-	117: [Vector2(93, 190), Vector2(144, 199)],  ## fall 9, blade points left
-	118: [Vector2(110, 194), Vector2(159, 199)],
-	119: [Vector2(120, 195), Vector2(169, 195)],
-	120: [Vector2(127, 195), Vector2(176, 199)],
-	121: [Vector2(130, 193), Vector2(177, 196)],
-	122: [Vector2(130, 195), Vector2(177, 198)],
-	123: [Vector2(130, 195), Vector2(177, 198)],
-	124: [Vector2(130, 195), Vector2(177, 198)],
-	125: [Vector2(128, 194), Vector2(177, 197)],
-	126: [Vector2(121, 191), Vector2(171, 176)],
-	127: [Vector2(102, 192), Vector2(151, 179)],
-	128: [Vector2(90, 191), Vector2(143, 185)],
-	129: [Vector2(86, 192), Vector2(138, 189)],
-	130: [Vector2(108, 175), Vector2(159, 184)],
-	131: [Vector2(113, 169), Vector2(166, 175)],
-	132: [Vector2(107, 163), Vector2(157, 168)],
-	133: [Vector2(120, 154), Vector2(173, 153)],
-	134: [Vector2(121, 140), Vector2(175, 136)],
-	135: [Vector2(106, 123), Vector2(160, 116)],
-	136: [Vector2(89, 125), Vector2(144, 112)],
-	137: [Vector2(89, 128), Vector2(144, 115)],
-}
 
 static func _replacement_weapon_tip(weap_idx: int) -> Vector2:
 	if _replacement_tip_cache.has(weap_idx):

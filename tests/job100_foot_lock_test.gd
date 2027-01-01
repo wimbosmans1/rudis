@@ -27,6 +27,7 @@ func _setup() -> Fighter:
 	var settings := root.get_node("Settings")
 	settings.persist = false
 	settings.set_violence_level(BloodFx.Level.FULL)
+	m._apply_violence_level(BloodFx.Level.FULL, false)
 	m.menu.show_free_play()
 	m.start_round()
 	m.player_controller.set_physics_process(false)
@@ -55,9 +56,7 @@ func _rear_world(p: Fighter) -> float:
 	if not p.captured_sprite_draws.is_empty():
 		off = (p.captured_sprite_draws[0]["transform"] as Transform2D).origin.x
 	var sc := Fighter.OPT3_SCALE / MurmilloModular.resolution_scale()
-	var rear := 65.5
-	if fi < MurmilloModular.FOOT_REAR_X.size():
-		rear = float(MurmilloModular.FOOT_REAR_X[fi])
+	var rear := MurmilloModular.foot_rear_x(fi)
 	return p.position.x + off + (rear - 120.0) * sc
 
 func _run() -> void:
@@ -97,7 +96,7 @@ func _run() -> void:
 	for i in 12:
 		await _frames(1)
 		if p.state == Fighter.State.HURT and absf(p.position.x - base - (p.position.x - base)) < 1.0:
-			worst = maxf(worst, absf(_rear_world(p) - base - (p.position.x - (base + 96.9))))
+			worst = maxf(worst, absf((_rear_world(p) - base) - (p.position.x - start_x)))
 	_check(worst < 4.0, "hurt keeps the rear foot with the body (worst drift %.1f px)" % worst)
 
 	# 4. Walking forward: while the same walk frame is shown, the feet stay put.

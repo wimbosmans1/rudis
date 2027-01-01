@@ -10,7 +10,7 @@ const OPPONENT_START_X := Arena.WORLD_CENTER_X + Arena.SPAWN_OFFSET
 ## Wait this long after a knock-out before showing the result.
 const RESULT_DELAY := 1.2
 ## Default AI settings for Quick Duel (restored whenever Quick Duel starts).
-const DEFAULT_AI_REACTION := 0.28
+const DEFAULT_AI_REACTION := 0.38  ## ASSUMED (Job 101): slower Free Play opponent reaction (was 0.28)
 const DEFAULT_AI_BLOCK := 0.8
 
 ## Sent when a round ends. player_won is true for a Victory.
@@ -75,6 +75,8 @@ func _ready() -> void:
 		fighter.got_hit.connect(_on_fighter_got_hit_fx.bind(fighter))
 	player_controller.fighter = player
 	ai_controller.fighter = opponent
+	player.ai_windup_mult = 1.0
+	opponent.ai_windup_mult = ai_controller.AI_ATTACK_WINDUP_MULT
 	ai_controller.target = player
 	hud.setup(player, opponent)
 	sfx.watch(player)

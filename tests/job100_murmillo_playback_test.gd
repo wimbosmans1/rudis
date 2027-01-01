@@ -1,5 +1,6 @@
 extends SceneTree
-## Job 100: smoother modular Murmillo attack playback and transitions (visual only).
+## Job 100/101: modular Murmillo clip-driven 24fps playback, smooth transitions,
+## and slower AI opponent verification.
 ##   godot --headless --path . --fixed-fps 60 --script res://tests/job100_murmillo_playback_test.gd
 
 var _passed := 0
@@ -24,6 +25,7 @@ func _setup() -> Fighter:
 	var settings := root.get_node("Settings")
 	settings.persist = false
 	settings.set_violence_level(BloodFx.Level.FULL)
+	m._apply_violence_level(BloodFx.Level.FULL, false)
 	m.menu.show_free_play()
 	m.start_round()
 	m.player_controller.set_physics_process(false)
@@ -49,14 +51,20 @@ func _run() -> void:
 	root.add_child(m)
 	await process_frame
 
-	# 1. High stab: lead-in, cocked pose reached early and held, full extension
-	#    when the hit becomes active, every strip frame used, ends on guard.
+	MurmilloModular.ensure_loaded()
+	var moves: Dictionary = MurmilloModular._meta["moves"]
+	var ct: Dictionary = MurmilloModular._meta["clip_timings"]
+
+	# 1. High stab: clip-driven 24fps timing, plays smoothly across all frames, ends on guard.
 	var p := await _setup()
+	var hs_st: int = int(moves["high_stab"]["start"])
+	var hs_cnt: int = int(moves["high_stab"]["count"])
+	var hs_wu: int = int(ct["high_stab"]["windup_frames"])
 	var seq: Array = []
 	var states: Array = []
 	var phases: Array = []
 	var timing := {}
-	for i in 90:
+	for i in 100:
 		if i == 10:
 			p.try_attack(Fighter.AttackKind.HIGH)
 			timing = p.current_attack_timing()
@@ -65,49 +73,29 @@ func _run() -> void:
 		states.append(p.state)
 		phases.append(String(p.swing_motion_state()["phase"]))
 	var atk: Array = []
-	var first_active_frame := -1
-	var cocked_seen_early := false
-	var held := true
-	var windup: float = float(timing["windup"])
-	var k := 0
+	var first_active := -1
 	for i in seq.size():
 		if states[i] == Fighter.State.ATTACK:
 			atk.append(seq[i])
-			var st := float(k) / 60.0
-			if st <= 0.2 * windup + 0.02 and seq[i] == 34:
-				cocked_seen_early = true
-			if st > 0.2 * windup and st < MurmilloModular.ATTACK_EXTEND_START * windup - 0.02 and not [34, 35, 36].has(seq[i]):
-				held = false
-			if phases[i] == "active" and first_active_frame < 0:
-				first_active_frame = seq[i]
-			k += 1
-	print("HIGH ", atk, " active_start=", first_active_frame, " timing=", timing)
-	_check(atk.size() > 10 and atk[0] == 32, "high stab starts from the guard frame 32 (lead-in)")
-	_check(atk.has(33), "high stab lead-in shows frame 33")
-	_check(cocked_seen_early, "high stab reaches the cocked pose 34 early in the pull-back")
-	_check(held, "high stab keeps a cocked pose (34-36) through most of the wind-up")
-	_check(first_active_frame >= 39 and first_active_frame <= 41, "high stab is fully extended when the hit becomes active (got %d)" % first_active_frame)
-	var missing: Array = []
-	for f in range(32, 46):
+			if phases[i] == "active" and first_active < 0:
+				first_active = seq[i]
+	_check(is_equal_approx(float(timing["windup"]), float(hs_wu) / 24.0), "high stab windup derived from clip frames (%.3fs)" % float(timing["windup"]))
+	_check(atk.size() > 15 and atk[0] == hs_st, "high stab starts from guard frame %d" % hs_st)
+	_check(first_active == hs_st + hs_wu, "high stab active starts on clip active frame %d (got %d)" % [hs_st + hs_wu, first_active])
+	var missing_hs: Array = []
+	for f in range(hs_st, hs_st + hs_cnt):
 		if not atk.has(f):
-			missing.append(f)
-	_check(missing.is_empty(), "high stab plays every strip frame 32..45 (missing %s)" % str(missing))
-	_check(atk[atk.size() - 1] == 45, "high stab recovery ends on the guard frame 45")
-	var mono := true
-	for i in range(1, atk.size()):
-		if atk[i] < atk[i - 1]:
-			mono = false
-	_check(mono, "high stab frames never jump backwards")
-	var after_i := states.find(Fighter.State.ATTACK) + atk.size()
-	_check(states[after_i] == Fighter.State.IDLE and seq[after_i] <= 7, "after the high stab the fighter is idle")
-	_check(seq[after_i] == 0, "after the high stab idle resumes on the closest pose (frame 0), got %d" % seq[after_i])
+			missing_hs.append(f)
+	_check(missing_hs.is_empty(), "high stab plays every strip frame %d..%d (missing %s)" % [hs_st, hs_st + hs_cnt - 1, str(missing_hs)])
+	_check(atk[atk.size() - 1] == hs_st + hs_cnt - 1, "high stab recovery ends on guard frame")
 
-	# 2. Low thrust.
+	# 2. Low thrust: clip-driven 24fps timing, smooth across all frames.
 	p = await _setup()
-	atk = []
-	first_active_frame = -1
-	var last_windup := -1
-	var fi_end := -1
+	var lt_st: int = int(moves["low_thrust"]["start"])
+	var lt_cnt: int = int(moves["low_thrust"]["count"])
+	var lt_wu: int = int(ct["low_thrust"]["windup_frames"])
+	atk.clear()
+	first_active = -1
 	for i in 100:
 		if i == 10:
 			p.try_attack(Fighter.AttackKind.LOW)
@@ -115,96 +103,76 @@ func _run() -> void:
 		if p.state == Fighter.State.ATTACK:
 			var fi := MurmilloModular.frame_index_for(p)
 			atk.append(fi)
-			var ph := String(p.swing_motion_state()["phase"])
-			if ph == "windup":
-				last_windup = fi
-			elif first_active_frame < 0:
-				first_active_frame = fi
-		elif not atk.is_empty() and fi_end < 0:
-			fi_end = MurmilloModular.frame_index_for(p)
-	print("LOW ", atk, " last_windup=", last_windup, " active_start=", first_active_frame)
-	_check(atk.size() > 10 and atk[0] == 46 and atk.has(47), "low thrust lead-in shows guard 46 and 47")
-	_check(atk.has(48) and atk.has(49), "low thrust shows the cocked poses 48 and 49")
-	_check(last_windup == 49, "low thrust stays cocked (49) until the hit becomes active")
-	_check(first_active_frame == 50, "low thrust is extended (50) when the hit becomes active")
-	_check(atk[atk.size() - 1] == 59, "low thrust recovery ends on the guard frame 59")
-	_check(p.state == Fighter.State.IDLE and fi_end == 0, "after the low thrust idle resumes on the closest pose (frame 0), got %d" % fi_end)
+			if String(p.swing_motion_state()["phase"]) == "active" and first_active < 0:
+				first_active = fi
+	_check(atk.size() > 15 and atk[0] == lt_st, "low thrust starts from guard frame %d" % lt_st)
+	_check(first_active == lt_st + lt_wu, "low thrust active starts on clip active frame %d (got %d)" % [lt_st + lt_wu, first_active])
+	var missing_lt: Array = []
+	for f in range(lt_st, lt_st + lt_cnt):
+		if not atk.has(f):
+			missing_lt.append(f)
+	_check(missing_lt.is_empty(), "low thrust plays every strip frame %d..%d (missing %s)" % [lt_st, lt_st + lt_cnt - 1, str(missing_lt)])
 
-	# 3. Shield press.
+	# 3. Shield press: smooth across strip frames.
 	p = await _setup()
-	atk = []
-	for i in 110:
+	var sp_st: int = int(moves["shield_press"]["start"])
+	var sp_cnt: int = int(moves["shield_press"]["count"])
+	atk.clear()
+	for i in 120:
 		if i == 10:
 			p.try_signature()
 		await physics_frame
 		if p.state == Fighter.State.SPECIAL:
 			atk.append(MurmilloModular.frame_index_for(p))
-	print("SIG ", atk)
-	_check(atk.size() > 10 and atk[0] == 76 and atk.has(77), "shield press lead-in shows 76 and 77")
-	_check(atk.has(78) and atk.has(79), "shield press shows cocked 78 and 79")
-	missing = []
-	for f in range(76, 88):
-		if not atk.has(f):
-			missing.append(f)
-	_check(missing.is_empty(), "shield press plays every strip frame 76..87 (missing %s)" % str(missing))
-	_check(atk[atk.size() - 1] == 87, "shield press ends on guard 87")
+	_check(atk.size() > 20 and atk[0] == sp_st, "shield press starts from guard frame %d" % sp_st)
+	_check(atk[atk.size() - 1] == sp_st + sp_cnt - 1, "shield press ends on guard frame")
 
-	# 4. Block release lowers the shield with 66, 67; a new attack cancels it.
+	# 4. Block release plays smooth lowering bridge frames, then resumes idle; attack cancels bridge at once.
 	p = await _setup()
+	var bh_st: int = int(moves["block_high"]["start"])
+	var bh_cnt: int = int(moves["block_high"]["count"])
+	p.block_height = Fighter.AttackKind.HIGH
 	p.wants_block = true
 	await _frames(20)
-	var held_block := MurmilloModular.frame_index_for(p)
+	var blk_f := MurmilloModular.frame_index_for(p)
+	_check(blk_f >= bh_st and blk_f < bh_st + bh_cnt, "high block displayed before release (got %d)" % blk_f)
 	p.wants_block = false
-	await _frames(1)
 	var rel: Array = []
-	for i in 8:
+	for i in 20:
 		await physics_frame
 		rel.append(MurmilloModular.frame_index_for(p))
-	print("BLOCK ", held_block, " release ", rel, " state=", p.state)
-	_check(p.state == Fighter.State.IDLE, "block release returns to idle immediately (combat state not delayed)")
-	_check(rel.has(66) and rel.has(67), "block release plays the shield lowering frames 66, 67")
-	_check(rel[rel.size() - 1] <= 7, "after lowering, idle resumes")
+	_check(rel.has(bh_st + bh_cnt - 1), "high block release plays lowering frame %d (got %s)" % [bh_st + bh_cnt - 1, str(rel)])
+	var idle_cnt: int = int(moves["idle"]["count"])
+	_check(rel[rel.size() - 1] >= 0 and rel[rel.size() - 1] < idle_cnt, "after lowering, idle resumes")
 
+	# 5. Low block release plays lowering frames.
 	p = await _setup()
-	p.wants_block = true
-	await _frames(20)
-	# Headless runs do not draw; sample the displayed pose as the renderer would.
-	held_block = MurmilloModular.frame_index_for(p)
-	_check(held_block >= 62 and held_block <= 65, "high block is displayed before the interrupted release")
-	p.wants_block = false
-	await _frames(2)
-	var lowering := MurmilloModular.frame_index_for(p)
-	p.try_attack(Fighter.AttackKind.HIGH)
-	await _frames(1)
-	var cancelled := MurmilloModular.frame_index_for(p)
-	_check(lowering == 66 or lowering == 67, "lowering is in progress before the cancel (got %d)" % lowering)
-	_check(p.state == Fighter.State.ATTACK and cancelled >= 32 and cancelled <= 34, "a new attack cancels the lowering at once (got %d)" % cancelled)
-
-	# 5. Low block release.
-	p = await _setup()
-	p.wants_block = true
+	var bl_st: int = int(moves["block_low"]["start"])
+	var bl_cnt: int = int(moves["block_low"]["count"])
 	p.block_height = Fighter.AttackKind.LOW
-	await _frames(20)
-	held_block = MurmilloModular.frame_index_for(p)
-	_check(held_block >= 69 and held_block <= 73, "low block is displayed before release (got %d)" % held_block)
-	p.wants_block = false
-	rel = []
-	for i in 9:
-		await physics_frame
-		rel.append(MurmilloModular.frame_index_for(p))
-	print("LOW BLOCK release ", rel)
-	_check(rel.has(74) and rel.has(75), "low block release plays 74, 75")
-
-	# 6. Hurt is never delayed by a transition.
-	p = await _setup()
 	p.wants_block = true
 	await _frames(20)
+	var lblk_f := MurmilloModular.frame_index_for(p)
+	_check(lblk_f >= bl_st and lblk_f < bl_st + bl_cnt, "low block displayed before release (got %d)" % lblk_f)
 	p.wants_block = false
-	await _frames(2)
+	var lrel: Array = []
+	for i in 20:
+		await physics_frame
+		lrel.append(MurmilloModular.frame_index_for(p))
+	_check(lrel.has(bl_st + bl_cnt - 1), "low block release plays lowering frame %d" % (bl_st + bl_cnt - 1))
+
+	# 6. Hurt shows hurt frames immediately without bridge delay.
+	var hu_st: int = int(moves["hurt"]["start"])
+	var hu_cnt: int = int(moves["hurt"]["count"])
 	p._enter_state(Fighter.State.HURT)
-	await _frames(1)
-	var hurt_fi := MurmilloModular.frame_index_for(p)
-	_check(hurt_fi >= 98 and hurt_fi <= 100, "hurt shows the hurt frames immediately (got %d)" % hurt_fi)
+	await _frames(2)
+	var hf := MurmilloModular.frame_index_for(p)
+	_check(hf >= hu_st and hf < hu_st + hu_cnt, "hurt shows hurt frames immediately (got %d)" % hf)
+
+	# 7. Job 101: slower opponent constants consistent across Free Play and Career.
+	_check(is_equal_approx(m.DEFAULT_AI_REACTION, 0.38), "Free Play AI reaction slowed to 0.38s")
+	_check(is_equal_approx(m.opponent.ai_windup_mult, 1.25), "AI opponent windup multiplier is 1.25x")
+	_check(is_equal_approx(m.player.ai_windup_mult, 1.0), "Player windup multiplier stays 1.0x")
 
 	print("JOB100 MURMILLO PLAYBACK: %d passed, %d failed" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)

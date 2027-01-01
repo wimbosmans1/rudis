@@ -3,7 +3,8 @@ extends Node
 ## (Fighter.STYLE_DOCTRINES) plus Job 96 Part 3 personal behaviour habits,
 ## punish awareness, and readable adaptation to repeated player patterns.
 
-@export var reaction_time := 0.28
+@export var reaction_time := 0.38  ## ASSUMED (Job 101): moderately slower AI reaction cadence (was 0.28)
+const AI_ATTACK_WINDUP_MULT := 1.25  ## ASSUMED (Job 101): +25% AI opponent attack wind-up for readability
 @export_range(0.0, 1.0) var correct_block_chance := 0.8
 @export var tired_stamina := 30.0
 
@@ -151,6 +152,8 @@ func _observe_target() -> void:
 func _physics_process(delta: float) -> void:
 	if fighter == null or target == null:
 		return
+	if enabled and fighter.ai_windup_mult < AI_ATTACK_WINDUP_MULT:
+		fighter.ai_windup_mult = AI_ATTACK_WINDUP_MULT
 	if not enabled or fighter.is_dead() or target.is_dead():
 		fighter.move_input = 0.0
 		fighter.wants_block = false

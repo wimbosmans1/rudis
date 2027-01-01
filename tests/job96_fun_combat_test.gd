@@ -383,26 +383,23 @@ func _test_windups_without_glints() -> void:
 						var start := int(MurmilloModular._meta["moves"][mv]["start"])
 						# Job 100: the cocked pose is held until ATTACK_EXTEND_START of the
 						# wind-up; after that the strike frames lead to full extension.
-						var cock_frames: Array = MurmilloModular.ATTACK_PLAY[mv]["cock"]
-						if float(u) < MurmilloModular.ATTACK_EXTEND_START:
-							if not cock_frames.has(idx - start):
-								held_ok = false
-						elif idx < start + int(cocked[0]):
+						# Job 101: modular Murmillo plays smoothly through its clip wind-up frames at 24 fps
+						var wu_f: int = int(MurmilloModular._meta.get("clip_timings", {}).get(mv, {}).get("windup_frames", 9))
+						if idx < start or idx >= start + wu_f:
 							held_ok = false
 				if modular and lvl != BloodFx.Level.FAMILY_FRIENDLY:
 					var early_mv := "shield_press"
 					if c[0] == Fighter.State.ATTACK:
 						early_mv = "low_thrust" if c[1] == Fighter.AttackKind.LOW else "high_stab"
-					var early_cocked: Array = MurmilloModular.WINDUP_COCKED[early_mv]
 					var early_start := int(MurmilloModular._meta["moves"][early_mv]["start"])
-					# Job 100: a short lead-in (guard, in-between) comes first, and the
-					# cocked pose is still reached by 11% of the wind-up.
+					var early_wu: int = int(MurmilloModular._meta.get("clip_timings", {}).get(early_mv, {}).get("windup_frames", 9))
 					g._state_time = float(c[2]) * 0.05
 					var early_idx := MurmilloModular.frame_index_for(g)
-					if early_idx < early_start or early_idx > early_start + int(early_cocked[1]):
+					if early_idx < early_start or early_idx >= early_start + early_wu:
 						held_ok = false
-					g._state_time = float(c[2]) * 0.21
-					if not (MurmilloModular.ATTACK_PLAY[early_mv]["cock"] as Array).has(MurmilloModular.frame_index_for(g) - early_start):
+					g._state_time = float(c[2]) * 0.50
+					var mid_idx := MurmilloModular.frame_index_for(g)
+					if mid_idx <= early_start or mid_idx >= early_start + early_wu:
 						held_ok = false
 				g._state_time = float(c[2]) * 0.5
 				g._flash = 0.0

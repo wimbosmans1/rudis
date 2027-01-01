@@ -1489,10 +1489,12 @@ func opponent_modifiers() -> Dictionary:
 	}
 
 
+const AI_REACTION_SCALE := 1.35  ## ASSUMED (Job 101): moderate reaction-delay multiplier across Career bouts (consistent with Free Play 0.28 -> 0.38)
+
 func opponent_ai_profile() -> Dictionary:
 	var spec := current_bout_spec()
 	return {
-		"reaction_time": float(spec["reaction_time"]),
+		"reaction_time": float(spec["reaction_time"]) * AI_REACTION_SCALE,
 		"correct_block_chance": float(spec["block_chance"]),
 	}
 
