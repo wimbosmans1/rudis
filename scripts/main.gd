@@ -739,6 +739,8 @@ func _on_ludus_action(action_id: String) -> void:
 func _apply_video_thraex() -> void:
 	player.set_video_thraex(player.gladiator_class == Fighter.GladiatorClass.THRAEX)
 	opponent.set_video_thraex(opponent.gladiator_class == Fighter.GladiatorClass.THRAEX)
+	player.set_video_secutor(player.gladiator_class == Fighter.GladiatorClass.SECUTOR)
+	opponent.set_video_secutor(opponent.gladiator_class == Fighter.GladiatorClass.SECUTOR)
 
 
 func _preview_career_fighters() -> void:
