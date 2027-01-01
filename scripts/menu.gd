@@ -993,6 +993,7 @@ func _make_murmillo_options_row() -> HBoxContainer:
 		["helmet", "Helmet"],
 		["tier", "Armour"],
 		["plume", "Plume"],
+		["skeletal", "Murmillo: skeletal (test)"],
 	]
 	for spec in specs:
 		var key: String = spec[0]
@@ -1021,6 +1022,8 @@ func _cycle_murmillo_option(key: String) -> void:
 			_murmillo_cfg["tier"] = (int(_murmillo_cfg.get("tier", 1)) + 1) % MurmilloModular.TIER_NAMES.size()
 		"plume":
 			_murmillo_cfg["plume"] = not bool(_murmillo_cfg.get("plume", true))
+		"skeletal":
+			_murmillo_cfg["skeletal"] = not bool(_murmillo_cfg.get("skeletal", false))
 	_refresh_murmillo_options_ui()
 	murmillo_options_changed.emit()
 
@@ -1043,6 +1046,8 @@ func _refresh_murmillo_options_ui() -> void:
 		_murmillo_option_buttons["tier"].text = "Armour\n%s" % tshort
 	if _murmillo_option_buttons.has("plume"):
 		_murmillo_option_buttons["plume"].text = "Plume\n%s" % ("On" if bool(_murmillo_cfg.get("plume", true)) else "Off")
+	if _murmillo_option_buttons.has("skeletal"):
+		_murmillo_option_buttons["skeletal"].text = "Murmillo: skeletal (test)\n%s" % ("On" if bool(_murmillo_cfg.get("skeletal", false)) else "Off")
 
 
 func _refresh_type_buttons() -> void:

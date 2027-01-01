@@ -739,7 +739,9 @@ func _preview_career_fighters() -> void:
 	player.apply_class(career.player_kind)
 	opponent.apply_class(career.opponent_kind)
 	player.set_modular_murmillo(false)
+	player.set_skeletal_murmillo(false)
 	opponent.set_modular_murmillo(false)
+	opponent.set_skeletal_murmillo(false)
 	_reset_fighters()
 	player.apply_career_modifiers(career.player_modifiers())
 	opponent.apply_career_modifiers(career.opponent_modifiers())
@@ -763,8 +765,10 @@ func _apply_chosen_types() -> void:
 		player.armor_tier = ti
 		player.weapon_tier = ti
 		player.set_modular_murmillo(true, mcfg)
+		player.set_skeletal_murmillo(bool(mcfg.get("skeletal", false)))
 	else:
 		player.set_modular_murmillo(false)
+		player.set_skeletal_murmillo(false)
 	if not in_career_mode and opponent_kind == Fighter.GladiatorClass.MURMILLO:
 		opponent.set_modular_murmillo(true, MurmilloModular.default_config())
 	else:

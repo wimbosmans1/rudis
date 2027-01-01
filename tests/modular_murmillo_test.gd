@@ -57,7 +57,7 @@ func _initialize() -> void:
 
 	_check(player.use_modular_murmillo, "Player Murmillo uses modular rig in Free Play")
 	var btns: Dictionary = menu.get_murmillo_option_buttons()
-	_check(btns.size() == 6, "Free Play shows 6 Murmillo option buttons")
+	_check(btns.size() >= 6, "Free Play shows at least 6 Murmillo option buttons")
 	for k in btns.keys():
 		var b: Button = btns[k]
 		_check(b.custom_minimum_size.x >= 96.0 and b.custom_minimum_size.y >= 96.0, "Button %s >= 96x96 (%s)" % [k, str(b.custom_minimum_size)])

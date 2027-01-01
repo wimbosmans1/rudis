@@ -1171,6 +1171,8 @@ func reset(start_x: float, start_facing: int) -> void:
 	health = max_health
 	stamina = max_stamina
 	position.x = start_x
+	if _skeletal_rig != null:
+		_skeletal_rig.reset_pose(start_x)
 	facing = start_facing
 	scale.x = facing
 	move_input = 0.0
@@ -1757,6 +1759,9 @@ func _physics_process(delta: float) -> void:
 			_walk_stalled_time = 0.0
 		if _walk_stalled_time < 0.12:
 			_walk_anim_phase = fmod(_walk_anim_phase + delta * WALK_CYCLE_HZ, 1.0)
+	if use_skeletal_murmillo and gladiator_class == GladiatorClass.MURMILLO and _skeletal_rig != null:
+		_skeletal_rig.apply_tier_tint(armor_tier)
+		_skeletal_rig.update_from_fighter(self, delta)
 	queue_redraw()
 
 
@@ -3267,6 +3272,8 @@ var family_friendly_sprites := false
 ## Modular video-animated Murmillo (Free Play prototype).
 var use_modular_murmillo := false
 var modular_murmillo_config: Dictionary = {}
+var use_skeletal_murmillo := false
+var _skeletal_rig: MurmilloSkeletal = null
 var _get_up_timer := 0.0
 static var _opt3_raw_cache: Dictionary = {}
 static var _opt3_tex_cache: Dictionary = {}
@@ -3965,6 +3972,27 @@ func set_modular_murmillo(enabled: bool, cfg: Dictionary = {}) -> void:
 	queue_redraw()
 
 
+func set_skeletal_murmillo(enabled: bool) -> void:
+	use_skeletal_murmillo = enabled
+	if enabled:
+		if _skeletal_rig == null:
+			_skeletal_rig = MurmilloSkeletal.new()
+			_skeletal_rig.name = "MurmilloSkeletalRig"
+			add_child(_skeletal_rig)
+		_skeletal_rig.ensure_built()
+		_skeletal_rig.apply_tier_tint(armor_tier)
+		_skeletal_rig.reset_pose(position.x)
+	else:
+		if _skeletal_rig != null:
+			_skeletal_rig.queue_free()
+			_skeletal_rig = null
+	queue_redraw()
+
+
+func get_skeletal_rig() -> MurmilloSkeletal:
+	return _skeletal_rig
+
+
 func play_get_up(duration: float = -1.0) -> void:
 	var d := duration
 	if d < 0.0:
@@ -4075,7 +4103,35 @@ func _draw_modular_murmillo() -> bool:
 	return true
 
 
+func _draw_skeletal_murmillo() -> bool:
+	if _skeletal_rig == null:
+		return false
+	var tex := _skeletal_rig.get_viewport_texture()
+	if tex == null:
+		return false
+	var anc := MurmilloSkeletal.ANCHOR
+	var sc := OPT3_SCALE / MurmilloSkeletal.RESOLUTION_SCALE
+	var dest := Rect2(-anc.x * sc, -anc.y * sc, float(MurmilloSkeletal.VIEW_W) * sc, float(MurmilloSkeletal.VIEW_H) * sc)
+	var mod := Color(1.0, 1.0, 1.0, 0.76) if state == State.DODGE else Color.WHITE
+	if _flash > 0.0:
+		var ft := clampf(_flash / FLASH_TIME, 0.0, 1.0)
+		mod = mod.lerp(Color(1.8, 1.7, 1.5, mod.a), ft * 0.65)
+	var shake := 0.0
+	if _hitstop_timer > 0.0 and _hitstop_shake_amp > 0.0:
+		shake = (1.0 if fmod(_hitstop_timer * 120.0, 2.0) < 1.0 else -1.0) * _hitstop_shake_amp
+	var motion := swing_motion_state()
+	_set_sprite_transform(_fighter_pose_transform(shake, 0.0))
+	_draw_sprite_full(tex, dest, false)
+	_set_sprite_transform(Transform2D.IDENTITY)
+	_draw_boot_sand_scuff(motion)
+	_draw_weapon_smear(motion)
+	return true
+
+
 func _draw_option3_fighter() -> bool:
+	if use_skeletal_murmillo and gladiator_class == GladiatorClass.MURMILLO and not family_friendly_sprites:
+		if _draw_skeletal_murmillo():
+			return true
 	if use_modular_murmillo and gladiator_class == GladiatorClass.MURMILLO and not family_friendly_sprites:
 		if _draw_modular_murmillo():
 			if _physique_fatigue_level() >= 0.45:
