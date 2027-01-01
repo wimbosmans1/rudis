@@ -743,6 +743,8 @@ func _apply_video_thraex() -> void:
 	opponent.set_video_secutor(opponent.gladiator_class == Fighter.GladiatorClass.SECUTOR)
 	player.set_video_retiarius(player.gladiator_class == Fighter.GladiatorClass.RETIARIUS)
 	opponent.set_video_retiarius(opponent.gladiator_class == Fighter.GladiatorClass.RETIARIUS)
+	player.set_video_hoplomachus(player.gladiator_class == Fighter.GladiatorClass.HOPLOMACHUS)
+	opponent.set_video_hoplomachus(opponent.gladiator_class == Fighter.GladiatorClass.HOPLOMACHUS)
 
 
 func _preview_career_fighters() -> void:
