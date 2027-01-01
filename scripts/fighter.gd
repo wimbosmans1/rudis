@@ -3274,6 +3274,8 @@ var use_video_secutor := false
 var use_video_retiarius := false
 ## Job 106: video-to-pixel Hoplomachus (Free Play and Career).
 var use_video_hoplomachus := false
+## Job 106: video-to-pixel Provocator (Free Play and Career).
+var use_video_provocator := false
 var modular_murmillo_config: Dictionary = {}
 var _get_up_timer := 0.0
 static var _opt3_raw_cache: Dictionary = {}
@@ -4235,6 +4237,52 @@ func _draw_video_hoplomachus() -> bool:
 	return true
 
 
+func set_video_provocator(enabled: bool) -> void:
+	use_video_provocator = enabled
+	queue_redraw()
+
+
+func _uses_video_provocator() -> bool:
+	return use_video_provocator and gladiator_class == GladiatorClass.PROVOCATOR and not family_friendly_sprites and ProvocatorModular.ensure_loaded()
+
+
+## Same cell, anchor and scale as the video-to-pixel Hoplomachus.
+func _draw_video_provocator() -> bool:
+	var cfg := _thraex_config()
+	var idx := ProvocatorModular.frame_index_for(self)
+	var tex := ProvocatorModular.get_atlas_texture(cfg)
+	if tex == null:
+		return false
+	var src := ProvocatorModular.frame_rect(idx)
+	var anc := ProvocatorModular.anchor()
+	var fsz := ProvocatorModular.frame_size()
+	var sc := OPT3_SCALE / ProvocatorModular.resolution_scale()
+	var dest := Rect2(-anc.x * sc, -anc.y * sc, fsz.x * sc, fsz.y * sc)
+	var mod := Color(1.0, 1.0, 1.0, 0.76) if state == State.DODGE else Color.WHITE
+	var fat := _physique_fatigue_level()
+	if fat > 0.35 and (state == State.IDLE or state == State.WALK) and not victory_pose and not appeal_pose:
+		var tired_t := clampf((fat - 0.35) / 0.65, 0.0, 1.0)
+		mod = mod.lerp(Color(0.84, 0.79, 0.77, mod.a), 0.52 * tired_t)
+	var motion := swing_motion_state()
+	var shake := 0.0
+	if _hitstop_timer > 0.0 and _hitstop_shake_amp > 0.0:
+		shake = 1.0 if fmod(_hitstop_timer * 120.0, 2.0) < 1.0 else -1.0
+		shake *= _hitstop_shake_amp
+	var lock_motion := motion.duplicate()
+	lock_motion["offset_x"] = shake
+	_set_sprite_transform(_fighter_motion_transform(lock_motion, false))
+	_draw_sprite_region(tex, dest, src, mod)
+	if _flash > 0.0:
+		var ftex := ProvocatorModular.get_flash_texture(cfg)
+		if ftex != null:
+			var flash_alpha := clampf(_flash / FLASH_TIME, 0.0, 1.0)
+			_draw_sprite_region(ftex, dest, src, Color(1.0, 1.0, 1.0, flash_alpha))
+	_set_sprite_transform(Transform2D.IDENTITY)
+	_draw_boot_sand_scuff(motion)
+	_draw_weapon_smear(motion)
+	return true
+
+
 func _draw_modular_murmillo() -> bool:
 	var cfg := _effective_modular_murmillo_config()
 	var idx := MurmilloModular.frame_index_for(self)
@@ -4278,6 +4326,9 @@ func _draw_modular_murmillo() -> bool:
 
 
 func _draw_option3_fighter() -> bool:
+	if _uses_video_provocator():
+		if _draw_video_provocator():
+			return true
 	if _uses_video_hoplomachus():
 		if _draw_video_hoplomachus():
 			return true
