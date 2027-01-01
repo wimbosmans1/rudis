@@ -920,6 +920,75 @@ static func _bridge_frames(prev: int) -> Array:
 	return []
 
 
+
+## Job 106: stopping mid-stride used to snap straight from the stride pose to guard.
+## Play the rest of that stride (the walk frames that lead back into guard) instead.
+const SETTLE_NEAR_GUARD := 1800  ## mask-difference units; walk frames closer than this already match guard
+static func _walk_settle_frames(prev: int) -> Array:
+	if not ensure_loaded():
+		return []
+	var moves: Dictionary = _meta.get("moves", {})
+	for mv in ["advance", "retreat"]:
+		var st: int = int(moves[mv]["start"])
+		var cnt: int = int(moves[mv]["count"])
+		if prev >= st and prev < st + cnt:
+			var out: Array = []
+			var f := prev + 1
+			while f < st + cnt and out.size() < 8:
+				out.append(f)
+				if _guard_distance(f) <= SETTLE_NEAR_GUARD:
+					break
+				f += 1
+			if f >= st + cnt and (out.is_empty() or _guard_distance(int(out[out.size() - 1])) > SETTLE_NEAR_GUARD):
+				return []
+			# Already close to guard: nothing to settle.
+			if _guard_distance(prev) <= SETTLE_NEAR_GUARD:
+				return []
+			return out
+	return []
+
+static var _guard_dist_cache: Dictionary = {}
+static func _guard_distance(frame: int) -> int:
+	if _guard_dist_cache.has(frame):
+		return int(_guard_dist_cache[frame])
+	# Silhouette distance to the guard frame, from the packed atlas alpha.
+	var a := _frame_mask(frame)
+	var g := _frame_mask(0)
+	var d := 99999
+	if a.size() == g.size() and a.size() > 0:
+		d = 0
+		for i in a.size():
+			if a[i] != g[i]:
+				d += 1
+	_guard_dist_cache[frame] = d
+	return d
+
+static func _frame_mask(frame: int) -> PackedByteArray:
+	var out := PackedByteArray()
+	if _atlas_img == null:
+		return out
+	var frames_arr: Array = _meta["frames"]
+	if frame < 0 or frame >= frames_arr.size():
+		return out
+	var fw: int = int(_meta["frame_w"])
+	var fh: int = int(_meta["frame_h"])
+	var fm: Dictionary = frames_arr[frame]
+	var px0 := 0
+	var py0 := 0
+	var pw := fw
+	var ph := fh
+	var pox := 0
+	var poy := 0
+	if fm.has("pack"):
+		var pk: Array = fm["pack"]
+		px0 = int(pk[0]); py0 = int(pk[1]); pw = int(pk[2]); ph = int(pk[3]); pox = int(pk[4]); poy = int(pk[5])
+	out.resize(fw * fh)
+	for y in ph:
+		for x in pw:
+			var al := _atlas_img.get_pixel(px0 + x, py0 + y).a
+			out[(poy + y) * fw + pox + x] = 1 if al > 0.5 else 0
+	return out
+
 static func _is_resting(fighter: Fighter) -> bool:
 	if fighter.state != Fighter.State.IDLE and fighter.state != Fighter.State.WALK:
 		return false
@@ -1084,6 +1153,12 @@ static func frame_index_for(fighter: Fighter) -> int:
 		v["resting"] = true
 		if (v["bridge"] as Array).is_empty():
 			_match_rest_pose(fighter, v, prev_shown)
+	if was_resting and (v["bridge"] as Array).is_empty() and fighter.state == Fighter.State.IDLE \
+			and int(v.get("prev_state", -1)) == Fighter.State.WALK and int(v.get("walk_dir", 0)) != 0:
+		var settle := _walk_settle_frames(prev_shown)
+		if not settle.is_empty():
+			v["bridge"] = settle
+			v["bridge_t"] = 0.0
 	var bridge: Array = v["bridge"]
 	if not bridge.is_empty():
 		v["bridge_t"] = float(v["bridge_t"]) + dt
