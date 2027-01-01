@@ -882,7 +882,9 @@ static func _base_frame_index_for(fighter: Fighter) -> int:
 
 ## Job 100/101/103: smooth transitions between moves at the clip playback rate.
 const BRIDGE_FRAME_S := 1.0 / CombatSpeed.MURMILLO_CLIP_FPS
-const BRIDGE_MAX_FRAMES := 5
+## Job 106: a released block lowers over 6 drawn frames; the old cap of 5 dropped
+## the first lowering frame, which read as a snap. 6 keeps every in-between.
+const BRIDGE_MAX_FRAMES := 6
 
 
 static func _closest_pose(frame: int, column: int) -> int:
