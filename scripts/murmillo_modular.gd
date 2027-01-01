@@ -7,10 +7,10 @@ const CombatSpeed = preload("res://scripts/combat_speed.gd")
 ## standing height) with lazy per-frame compositing and LRU config cache for
 ## fast iPhone web responsiveness and bounded texture memory.
 
-const ATLAS_PATH := "res://assets/art/fighters/modular/murmillo_modular_atlas.png"
+const ATLAS_PATH := "res://assets/art/fighters/modular/murmillo_clips_atlas.png"
 const HELMETS_PATH := "res://assets/art/fighters/modular/murmillo_helmets_atlas.png"
 const WEAPONS_PATH := "res://assets/art/fighters/modular/murmillo_weapons_atlas.png"
-const META_PATH := "res://assets/art/fighters/modular/murmillo_modular_meta.json"
+const META_PATH := "res://assets/art/fighters/modular/murmillo_clips_meta.json"
 
 const HEIGHT_OPTIONS := ["short", "average", "tall"]
 const WEIGHT_OPTIONS := ["lean", "athletic", "heavy"]
@@ -115,9 +115,20 @@ static func ensure_loaded() -> bool:
 	_meta = parsed
 
 	var a_tex := load(ATLAS_PATH) as Texture2D
+	if a_tex == null:
+		return false
+	if bool(_meta.get("finished_colour", false)):
+		_atlas_img = a_tex.get_image()
+		if _atlas_img.is_compressed():
+			_atlas_img.decompress()
+		if _atlas_img.get_format() != Image.FORMAT_RGBA8:
+			_atlas_img.convert(Image.FORMAT_RGBA8)
+		_atlas_w = _atlas_img.get_width()
+		_atlas_h = _atlas_img.get_height()
+		return true
 	var h_tex := load(HELMETS_PATH) as Texture2D
 	var w_tex := load(WEAPONS_PATH) as Texture2D
-	if a_tex == null or h_tex == null or w_tex == null:
+	if h_tex == null or w_tex == null:
 		return false
 	_atlas_img = a_tex.get_image()
 	if _atlas_img.get_format() != Image.FORMAT_RGBA8:
@@ -227,10 +238,93 @@ static func _get_palette(key: String, cfg: Dictionary) -> Dictionary:
 	return pal
 
 
+
+## Job 106: finished-colour video-to-pixel Murmillo. Team cloth and gear-tier
+## bronze/steel/shield shift by colour, like the video Thraex. Height and weight
+## scale the whole sprite about the anchor so the feet stay on the ground line.
+## Helmet shape, weapon shape and plume are painted into the frames and cannot swap.
+static var _finished_atlas_cache: Dictionary = {}
+
+static func _is_cloth(r: int, g: int, b: int) -> bool:
+	return g * 10 <= r * 4 and b * 10 <= r * 4 and r <= 170 and g <= 55
+
+static func _finished_recolour(cfg: Dictionary) -> Image:
+	var key := config_key(cfg)
+	if _finished_atlas_cache.has(key):
+		return _finished_atlas_cache[key]
+	var img := _atlas_img.duplicate() as Image
+	var col: Color = cfg.get("team_color", Color(0.78, 0.16, 0.14))
+	var default_red := col.r > 0.65 and col.g < 0.30 and col.b < 0.30
+	var tier := clampi(int(cfg.get("tier", 1)), 0, 3)
+	var shifts := [-0.22, 0.0, 0.10, 0.20]
+	var bt: float = shifts[tier]
+	if not default_red or bt != 0.0:
+		for y in img.get_height():
+			for x in img.get_width():
+				var p := img.get_pixel(x, y)
+				if p.a < 0.5:
+					continue
+				var r := int(round(p.r * 255.0))
+				var g := int(round(p.g * 255.0))
+				var b := int(round(p.b * 255.0))
+				if r == 27 and g == 20 and b == 16:
+					continue
+				if _is_cloth(r, g, b):
+					if not default_red:
+						var lum := (0.3 * r + 0.59 * g + 0.11 * b) / 40.0
+						var c := col.darkened(clampf(1.0 - lum, 0.0, 0.8)) if lum < 1.0 else col.lightened(clampf((lum - 1.0) * 0.6, 0.0, 0.5))
+						img.set_pixel(x, y, Color(c.r, c.g, c.b, p.a))
+					continue
+				if bt != 0.0 and r > g and g > b and (g - b) > 20 and r < 250:
+					var z := p.lightened(bt) if bt > 0.0 else p.darkened(-bt)
+					img.set_pixel(x, y, Color(z.r, z.g, z.b, p.a))
+	if _finished_atlas_cache.size() > 8:
+		_finished_atlas_cache.clear()
+	_finished_atlas_cache[key] = img
+	return img
+
+static func _finished_cell(cfg: Dictionary, fi: int) -> Image:
+	var atlas := _finished_recolour(cfg)
+	var frames_arr: Array = _meta["frames"]
+	var pk: Array = frames_arr[fi]["pack"]
+	var cell := atlas.get_region(Rect2i(int(pk[0]), int(pk[1]), int(pk[2]), int(pk[3])))
+	var height_key := str(cfg.get("height", "average"))
+	var weight_key := str(cfg.get("weight", "athletic"))
+	var sx := 0.86 if weight_key == "lean" else (1.18 if weight_key == "heavy" else 1.0)
+	var sy := 0.91 if height_key == "short" else (1.11 if height_key == "tall" else 1.0)
+	if is_equal_approx(sx, 1.0) and is_equal_approx(sy, 1.0):
+		return cell
+	var fw := cell.get_width()
+	var fh := cell.get_height()
+	var anc := anchor()
+	var scaled := cell.duplicate() as Image
+	scaled.resize(maxi(1, int(round(fw * sx))), maxi(1, int(round(fh * sy))), Image.INTERPOLATE_NEAREST)
+	var out := Image.create(fw, fh, false, Image.FORMAT_RGBA8)
+	out.fill(Color(0, 0, 0, 0))
+	var ox := int(round(anc.x - anc.x * sx))
+	var oy := int(round(anc.y - anc.y * sy))
+	out.blit_rect(scaled, Rect2i(0, 0, scaled.get_width(), scaled.get_height()), Vector2i(ox, oy))
+	return out
+
 ## Composites a single frame lazily on demand and caches its ImageTexture.
 static func get_frame_texture(cfg: Dictionary, frame_idx: int) -> Texture2D:
 	if not ensure_loaded():
 		return null
+	if bool(_meta.get("finished_colour", false)):
+		var frames_f: Array = _meta["frames"]
+		var fi_f := clampi(frame_idx, 0, frames_f.size() - 1)
+		var key_f := config_key(cfg)
+		if _frame_cache.has(key_f):
+			var cached: Dictionary = _frame_cache[key_f]
+			if cached.has(fi_f):
+				return cached[fi_f]
+		else:
+			_frame_cache[key_f] = {}
+			_flash_frame_cache[key_f] = {}
+			_touch_cache_key(key_f)
+		var tex_f := ImageTexture.create_from_image(_finished_cell(cfg, fi_f))
+		(_frame_cache[key_f] as Dictionary)[fi_f] = tex_f
+		return tex_f
 	var frames_arr: Array = _meta["frames"]
 	var fi := clampi(frame_idx, 0, frames_arr.size() - 1)
 	var key := config_key(cfg)
