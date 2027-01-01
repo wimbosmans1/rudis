@@ -12,8 +12,8 @@ const GROUND_Y := 201.0
 const RESOLUTION_SCALE := 1.5
 
 ## Anatomical segment lengths in 1.5x canvas pixels (matching extracted parts).
-const THIGH_LEN := 38.0
-const SHIN_LEN := 38.0
+const THIGH_LEN := 41.0
+const SHIN_LEN := 41.0
 const FOOT_SOLE_H := 4.0
 const HEIGHT_LIFT := 7.0  ## Ankle center to sole bottom (foot sprite pivot y=16, sole at y=18..19)
 const WALK_STRIDE_PX := 46.0  ## One half-stride in 1.5x canvas pixels
@@ -71,14 +71,14 @@ const GUARD_POSE := {
 	"head_rot": 3.0,
 	"uarm_r": 16.0,
 	"farm_r": 10.0,
-	"gladius_rot": -16.0,
-	"uarm_l": -34.0,
-	"farm_l": -18.0,
+	"gladius_rot": -2.0,
+	"uarm_l": -10.0,
+	"farm_l": -8.0,
 	"scutum_rot": 3.0,
-	"foot_l_x": 138.0,
+	"foot_l_x": 152.0,
 	"foot_l_y": GROUND_Y,
 	"foot_l_rot": 0.0,
-	"foot_r_x": 82.0,
+	"foot_r_x": 68.0,
 	"foot_r_y": GROUND_Y,
 	"foot_r_rot": 0.0,
 }
@@ -174,26 +174,26 @@ func _build_rig() -> void:
 	_b_foot_r = _make_bone("FootR", _b_shin_r, Vector2(0.0, SHIN_LEN), 18.0)
 
 	# Attach pixel-art parts with exact pivots and draw order (back -> front)
-	_attach_part(_b_uarm_l, "upper_arm_l", Vector2(10.4, 7.0), 1)
-	_attach_part(_b_farm_l, "forearm_l", Vector2(5.8, 9.0), 2)
+	_attach_part(_b_uarm_l, "upper_arm_l", Vector2(8.0, 6.0), 1)
+	_attach_part(_b_farm_l, "forearm_l", Vector2(6.0, 8.0), 2)
 
-	_attach_part(_b_thigh_l, "thigh_l", Vector2(16.0, 8.1), 3)
-	_attach_part(_b_shin_l, "shin_l", Vector2(16.3, 14.0), 4)
-	_attach_part(_b_foot_l, "foot_l", Vector2(11.5, 16.0), 4)
+	_attach_part(_b_thigh_l, "thigh_l", Vector2(11.5, 2.0), 3)
+	_attach_part(_b_shin_l, "shin_l", Vector2(8.5, 14.0), 4)
+	_attach_part(_b_foot_l, "foot_l", Vector2(8.0, 16.0), 5)
 
-	_attach_part(_b_thigh_r, "thigh_r", Vector2(16.8, 8.1), 5)
-	_attach_part(_b_shin_r, "shin_r", Vector2(14.5, 13.0), 6)
-	_attach_part(_b_foot_r, "foot_r", Vector2(11.5, 16.0), 6)
+	_attach_part(_b_thigh_r, "thigh_r", Vector2(11.5, 2.0), 8)
+	_attach_part(_b_shin_r, "shin_r", Vector2(7.5, 14.0), 6)
+	_attach_part(_b_foot_r, "foot_r", Vector2(8.0, 16.0), 7)
 
-	_attach_part(_b_pelvis, "pelvis", Vector2(16.5, 12.0), 7)
-	_attach_part(_b_torso, "torso", Vector2(15.1, 42.0), 8)
-	_attach_part(_b_head, "helmet", Vector2(20.0, 42.0), 9)
+	_attach_part(_b_pelvis, "pelvis", Vector2(20.0, 10.0), 7)
+	_attach_part(_b_torso, "torso", Vector2(18.5, 46.0), 8)
+	_attach_part(_b_head, "helmet", Vector2(21.0, 42.0), 9)
 
-	_attach_part(_b_scutum, "scutum", Vector2(18.1, 40.0), 11)
+	_attach_part(_b_scutum, "scutum", Vector2(14.5, 40.0), 11)
 
-	_attach_part(_b_uarm_r, "upper_arm_r", Vector2(12.0, 7.0), 12)
-	_attach_part(_b_gladius, "gladius", Vector2(11.4, 4.7), 13)
-	_attach_part(_b_farm_r, "forearm_r", Vector2(4.1, 10.0), 14)
+	_attach_part(_b_uarm_r, "upper_arm_r", Vector2(9.0, 6.0), 12)
+	_attach_part(_b_gladius, "gladius", Vector2(12.0, 6.0), 13)
+	_attach_part(_b_farm_r, "forearm_r", Vector2(5.0, 6.0), 14)
 
 	_cur_pose = GUARD_POSE.duplicate()
 	_has_pose = true
@@ -555,7 +555,7 @@ func update_from_fighter(f: Node, delta: float) -> void:
 			[0.0, GUARD_POSE],
 			[0.24, _pose_with({"pelvis_x": 98.0, "pelvis_y": 138.0, "torso_rot": -8.0, "uarm_l": -40.0, "farm_l": -24.0, "scutum_rot": -8.0, "uarm_r": 34.0, "foot_l_x": 136.0, "foot_r_x": 76.0})],
 			[0.44, _pose_with({"pelvis_x": 122.0, "pelvis_y": 134.0, "torso_rot": 22.0, "head_rot": -8.0, "uarm_l": -72.0, "farm_l": -12.0, "scutum_rot": 14.0, "uarm_r": 42.0, "farm_r": 20.0, "foot_l_x": 152.0, "foot_r_x": 76.0})],
-			[0.68, _pose_with({"pelvis_x": 120.0, "pelvis_y": 135.0, "torso_rot": 18.0, "uarm_l": -68.0, "farm_l": -14.0, "scutum_rot": 10.0, "foot_l_x": 150.0, "foot_r_x": 78.0})],
+			[0.68, _pose_with({"pelvis_x": 120.0, "pelvis_y": 135.0, "torso_rot": 18.0, "uarm_l": -68.0, "farm_l": -14.0, "scutum_rot": 10.0, "foot_l_x": 146.0, "foot_r_x": 78.0})],
 			[1.0, GUARD_POSE],
 		], st)
 		blend_speed = 28.0
