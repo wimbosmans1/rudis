@@ -1,5 +1,6 @@
 class_name Fighter
 extends Node2D
+const CombatSpeed = preload("res://scripts/combat_speed.gd")
 ## One gladiator standing in the arena.
 ##
 ## Built in three explicit, inspectable layers (all numbers sourced from
@@ -199,9 +200,9 @@ const SWING_COIL_PX := -12.0      ## ASSUMED: Job 86 wind-up anticipation coil-b
 const SWING_FOLLOW_HOLD_FRAC := 0.24 ## ASSUMED: Job 86 fraction of recovery holding strike pose for follow-through.
 const SWING_FOLLOW_SMEAR_FRAC := 0.36 ## ASSUMED: Job 86 fraction of recovery where weapon smear fades out.
 # Job 96 Part 1: shared body-balance recovery & post-block counter-strike (all ASSUMED).
-const WHIFF_BALANCE_BASE_S := 0.32    ## ASSUMED: extra recovery (s) to regain stance after a missed lunge.
+const WHIFF_BALANCE_BASE_S := 0.32 / CombatSpeed.GAME_SPEED    ## ASSUMED: extra recovery (s) to regain stance after a missed lunge.
 const WHIFF_WEAPON_MASS_SLOPE := 0.10 ## ASSUMED: extra recovery scaling per kg of weapon mass above 1.2 kg.
-const BLOCK_REBOUND_BASE_S := 0.29    ## ASSUMED: extra recovery (s) when a blow rebounds off a solid shield/guard.
+const BLOCK_REBOUND_BASE_S := 0.29 / CombatSpeed.GAME_SPEED    ## ASSUMED: extra recovery (s) when a blow rebounds off a solid shield/guard.
 const THRUST_REBOUND_SCALE := 0.78    ## ASSUMED: straight-line thrusts glance off shields with less angular rebound than slashes.
 const SIG_BALANCE_SCALE := 0.50       ## ASSUMED: fraction of body-balance penalty added to missed/blocked signatures.
 const COUNTER_WINDOW_S := 0.42        ## ASSUMED: window (s) after a block/parry for a fast counter-strike.
@@ -217,7 +218,7 @@ const TELL_SIG_BACK_PX := 44.0     ## ASSUMED: signature wind-up draw-back (px).
 const HITSTOP_CLEAN_HIT := 0.055  ## ASSUMED (Job 95 P3): ~55 ms impact pause on clean weapon hit at closer zoom.
 const HITSTOP_BLOCK_HIT := 0.042  ## ASSUMED (Job 95 P3): ~42 ms impact pause on shield block / parry at closer zoom.
 const STEP_BOB_PX := 4.0          ## ASSUMED: Job 86 legacy constant (Job 87 replaces upward bob with grounded compression).
-const WALK_CYCLE_HZ := 1.15       ## ASSUMED: Job 87 deliberate martial footwork cycle (~0.435 s per stride beat, ~2.3 Hz).
+const WALK_CYCLE_HZ := 1.15 * CombatSpeed.GAME_SPEED       ## ASSUMED: Job 87 deliberate martial footwork cycle (~0.435 s per stride beat, ~2.3 Hz).
 const HIGH_COIL_LEAN_RAD := -0.11 ## ASSUMED: Job 87 ~-6.3 deg lean-back on HIGH cleave wind-up.
 const THRUST_LONG_LUNGE_PX := 34.0 ## ASSUMED: Job 87 long horizontal forward lunge (px) on thrusts.
 const BASH_LUNGE_PX := 26.0       ## ASSUMED: Job 87 shield-first ram lunge (px) on Shield Bash.
@@ -232,18 +233,18 @@ const DODGE_SPEED := 430.0        ## Roll speed in pixels per second.
 const BLOCK_STAMINA_COST := 6.0   ## Stamina lost when you block a hit.
 const STAMINA_REGEN := 24.0       ## Stamina regained per second when resting.
 const STAMINA_REGEN_DELAY := 0.6  ## Pause after an action before stamina refills.
-const HURT_TIME := 0.32           ## How long a fighter staggers after being hit.
-const GUARD_BREAK_TIME := 0.7     ## Stagger time when a block runs out of stamina.
+const HURT_TIME := 0.32 / CombatSpeed.GAME_SPEED           ## How long a fighter staggers after being hit.
+const GUARD_BREAK_TIME := 0.7 / CombatSpeed.GAME_SPEED     ## Stagger time when a block runs out of stamina.
 ## ASSUMED: Job 86 minimum centre-to-centre separation for Option 3 128x128 fighters
 ## at 2.667x scale (measured opaque front body+shield ~88-96 px per fighter) so torsos
 ## and shields meet cleanly with zero overlap.
 const MIN_GAP := 176.0
 
 # Combat steps.
-const STEP_FORWARD_TIME := 0.125
-const STEP_FORWARD_PAUSE := 0.0625
-const STEP_BACK_TIME := 0.1125
-const STEP_BACK_PAUSE := 0.058
+const STEP_FORWARD_TIME := 0.125 / CombatSpeed.GAME_SPEED
+const STEP_FORWARD_PAUSE := 0.0625 / CombatSpeed.GAME_SPEED
+const STEP_BACK_TIME := 0.1125 / CombatSpeed.GAME_SPEED
+const STEP_BACK_PAUSE := 0.058 / CombatSpeed.GAME_SPEED
 const STEP_STAMINA_COST := 1.0
 const STEP_FORWARD_LENGTH := 0.15
 const STEP_BACK_LENGTH := 0.125
@@ -272,7 +273,7 @@ const SIGNATURE_COOLDOWN := 4.0
 # Sprint 8 (Jobs 54, 59, 62) combat & physique constants (all ASSUMED unless sourced).
 const WALK_GEAR_PENALTY_PER_KG := 4.5    ## ASSUMED walk speed reduction (px/s) per kg above baseline equipment.
 const PARRY_WINDOW_BASE := 0.16          ## ASSUMED timed parry window (s) on fresh block, scaled by skill.
-const PARRY_STAGGER_TIME := 0.34         ## ASSUMED brief stagger (s) on attacker when cleanly parried.
+const PARRY_STAGGER_TIME := 0.34 / CombatSpeed.GAME_SPEED         ## ASSUMED brief stagger (s) on attacker when cleanly parried.
 const SKILL_PRECISION_MULT := 0.28       ## ASSUMED clean-hit precision/vital multiplier per +1.0 skill above baseline.
 const SKILL_CLEAN_REFUND := 2.0          ## ASSUMED stamina refunded on clean hit scaled by skill > 1.0.
 const BOUT_FATIGUE_PER_STAMINA := 0.0012 ## ASSUMED cumulative fatigue build-up per stamina spent, slowed by endurance.
@@ -293,13 +294,13 @@ const SCAEVA_GUARD_EDGE := 0.10          ## ASSUMED +10% guard stamina pressure 
 const SCAEVA_PARRY_DISRUPT := 0.78       ## ASSUMED narrows right-hander's parry window vs scaeva.
 const CHARGE_WINDUP := 0.26  ## ASSUMED (Job 96 Part 2): clearer signature pull-back (0.25-0.35 s).
 const CHARGE_RUSH := 0.26
-const CHARGE_RECOVERY := 0.32
+const CHARGE_RECOVERY := 0.32 / CombatSpeed.GAME_SPEED
 const CHARGE_SPEED := 620.0
 const CHARGE_DAMAGE := 10.0
 const CHARGE_KNOCKBACK := 560.0
 const CHARGE_REACH := 32.0            ## ASSUMED: Job 86 scaled past MIN_GAP=176.
 const NET_WINDUP := 0.32     ## ASSUMED (Job 96 Part 2): clearer signature pull-back.
-const NET_RECOVERY := 0.35
+const NET_RECOVERY := 0.35 / CombatSpeed.GAME_SPEED
 const NET_SPEED := 620.0
 const NET_RANGE := 440.0              ## ASSUMED: Job 86 scaled +100 px for Option 3 combat spacing.
 const NET_DAMAGE := 2.0
@@ -315,17 +316,17 @@ const TANGLE_BLOCK_MULT := 0.40       ## ASSUMED: tangled fighter cannot raise a
 
 const CUT_WINDUP := 0.28     ## ASSUMED (Job 96 Part 2): clearer signature pull-back.
 const CUT_ACTIVE := 0.12
-const CUT_RECOVERY := 0.34
+const CUT_RECOVERY := 0.34 / CombatSpeed.GAME_SPEED
 const CUT_DAMAGE := 12.0
 const CUT_BLOCKED_PART := 0.5
 const THRUST_WINDUP := 0.32  ## ASSUMED (Job 96 Part 2): clearer signature pull-back.
 const THRUST_ACTIVE := 0.10
-const THRUST_RECOVERY := 0.36
+const THRUST_RECOVERY := 0.36 / CombatSpeed.GAME_SPEED
 const THRUST_DAMAGE := 13.0
 const THRUST_EXTRA_REACH := 40.0      ## ASSUMED: Job 86 extra spear-thrust reach at Option 3 scale.
 const BASH_WINDUP := 0.25    ## ASSUMED (Job 96 Part 2): clearer signature pull-back (0.25-0.35 s).
 const BASH_STEP := 0.12
-const BASH_RECOVERY := 0.30
+const BASH_RECOVERY := 0.30 / CombatSpeed.GAME_SPEED
 const BASH_SPEED := 380.0
 const BASH_DAMAGE := 7.0
 const BASH_KNOCKBACK := 420.0
@@ -1333,7 +1334,7 @@ func attack_timing(kind: AttackKind) -> Dictionary:
 		data["active"] = float(ct["active"])
 		data["recovery"] = float(ct["recovery"])
 	else:
-		data["recovery"] = (float(data["recovery"]) * snap_scale) / skill
+		data["recovery"] = (float(data["recovery"]) * snap_scale) / skill / CombatSpeed.GAME_SPEED
 	if ai_windup_mult > 1.0:
 		data["pullback"] = float(data["pullback"]) * ai_windup_mult
 		data["strike"] = float(data["strike"]) * ai_windup_mult
@@ -1838,7 +1839,7 @@ func _update_signature(delta: float) -> void:
 			var cw := _charge_windup_time()
 			var rush_end := cw + _charge_rush_time()
 			if _state_time >= cw and _state_time < rush_end:
-				position.x += facing * CHARGE_SPEED * delta
+				position.x += facing * CHARGE_SPEED * delta * (CombatSpeed.MURMILLO_CLIP_RATE if _uses_modular_clip_timing() else 1.0)
 				if not _special_connected:
 					_try_charge_hit()
 			elif _state_time >= rush_end:
@@ -3967,7 +3968,7 @@ func set_modular_murmillo(enabled: bool, cfg: Dictionary = {}) -> void:
 func play_get_up(duration: float = -1.0) -> void:
 	var d := duration
 	if d < 0.0:
-		d = MurmilloModular.clip_move_duration("get_up") if _uses_modular_clip_timing() else 0.65
+		d = MurmilloModular.clip_move_duration("get_up") if _uses_modular_clip_timing() else 0.65 / CombatSpeed.GAME_SPEED
 	_get_up_timer = maxf(d, 0.1)
 	queue_redraw()
 

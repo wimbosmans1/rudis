@@ -1,10 +1,11 @@
 extends Node
+const CombatSpeed = preload("res://scripts/combat_speed.gd")
 ## Computer opponent driven by Layer 3 fighting style doctrines
 ## (Fighter.STYLE_DOCTRINES) plus Job 96 Part 3 personal behaviour habits,
 ## punish awareness, and readable adaptation to repeated player patterns.
 
-@export var reaction_time := 0.38  ## ASSUMED (Job 101): moderately slower AI reaction cadence (was 0.28)
-const AI_ATTACK_WINDUP_MULT := 1.25  ## ASSUMED (Job 101): +25% AI opponent attack wind-up for readability
+@export var reaction_time := CombatSpeed.AI_REACTION  ## ASSUMED: see combat_speed.gd
+const AI_ATTACK_WINDUP_MULT := CombatSpeed.AI_ATTACK_WINDUP  ## ASSUMED: see combat_speed.gd
 @export_range(0.0, 1.0) var correct_block_chance := 0.8
 @export var tired_stamina := 30.0
 

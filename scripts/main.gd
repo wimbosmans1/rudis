@@ -1,4 +1,5 @@
 extends Node2D
+const CombatSpeed = preload("res://scripts/combat_speed.gd")
 const RN = preload("res://scripts/roman_names.gd")
 ## The "director" of the game. It connects all parts of the scene and runs
 ## both Quick Duel (title -> fight -> Victory / Defeat -> restart) and
@@ -10,7 +11,7 @@ const OPPONENT_START_X := Arena.WORLD_CENTER_X + Arena.SPAWN_OFFSET
 ## Wait this long after a knock-out before showing the result.
 const RESULT_DELAY := 1.2
 ## Default AI settings for Quick Duel (restored whenever Quick Duel starts).
-const DEFAULT_AI_REACTION := 0.38  ## ASSUMED (Job 101): slower Free Play opponent reaction (was 0.28)
+const DEFAULT_AI_REACTION := CombatSpeed.AI_REACTION  ## ASSUMED: see combat_speed.gd
 const DEFAULT_AI_BLOCK := 0.8
 
 ## Sent when a round ends. player_won is true for a Victory.

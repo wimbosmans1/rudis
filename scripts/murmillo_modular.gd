@@ -1,5 +1,6 @@
 class_name MurmilloModular
 extends RefCounted
+const CombatSpeed = preload("res://scripts/combat_speed.gd")
 
 ## Modular video-animated Murmillo sprite compositor & frame mapper (Free Play).
 ## Job 95: 1.5x sharper packed source atlas (240x216 logical cells, 162 px
@@ -724,7 +725,7 @@ static func move_frame(move_name: String, t: float, loop := false) -> int:
 ## Job 101: Timing follows the clips!
 ## For the modular Murmillo, attack wind-up, active, recovery, hurt, block,
 ## back-step, fall and get-up durations come directly from the clip frame counts
-## at CLIP_FPS (24 fps), so every frame plays smoothly at natural human speed
+## at CombatSpeed.MURMILLO_CLIP_FPS, so every frame plays smoothly at natural human speed
 ## with zero freezing, rushing, or stretching.
 static var _vis: Dictionary = {}
 const WINDUP_COCKED := {
@@ -737,15 +738,12 @@ const ATTACK_PLAY := {
 	"low_thrust": {"lead": [0, 1], "cock": [2, 3, 4, 5], "extend": [6, 7, 8], "active": [9, 10, 11, 12], "recover": [13, 14, 15, 16, 17]},
 	"shield_press": {"lead": [0, 1], "cock": [2, 3, 4, 5], "extend": [6, 7, 8], "active": [9, 10, 11, 12, 13, 14], "recover": [15, 16, 17, 18, 19, 20, 21]},
 }
-const DEFAULT_CLIP_FPS := 24.0
+const DEFAULT_CLIP_FPS := CombatSpeed.MURMILLO_CLIP_FPS
 const ATTACK_EXTEND_START := 0.70  ## strike extends over final 30% of windup
 
 
 static func clip_fps() -> float:
-	if not ensure_loaded():
-		return DEFAULT_CLIP_FPS
-	var ct: Dictionary = _meta.get("clip_timings", {})
-	return maxf(float(ct.get("fps", DEFAULT_CLIP_FPS)), 1.0)
+	return maxf(CombatSpeed.MURMILLO_CLIP_FPS, 1.0)
 
 
 static func clip_move_duration(move_name: String) -> float:
@@ -863,7 +861,7 @@ static func _base_frame_index_for(fighter: Fighter) -> int:
 				var u := clampf(fighter._block_age / maxf(raise_dur, 0.01), 0.0, 0.9999)
 				return start + clampi(int(floor(u * float(raise_f))), 0, raise_f - 1)
 			var hold_span := maxi(hold_e - hold_s + 1, 1)
-			var hold_t := fposmod((fighter._block_age - raise_dur) * 4.0, float(hold_span))
+			var hold_t := fposmod((fighter._block_age - raise_dur) * 4.0 * CombatSpeed.MURMILLO_CLIP_RATE, float(hold_span))
 			return start + hold_s + clampi(int(floor(hold_t)), 0, hold_span - 1)
 		Fighter.State.ATTACK:
 			var data: Dictionary = fighter.current_attack_timing()
@@ -882,8 +880,8 @@ static func _base_frame_index_for(fighter: Fighter) -> int:
 			return move_frame("idle", _idle_phase(fighter), true)
 
 
-## Job 100/101: smooth transitions between moves at 24 fps.
-const BRIDGE_FRAME_S := 1.0 / 24.0
+## Job 100/101/103: smooth transitions between moves at the clip playback rate.
+const BRIDGE_FRAME_S := 1.0 / CombatSpeed.MURMILLO_CLIP_FPS
 const BRIDGE_MAX_FRAMES := 5
 
 

@@ -1,5 +1,6 @@
 class_name CareerState
 extends RefCounted
+const CombatSpeed = preload("res://scripts/combat_speed.gd")
 const RN = preload("res://scripts/roman_names.gd")
 const SF = preload("res://scripts/style_fit.gd")
 const LT = preload("res://scripts/ludus_training.gd")
@@ -1489,7 +1490,7 @@ func opponent_modifiers() -> Dictionary:
 	}
 
 
-const AI_REACTION_SCALE := 1.35  ## ASSUMED (Job 101): moderate reaction-delay multiplier across Career bouts (consistent with Free Play 0.28 -> 0.38)
+const AI_REACTION_SCALE := CombatSpeed.AI_CAREER_REACTION_SCALE  ## ASSUMED: see combat_speed.gd
 
 func opponent_ai_profile() -> Dictionary:
 	var spec := current_bout_spec()
