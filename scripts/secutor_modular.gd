@@ -329,5 +329,99 @@ static func frame_index_for(fighter: Fighter) -> int:
 				v["release"] = -1.0
 		else:
 			v["release"] = -1.0
+	out = _apply_walk_settle(fighter, v, out)
 	v["last_state"] = fighter.state
+	return out
+
+
+## Job 106 cleanup: stopping mid-stride used to snap straight to guard.
+## Finish the stride through the walk frames that lead back into guard, like the Murmillo.
+const SETTLE_NEAR_GUARD := 1800
+const SETTLE_FRAME_S := 1.0 / 24.0
+static var _guard_dist_cache: Dictionary = {}
+
+static func _frame_mask(frame: int) -> PackedByteArray:
+	var out := PackedByteArray()
+	if _atlas_img == null:
+		return out
+	var frames_arr: Array = _meta["frames"]
+	if frame < 0 or frame >= frames_arr.size():
+		return out
+	var fw: int = int(_meta["frame_w"])
+	var fh: int = int(_meta["frame_h"])
+	var fm: Dictionary = frames_arr[frame]
+	var px0 := 0
+	var py0 := 0
+	var pw := fw
+	var ph := fh
+	var pox := 0
+	var poy := 0
+	if fm.has("pack"):
+		var pk: Array = fm["pack"]
+		px0 = int(pk[0]); py0 = int(pk[1]); pw = int(pk[2]); ph = int(pk[3]); pox = int(pk[4]); poy = int(pk[5])
+	out.resize(fw * fh)
+	for y in ph:
+		for x in pw:
+			var al := _atlas_img.get_pixel(px0 + x, py0 + y).a
+			out[(poy + y) * fw + pox + x] = 1 if al > 0.5 else 0
+	return out
+
+static func _guard_distance(frame: int) -> int:
+	if _guard_dist_cache.has(frame):
+		return int(_guard_dist_cache[frame])
+	var a := _frame_mask(frame)
+	var g := _frame_mask(0)
+	var d := 99999
+	if a.size() == g.size() and a.size() > 0:
+		d = 0
+		for i in a.size():
+			if a[i] != g[i]:
+				d += 1
+	_guard_dist_cache[frame] = d
+	return d
+
+static func _walk_settle_frames(prev: int) -> Array:
+	if not ensure_loaded():
+		return []
+	var moves: Dictionary = _meta.get("moves", {})
+	for mv in ["advance", "retreat"]:
+		if not moves.has(mv):
+			continue
+		var st: int = int(moves[mv]["start"])
+		var cnt: int = int(moves[mv]["count"])
+		if prev >= st and prev < st + cnt:
+			var out: Array = []
+			var f := prev + 1
+			while f < st + cnt and out.size() < 8:
+				out.append(f)
+				if _guard_distance(f) <= SETTLE_NEAR_GUARD:
+					break
+				f += 1
+			if f >= st + cnt and (out.is_empty() or _guard_distance(int(out[out.size() - 1])) > SETTLE_NEAR_GUARD):
+				return []
+			if _guard_distance(prev) <= SETTLE_NEAR_GUARD:
+				return []
+			return out
+	return []
+
+static func _apply_walk_settle(fighter: Fighter, v: Dictionary, out: int) -> int:
+	var prev_state: int = int(v.get("last_state", -1))
+	var prev_shown: int = int(v.get("shown", out))
+	if fighter.state != Fighter.State.IDLE:
+		v["settle"] = []
+	elif prev_state == Fighter.State.WALK and (v.get("settle", []) as Array).is_empty() and float(v.get("release", -1.0)) < 0.0:
+		var seq := _walk_settle_frames(prev_shown)
+		v["settle"] = seq
+		v["settle_t"] = 0.0
+	var settle: Array = v.get("settle", [])
+	if not settle.is_empty() and fighter.state == Fighter.State.IDLE:
+		var si := int(floor(float(v.get("settle_t", 0.0)) / SETTLE_FRAME_S))
+		if si < settle.size():
+			out = int(settle[si])
+			if not bool(v.get("advanced", false)):
+				v["settle_t"] = float(v.get("settle_t", 0.0)) + float(v.get("dt", 0.0))
+				v["advanced"] = true
+		else:
+			v["settle"] = []
+	v["shown"] = out
 	return out
